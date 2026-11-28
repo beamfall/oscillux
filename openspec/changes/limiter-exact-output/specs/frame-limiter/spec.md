@@ -13,9 +13,9 @@ now the input; see "Exact output".
 
 ### Requirement: Exact output
 
-The frame limiter's output SHALL show the input exactly on every pixel that is not held (a held
-pixel is one whose trackers would fire in a direction the grant did not admit), including pixels
-that share a sub-block with a held one. "Per-pixel holds" states what a held pixel shows.
+The frame limiter's output SHALL show the input exactly on every pixel that is not held, including
+pixels that share a sub-block with a held one. "Local per-pixel holds" states which pixels are held
+and what a held pixel shows.
 
 #### Scenario: Held and live pixels
 
