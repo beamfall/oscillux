@@ -681,6 +681,22 @@ test('local hold still limits drifting, off-grid and near-threshold flashes over
   }
 });
 
+// Codex review: the far-corner red vectors on both window paths. The 8 x 8 strobe (64 pixels, limit
+// 63) is limited; a 7 x 9 strobe there (63 pixels, at the limit) is never held.
+for (const name of ['red-far-corner-10hz', 'red-far-corner-10hz-cells']) {
+  test(`local hold still limits a strobe in the far corner: ${name}`, () => {
+    const { input, output } = runCase(name);
+    assert.ok(input.maxPerWindow('red') >= 9, `the input shows ${input.maxPerWindow('red')} red per 1 s`);
+    assert.ok(output.maxPerWindow('red') <= 1, `the output shows ${output.maxPerWindow('red')} red per 1 s`);
+    assert.ok(output.maxPerWindow('luma') <= 6, `the output shows ${output.maxPerWindow('luma')} luma per 1 s`);
+  });
+  test(`a far-corner strobe at the area limit is never held: ${name}`, () => {
+    const c = VECTOR_CASES.find(k => k.name === name);
+    const { held } = runCase(name, { signal: { ...c.signal, rect: [57 / 64, 27 / 36, 1, 1] } });
+    assert.equal(held.reduce((a, b) => a + b, 0), 0);
+  });
+}
+
 // A held pixel follows the input (CORE-3281: no previous-frame colour). A blue-white bar (no red)
 // steps across black faster than the grants admit. A held pixel denied a rise shows the bar scaled
 // toward black to its limit: over black, the bar dimmed, not the black of the previous output. A

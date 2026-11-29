@@ -96,9 +96,12 @@ removes the frame-wide spread of motion holds, and this change records the held 
 ## Hosts
 
 The output pass gains a texture input (`uW`, after `uG`). Hosts re-vendor the generated passes and
-bind the windows texture to the output pass; repin tickets are filed for each host. A host that
-re-vendors without binding it gets no local hold: where the unbound texture reads 0 the frame
-holds as before this change.
+bind the windows texture to the output pass at texture index 4; repin tickets are filed for each
+host. The host must assign `uW` its own texture unit and bind an unsigned integer texture there:
+left at its default unit 0, `uW` shares a unit with the floating-point `uFrame` and WebGL2 and
+OpenGL ES reject the draw (`INVALID_OPERATION`), so the output is not written at all. A host that
+cannot yet bind the windows texture binds a zero-filled `R32UI` texture instead, which reads 0
+everywhere and holds frame-wide as before this change.
 
 ## Rollback
 

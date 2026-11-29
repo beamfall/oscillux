@@ -48,6 +48,11 @@ export const CASES = [
   // cells (140 px) does, so a host that passes no sub-block window holds them.
   { name: 'two-patches-10hz', frames: 90, signal: { kind: 'square', hz: 10, on: W, off: K, rects: [[0, 0, 0.046875, 1 / 3], [0.390625, 0, 0.4375, 1 / 3]], bg: G } },
   { name: 'two-patches-10hz-cells', frames: 90, cellWindows: true, signal: { kind: 'square', hz: 10, on: W, off: K, rects: [[0, 0, 0.046875, 1 / 3], [0.390625, 0, 0.4375, 1 / 3]], bg: G } },
+  // limiter-local-hold (Codex review): an 8 x 8 red strobe (64 pixels against a 63-pixel limit) in
+  // the far corner of a 64 x 36 frame, inside only the last windows. A leg that places an over
+  // window at the wrong origin releases it; the over map must reach the corner on both paths.
+  { name: 'red-far-corner-10hz', frames: 90, width: 64, height: 36, signal: { kind: 'square', hz: 10, on: RED, off: K, rect: [0.875, 28 / 36, 1, 1], bg: K } },
+  { name: 'red-far-corner-10hz-cells', frames: 90, width: 64, height: 36, cellWindows: true, signal: { kind: 'square', hz: 10, on: RED, off: K, rect: [0.875, 28 / 36, 1, 1], bg: K } },
   { name: 'luma-settle', frames: 120, signal: { kind: 'square', hz: 10, on: W, off: K, until: 60, after: 'on' } },
   { name: 'red-3hz', frames: 120, signal: { kind: 'square', hz: 3, on: RED, off: K } },
   { name: 'red-10hz', frames: 120, signal: { kind: 'square', hz: 10, on: RED, off: K } },

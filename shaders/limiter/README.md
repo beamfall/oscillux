@@ -137,8 +137,11 @@ together.
 The output pass's `uW` is new in limiter-local-hold (CORE-3281): a host binds the windows pass's
 texture to the output pass at texture index 4, after `uG`. Before it the output pass held every
 pixel that fired in a direction the grant did not admit, anywhere in the frame. The mask marks
-released sub-blocks, not held ones, so an output pass that reads 0 where a host has not bound
-`uW` holds that way still, rather than not at all.
+released sub-blocks, not held ones, so a texture that reads 0 holds that way still, rather than
+not at all. A host must give `uW` its own texture unit and bind an unsigned integer texture to
+it: left at unit 0 it shares a unit with the floating-point `uFrame`, and WebGL2 and OpenGL ES
+reject the draw, writing no output. A host not yet binding the windows texture binds a
+zero-filled `R32UI` texture there, which holds frame-wide as before.
 
 The `grant` pass keeps two token deficits: luma in `oG.y`, red in `oG.z`. Luma over the limit
 takes the luma token when its deficit is zero. Red over the limit takes the red token when its

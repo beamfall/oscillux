@@ -21,10 +21,11 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
   toward black, a denied fall the input raised in its own hue (a grey for a fall to black); only
   the last fallback, for a red or chromaticity tracker that refuses the grey, still mixes from the
   previous output. **Hosts:** the `output` pass takes the `windows` pass's texture as a fifth
-  input, `uW` at texture index 4 after `uG`; re-vendor the generated passes and bind it. The
-  `cells` pass's `oC.z` is now a mask of over window origins and the `windows` pass's `oW.x` a mask
-  of the sub-blocks inside no over window (released), so an unbound `uW` that reads 0 holds as
-  before rather than not at all. The conformance vectors are re-recorded (46 cases).
+  input, `uW` at texture index 4 after `uG`; re-vendor the generated passes, assign `uW` its own
+  texture unit and bind it (left at unit 0 it collides with `uFrame` and WebGL2 rejects the draw).
+  The `cells` pass's `oC.z` is now a mask of over window origins and the `windows` pass's `oW.x` a
+  mask of the sub-blocks inside no over window (released), so a zero-filled `R32UI` texture bound
+  as `uW` holds frame-wide as before. The conformance vectors are re-recorded (48 cases).
 
 ## [0.2.23] - 2026-11-26
 
