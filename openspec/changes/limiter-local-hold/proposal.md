@@ -20,9 +20,9 @@ the previous output. Owners see the result as ghosts and stutter on moving conte
   its sub-block lies inside a window that is over the area limit. Every other pixel shows the input.
   The windows pass writes, per cell, a 16-bit mask of the cell's sub-blocks that lie inside no
   over window (exact at sub-block resolution with a sub-block window; whole cells with a cell
-  window). It marks the released sub-blocks rather than the held ones so that an output pass that
-  reads 0, where a host has not bound the texture, holds as before this change rather than not at
-  all. The cells pass's over word becomes a mask of its 16 window origins, so the windows pass
+  window). It marks the released sub-blocks rather than the held ones so that a zero-filled
+  `R32UI` texture bound in its place holds as before this change rather than not at all (a host
+  must still bind one: see Hosts). The cells pass's over word becomes a mask of its 16 window origins, so the windows pass
   can place each over window. The output pass reads the windows pass's texture (`uW`, a new fifth
   input). The grant, its tokens and its held bits are unchanged.
 - **Held colour from the current frame.** A held pixel's colour depends on the previous output only

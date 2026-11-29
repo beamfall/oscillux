@@ -2,11 +2,12 @@
 // Pass 4, windows: one fragment per cell (16 x 9). Marks which of the cell's 4 x 4 sub-blocks lie
 // inside no window over the area limit (bit 4 j + i for the sub-block i right of and j below the
 // cell's first): the output pass holds a pixel only in the others (CORE-3281), and the grant pass
-// asks the grant when any cell has one. The mask marks the released sub-blocks so that a 0, what an
-// output pass reads where a host has not bound this texture, holds as before CORE-3281. With a sub-block window (lu.limiter1.zw, bcols x brows sub-blocks) it
-// places each over origin the cells pass flagged whose window reaches this cell, from the cells
-// whose origins lie up to a window left of and above it: at most (bcols + 6) / 4 x (brows + 6) / 4
-// cells. Otherwise it sums the cells pass's counts over the cols x rows cells from each origin
+// asks the grant when any cell has one. The mask marks the released sub-blocks so that a
+// zero-filled R32UI texture a host binds in its place holds frame-wide as before CORE-3281 (an
+// unbound uW is not that: left at unit 0 it collides with uFrame and the draw is rejected). With a
+// sub-block window (lu.limiter1.zw, bcols x brows sub-blocks) it places each over origin the cells
+// pass flagged whose window reaches this cell, from the cells whose origins lie up to a window left
+// of and above it: at most (bcols + 6) / 4 x (brows + 6) / 4 cells. Otherwise it sums the cells pass's counts over the cols x rows cells from each origin
 // whose window holds this cell, and marks the whole cell when one sum is over the area limit (more
 // than limit pixels); an origin whose window would leave the grid counts nothing. Input uC; output
 // oW = (sub-blocks inside no over window, 0, 0, 0). The limit is an integer below 2^24, exact in a
