@@ -151,7 +151,7 @@ final class Limiter {
             (2, [c], [s]),
             (3, [win], [c]),
             (4, [g[b]], [c, win, g[a]]),
-            (5, [out[b], track[b]], [frame, out[a], track[a], g[b]]),
+            (5, [out[b], track[b]], [frame, out[a], track[a], g[b], win]),
         ]
     }
 
@@ -195,6 +195,7 @@ for c in cfg.cases {
     var sub = [UInt32](repeating: 0, count: 64 * 36 * 4)
     var track = [UInt32](repeating: 0, count: c.width * c.height * 4)
     var g = [UInt16](repeating: 0, count: 4)
+    var win = [UInt16](repeating: 0, count: 16 * 9 * 4)
     var out = [UInt8](repeating: 0, count: c.width * c.height * 4)
     for t in 0..<c.frames {
         if t == c.resetAt { lim = Limiter(c.width, c.height, seed: c.seed ?? [0, 8192, 0, 0], spent: true) }
@@ -209,10 +210,17 @@ for c in cfg.cases {
         lim.s.getBytes(&sub, bytesPerRow: 64 * 16, from: MTLRegionMake2D(0, 0, 64, 36), mipmapLevel: 0)
         lim.track[b].getBytes(&track, bytesPerRow: c.width * 16, from: MTLRegionMake2D(0, 0, c.width, c.height), mipmapLevel: 0)
         lim.g[b].getBytes(&g, bytesPerRow: 8, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
+        lim.win.getBytes(&win, bytesPerRow: 16 * 8, from: MTLRegionMake2D(0, 0, 16, 9), mipmapLevel: 0)
         lim.out[b].getBytes(&out, bytesPerRow: c.width * 4, from: MTLRegionMake2D(0, 0, c.width, c.height), mipmapLevel: 0)
-        // A sub-block holds where one of its pixels does: it requests a direction the grant did not admit.
+        // A sub-block holds where one of its pixels does: it requests a direction the grant did not
+        // admit and lies inside a window over the limit (its bit clear in the windows pass's cell mask
+        // of released sub-blocks).
         let grant = UInt32(g[0])
-        let mask = String((0..<(64 * 36)).map { sub[4 * $0 + 1] & ~grant & 15 != 0 ? Character("1") : Character("0") })
+        let mask = String((0..<(64 * 36)).map { k -> Character in
+            let x = k % 64, y = k / 64
+            let over = (~UInt32(win[4 * ((y / 4) * 16 + x / 4)]) >> UInt32(4 * (y % 4) + x % 4)) & 1
+            return over != 0 && sub[4 * k + 1] & ~grant & 15 != 0 ? "1" : "0"
+        })
         let trackBytes = track.withUnsafeBytes { [UInt8]($0) }
         // Every grant word, as grant.glsl writes it (Codex round 17).
         frames.append([mask, Int(g[0]), Int(g[1]), Int(g[2]), Int(g[3]), fnv1a(out), fnv1a(trackBytes)])

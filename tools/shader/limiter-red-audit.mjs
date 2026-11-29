@@ -9,7 +9,8 @@
 // 2 when the output exceeds 1 red or 6 luma transitions a second);
 // the frames where the model found red over the area limit, on the input and (a second model
 // instance) on the limiter's output; the output auditor's red transition frames; and the mean
-// and largest held fraction.
+// and largest held fraction; and the held pixels that took the limiter's last fallback, a mix from
+// the previous output (`fromPrev`, limiter-local-hold).
 //
 // --audio loud replaces beat-lint's clock values with a loud, full-band mix on the same beat:
 // spectrum 0.9 falling to 0.68 across the bins plus the kick, bass, mid and treble near full
@@ -125,7 +126,7 @@ async function attach({ W, H }) {
       const s = { lim: createLimiter({ width: W, height: H }), inA: createAuditor({ width: W, height: H }),
         outA: createAuditor({ width: W, height: H }), outLim: createLimiter({ width: W, height: H }),
         patIn: createPatternAuditor({ width: W, height: H }), patOut: createPatternAuditor({ width: W, height: H }),
-        redOver: 0, redOverOut: 0, held: 0, heldMax: 0, heldMaxPx: 0, pixels: W * H, frames: 0,
+        redOver: 0, redOverOut: 0, held: 0, heldMax: 0, heldMaxPx: 0, fromPrev: 0, pixels: W * H, frames: 0,
         Y: new Float64Array(W * H), spare: [], recent: [], prev: null,
         lumaDeltaMax: 0, band: { upper: [0, 0], center: [0, 0], lower: [0, 0] } };
       window.lint.onFrame = px => {
@@ -140,6 +141,7 @@ async function attach({ W, H }) {
         s.held += r.held / (W * H);
         s.heldMax = Math.max(s.heldMax, r.held / (W * H));
         s.heldMaxPx = Math.max(s.heldMaxPx, r.held);
+        s.fromPrev += r.stats.fromPrev;
         const m = luminance(px, s.Y, s.spare.pop() ?? new Float64Array((W + 1) * (H + 1)));
         for (const p of s.recent) s.lumaDeltaMax = Math.max(s.lumaDeltaMax, fieldDeltaMax(m.sum, p.sum));
         s.recent.push(m); if (s.recent.length > SPAN) s.spare.push(s.recent.shift().sum);
@@ -160,7 +162,7 @@ async function attach({ W, H }) {
         lumaIn: s.inA.maxPerWindow('luma'), lumaOut: s.outA.maxPerWindow('luma'),
         redOverFrames: s.redOver, redOverOutFrames: s.redOverOut,
         redOutAt: [...s.outA.transitions[2], ...s.outA.transitions[3], ...s.outA.transitions[5]].sort((a, b) => a - b), heldMean: +(s.held / s.frames).toFixed(4),
-        heldMax: +s.heldMax.toFixed(4), heldMaxPx: s.heldMaxPx, pixels: s.pixels, frames: s.frames,
+        heldMax: +s.heldMax.toFixed(4), heldMaxPx: s.heldMaxPx, fromPrev: s.fromPrev, pixels: s.pixels, frames: s.frames,
         lumaDeltaMax: s.lumaDeltaMax,
         bands: Object.fromEntries(Object.entries(s.band).map(([b, [l, d]]) => [b, { mean: l / s.frames, change: d / Math.max(1, s.frames - 1) }])),
         patternIn: s.patIn.summary(),
@@ -283,8 +285,8 @@ async function main() {
     if (r.error) { console.log(`${r.id.padEnd(22)} COMPILE-FAIL ${r.error}`); continue; }
     if (r.redIn || r.redOut || r.redOverFrames) {
       console.log(`${r.id.padEnd(22)} red/s in ${r.redIn} out ${r.redOut}  red-over frames in ${r.redOverFrames} out ${r.redOverOutFrames}  ` +
-        `luma/s in ${r.lumaIn} out ${r.lumaOut}  held ${r.heldMean}`);
-    }
+        `luma/s in ${r.lumaIn} out ${r.lumaOut}  held ${r.heldMean}  from previous ${r.fromPrev}`);
+    } else if (r.fromPrev) console.log(`${r.id.padEnd(22)} held ${r.heldMean}  from previous ${r.fromPrev}`);
   }
   if (SAFETY) safety(results);
   const count = f => ok.filter(f).length;

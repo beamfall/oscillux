@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Pass 3, cells: one fragment per cell (16 x 9). Sums the counts of the cell's 16 sub-blocks and
 // notes which directions any of them requests. With a sub-block window (lu.limiter1.zw, columns x
-// rows of sub-blocks), it also flags whether any of the window origins at its 4 x 4 sub-blocks
-// holds more than limit pixels; an origin whose window would leave the grid flags nothing. Each
-// column's sums for the 4 origin rows are streamed into the 16 origins' sums, so a fragment reads
-// at most (cols + 3) x (rows + 3) sub-blocks. Input uS (RGBA32UI); output oC (RGBA32UI) = (count,
-// requests, over, 0). A window holds under 2^27 pixels.
+// rows of sub-blocks), it also flags which of the window origins at its 4 x 4 sub-blocks hold more
+// than limit pixels (bit 4 j + i for the origin i sub-blocks right of and j below the cell's
+// first), so the windows pass can place every window that is over; an origin whose window would
+// leave the grid flags nothing. Each column's sums for the 4 origin rows are streamed into the 16
+// origins' sums, so a fragment reads at most (cols + 3) x (rows + 3) sub-blocks. Input uS
+// (RGBA32UI); output oC (RGBA32UI) = (count, requests, over origins, 0). A window holds under 2^27
+// pixels.
 
 void main() {
     ivec2 cell = ivec2(gl_FragCoord.xy);
@@ -50,7 +52,7 @@ void main() {
         }
         for (int j = 0; j < SUB; j++) {
             for (int i = 0; i < SUB; i++) {
-                if (b0.x + i + bc <= BLOCKS_X && b0.y + j + br <= BLOCKS_Y && win[4 * j + i] > limit) over = 1u;
+                if (b0.x + i + bc <= BLOCKS_X && b0.y + j + br <= BLOCKS_Y && win[4 * j + i] > limit) over |= 1u << uint(4 * j + i);
             }
         }
     }

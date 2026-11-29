@@ -68,7 +68,7 @@
 // which takes its first value without firing, as a fall to it. Every write sets UV_MARKER; any
 // other texel without it was not stored at 32 bits and fires every direction on a new colour.
 // createLimiter({ width, height, geometry, maxFlashHz, start }).step(rgba8, dt) returns
-//   { out, held (pixels), holdMask (sub-blocks with a held pixel), grant, deficit, redDeficit, state (the four grant words), track, stats: { requests, asked (direction bits asked of the grant, recent channels included), over, admitted, fired } }.
+//   { out, held (pixels), holdMask (sub-blocks with a held pixel), overMap (sub-blocks inside a window over the area limit), grant, deficit, redDeficit, state (the four grant words), track, stats: { requests, asked (direction bits asked of the grant, recent channels included), over, admitted, fired, fromPrev (held pixels that took heldColour's last fallback) } }.
 // `out` is reused every other frame; `track` is the packed tracker state after the frame.
 import { GRID_X, GRID_Y, SUB, cellWindow, windowOf } from './limiter-geometry.mjs';
 
@@ -403,9 +403,6 @@ export function recent(s, u, deltaMs) {
  * colour is searched along (createLimiter, dim). */
 const scale = (c, k) => Math.floor((c * k + 127) / 255);
 const mix = (a, b, k) => (a * (256 - k) + b * k + 128) >> 8;
-/** How far (of 256) a pixel denied a rise moves each frame from the previous output's hue toward
- * the input's (createLimiter, dim). */
-const CHROMA_K = 32;
 /** The steps a held pixel's searches try along a mix, counted from the input (1 is one step from
  * it, 256 the other end): the 16 nearest, then every 16th (n from 1 to NEAR_STEPS), then the
  * NEAR_FILL between the first of those that qualifies and the one tried before it. No order is
@@ -413,6 +410,106 @@ const CHROMA_K = 32;
  * once (Codex review of limiter-dim-hold). */
 const NEAR_STEPS = 30, NEAR_FILL = 15;
 const nearStep = n => (n <= 16 ? n : 16 * (n - 15));
+/** Display byte c of a colour whose brightest channel is m, at full gain (brightest 255), rounded;
+ * black stays black (heldColour). */
+const fullGain = (c, m) => (m === 0 ? 0 : Math.floor((510 * c + m) / (2 * m)));
+
+// The search state of heldColour: the tracker texel, the directions it may fire in and the
+// previous output, which a chromaticity direction needs a colour other than to fire.
+const held = { x: 0, y: 0, z: 0, w: 0, allowed: 0, pr: 0, pg: 0, pb: 0 };
+const heldSafe = (r, g, b) => !(texelFires(held.x, held.y, held.z, held.w, r, g, b, held.pr, held.pg, held.pb) & ~held.allowed & 15);
+
+// The step nearest colour b (three bytes each), of those searched (nearStep) along the mix from
+// colour a, at which the pixel is safe, into out. a is safe (step 0), so the result always is.
+function heldToward(a0, a1, a2, b0, b1, b2, out) {
+  const ok = s => heldSafe(mix(a0, b0, 256 - s), mix(a1, b1, 256 - s), mix(a2, b2, 256 - s));
+  let at = 256;
+  for (let n = 1; n <= NEAR_STEPS; n++) {
+    if (ok(nearStep(n))) { at = nearStep(n); break; }
+  }
+  const far = at;
+  for (let n = NEAR_FILL; n >= 1; n--) {
+    if (far > 16 && ok(far - n)) { at = far - n; break; }
+  }
+  out[0] = mix(a0, b0, 256 - at); out[1] = mix(a1, b1, 256 - at); out[2] = mix(a2, b2, 256 - at);
+}
+
+// How many steps from colour b the nearest mix from colour a is, of those searched (nearStep),
+// whose luma is at least lim; 256, colour a, when none is.
+function lumaToward(a0, a1, a2, b0, b1, b2, lim) {
+  const ok = s => lumaCode(mix(a0, b0, 256 - s), mix(a1, b1, 256 - s), mix(a2, b2, 256 - s)) >= lim;
+  let at = 256;
+  for (let n = 1; n <= NEAR_STEPS; n++) {
+    if (ok(nearStep(n))) { at = nearStep(n); break; }
+  }
+  const far = at;
+  for (let n = NEAR_FILL; n >= 1; n--) {
+    if (far > 16 && ok(far - n)) { at = far - n; break; }
+  }
+  return at;
+}
+
+/** The colour a held pixel shows, into out[0..2], from its tracker texel (x, y, z, w), the
+ * directions it may fire in (`allowed`: those the input fires and the grant admitted), the input
+ * (r, g, b) and the previous output (pr, pg, pb); returns which colour was taken (1 to 3). The
+ * colour depends on the previous output only through its luma code, through whether a colour tried
+ * equals it (only a changed colour fires a chromaticity direction) and, in colour 3 alone, through
+ * the mix from it (CORE-3281, CORE-3327: no ghost).
+ *   1. The input with its luma moved into the band its luma tracker does not fire in. Over the
+ *      band, the input scaled toward black to `top`: the band's ceiling less the room above what
+ *      the pixel showed times (input - ceiling) / input and three times the shown luma over the
+ *      ceiling (at most one), so a lit pixel whose input is far over the band stays near what it
+ *      showed (a bright ring crossing a lit fill leaves no second ring where it now is), and a
+ *      pixel that was black goes to the ceiling. Under the band, the input raised in its own hue:
+ *      the nearest mix toward the input at full gain whose luma reaches the floor, or when that
+ *      does not reach it, the nearest mix of it toward white that does.
+ *   2. When a tracker still fires outside `allowed`, the furthest safe step from the grey of that
+ *      luma toward colour 1.
+ *   3. When that grey fires too (only a red or chromaticity tracker refuses a grey inside the
+ *      band), the nearest safe mix of the input from the previous output, which fires nothing.
+ * The band, from trackStep: a fall fires from a step below the tracker's high (its peak when
+ * rising, its reference when falling) if that is below the dark threshold, and a rise from a step
+ * above its low unless the low is at or above it. */
+export function heldColour(x, y, z, w, allowed, r, g, b, pr, pg, pb, out) {
+  held.x = x; held.y = y; held.z = z; held.w = w; held.allowed = allowed;
+  held.pr = pr; held.pg = pg; held.pb = pb;
+  const ext = x & LUMA_MAX, dist = y & 4095, up = (y & LUMA_UP) !== 0;
+  const high = up ? ext : ext + dist, low = up ? ext - dist : ext;
+  const floor = allowed & 2 ? 0 : Math.min(high - LUMA_STEP + 1, LUMA_DARK);
+  const ceil = allowed & 1 || low >= LUMA_DARK ? LUMA_MAX : low + LUMA_STEP - 1;
+  const v = lumaCode(r, g, b);
+  let d0 = r, d1 = g, d2 = b;
+  if (v > ceil) {
+    const was = lumaCode(pr, pg, pb);
+    const top = was < ceil ? ceil - (((ceil - was) * Math.floor(Math.min(256, Math.floor(768 * was / ceil)) * (v - ceil) / v)) >> 8) : ceil;
+    let lo = 0, hi = 255;
+    for (let n = 0; n < 8; n++) {
+      const mid = (lo + hi) >> 1;
+      if (lumaCode(scale(r, mid), scale(g, mid), scale(b, mid)) <= top) lo = mid; else hi = mid;
+    }
+    d0 = scale(r, lo); d1 = scale(g, lo); d2 = scale(b, lo);
+  } else if (v < floor) {
+    const m = Math.max(r, g, b), f0 = fullGain(r, m), f1 = fullGain(g, m), f2 = fullGain(b, m);
+    if (lumaCode(f0, f1, f2) >= floor) {
+      const k = 256 - lumaToward(f0, f1, f2, r, g, b, floor);
+      d0 = mix(f0, r, k); d1 = mix(f1, g, k); d2 = mix(f2, b, k);
+    } else {
+      const k = 256 - lumaToward(255, 255, 255, f0, f1, f2, floor);
+      d0 = mix(255, f0, k); d1 = mix(255, f1, k); d2 = mix(255, f2, k);
+    }
+  }
+  if (heldSafe(d0, d1, d2)) { out[0] = d0; out[1] = d1; out[2] = d2; return 1; }
+  const lv = lumaCode(d0, d1, d2);
+  let lo = 0, hi = 256;
+  for (let n = 0; n < 8; n++) {
+    const mid = (lo + hi) >> 1;
+    if (lumaCode(mid, mid, mid) <= lv) lo = mid; else hi = mid;
+  }
+  if (lumaCode(lo, lo, lo) < floor) lo++;
+  if (heldSafe(lo, lo, lo)) { heldToward(lo, lo, lo, d0, d1, d2, out); return 2; }
+  heldToward(pr, pg, pb, r, g, b, out);
+  return 3;
+}
 
 /** Sub-block of pixel x in a frame of size n along an axis with `blocks` sub-blocks. */
 export const blockOf = (x, n, blocks) => Math.floor((blocks * (x + 1) - 1) / n);
@@ -436,6 +533,13 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
   for (let p = 0; p < N; p++) track.set(seed, 4 * p);
   const req = new Uint8Array(BLOCKS);
   const holdMask = new Uint8Array(BLOCKS);
+  // Per sub-block: whether it lies inside some window over the area limit, which alone holds pixels
+  // (CORE-3281); and, with sub-block windows, whether the window at this origin is over, with the
+  // summed-area table of those flags.
+  const overMap = new Uint8Array(BLOCKS);
+  const originOver = new Uint8Array(BLOCKS);
+  const osum = new Int32Array((BLOCKS_X + 1) * (BLOCKS_Y + 1));
+  const cellOver = new Uint8Array(CELLS);
   // Per cell and per sub-block: pixels changing in any channel and direction, now or recently.
   const area = new Int32Array(CELLS);
   const barea = new Int32Array(BLOCKS);
@@ -461,97 +565,6 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
 
   // Directions (bit d) the pixel's trackers fire in on colour (r, g, b) (texelFires).
   const fires = (q, r, g, b) => texelFires(track[q], track[q + 1], track[q + 2], track[q + 3], r, g, b, hist[q], hist[q + 1], hist[q + 2]);
-
-  // Whether the pixel's trackers fire on (r, g, b) in no direction outside `allowed`.
-  const safe = (q, allowed, r, g, b) => !(fires(q, r, g, b) & ~allowed & 15);
-
-  // The step nearest colour b (three bytes each), of those searched (nearStep) along the mix from
-  // colour a, at which the pixel is safe, into shown. a is safe (step 0), so the result always is.
-  function toward(q, allowed, a0, a1, a2, b0, b1, b2) {
-    const ok = s => safe(q, allowed, mix(a0, b0, 256 - s), mix(a1, b1, 256 - s), mix(a2, b2, 256 - s));
-    let at = 256;
-    for (let n = 1; n <= NEAR_STEPS; n++) {
-      if (ok(nearStep(n))) { at = nearStep(n); break; }
-    }
-    const far = at;
-    for (let n = NEAR_FILL; n >= 1; n--) {
-      if (far > 16 && ok(far - n)) { at = far - n; break; }
-    }
-    shown[0] = mix(a0, b0, 256 - at); shown[1] = mix(a1, b1, 256 - at); shown[2] = mix(a2, b2, 256 - at);
-  }
-
-  // How many steps from colour b the nearest mix from colour a is, of those searched (nearStep),
-  // whose luma is at most lim (atMost) or at least lim; 256, colour a, when none is.
-  function lumaToward(a0, a1, a2, b0, b1, b2, lim, atMost) {
-    const ok = s => {
-      const v = lumaCode(mix(a0, b0, 256 - s), mix(a1, b1, 256 - s), mix(a2, b2, 256 - s));
-      return atMost ? v <= lim : v >= lim;
-    };
-    let at = 256;
-    for (let n = 1; n <= NEAR_STEPS; n++) {
-      if (ok(nearStep(n))) { at = nearStep(n); break; }
-    }
-    const far = at;
-    for (let n = NEAR_FILL; n >= 1; n--) {
-      if (far > 16 && ok(far - n)) { at = far - n; break; }
-    }
-    return at;
-  }
-
-  // The colour a held pixel shows, into shown: the input with its luma moved into the band its
-  // luma tracker does not fire in, then, if a tracker would still fire outside `allowed` (the
-  // directions the input fires and the grant admitted), the furthest safe step from the grey of
-  // that luma toward it, or else from the previous output (which fires nothing) toward the input.
-  // To raise the luma the input is mixed with the least of the previous output that reaches the
-  // band, since the light a pixel may not yet lose is the light it showed. To lower it the
-  // previous output is mixed toward the input as far as the band allows, then CHROMA_K / 256 of
-  // the way toward the input scaled toward black to the band's top (that scaled input alone if
-  // the mix is over the band): over black this is the input dimmed, and over lit content the
-  // pixel keeps its hue on the first frame and takes the input's over the next few, so a white
-  // line crossing a coloured glow does not show as a grey one beside it. Both stop at `top`, the
-  // band's ceiling less the room above what the pixel showed times (input - ceiling) / input and
-  // three times the shown luma over the ceiling (at most one): a lit pixel whose input is far
-  // over the band stays near what it showed, so a bright ring crossing a lit fill leaves no
-  // second ring where it now is, and a pixel that was black still goes to the ceiling. The band, from
-  // trackStep: a fall fires from a step below the tracker's high (its peak when rising, its
-  // reference when falling) if that is below the dark threshold, and a rise from a step above its
-  // low unless the low is at or above it.
-  function dim(q, allowed, px, history) {
-    const r = px[q], g = px[q + 1], b = px[q + 2];
-    const ext = track[q] & LUMA_MAX, dist = track[q + 1] & 4095, up = (track[q + 1] & LUMA_UP) !== 0;
-    const high = up ? ext : ext + dist, low = up ? ext - dist : ext;
-    const floor = allowed & 2 ? 0 : Math.min(high - LUMA_STEP + 1, LUMA_DARK);
-    const ceil = allowed & 1 || low >= LUMA_DARK ? LUMA_MAX : low + LUMA_STEP - 1;
-    const v = lumaCode(r, g, b);
-    let d0 = r, d1 = g, d2 = b;
-    if (v > ceil) {
-      const h0 = history[q], h1 = history[q + 1], h2 = history[q + 2], was = lumaCode(h0, h1, h2);
-      const top = was < ceil ? ceil - (((ceil - was) * Math.floor(Math.min(256, Math.floor(768 * was / ceil)) * (v - ceil) / v)) >> 8) : ceil;
-      let lo = 0, hi = 255;
-      for (let n = 0; n < 8; n++) {
-        const mid = (lo + hi) >> 1;
-        if (lumaCode(scale(r, mid), scale(g, mid), scale(b, mid)) <= top) lo = mid; else hi = mid;
-      }
-      d0 = scale(r, lo); d1 = scale(g, lo); d2 = scale(b, lo);
-      const k = 256 - lumaToward(h0, h1, h2, r, g, b, top, true);
-      const e0 = mix(mix(h0, r, k), d0, CHROMA_K), e1 = mix(mix(h1, g, k), d1, CHROMA_K), e2 = mix(mix(h2, b, k), d2, CHROMA_K);
-      if (lumaCode(e0, e1, e2) <= top) { d0 = e0; d1 = e1; d2 = e2; }
-    } else if (v < floor) {
-      const h0 = history[q], h1 = history[q + 1], h2 = history[q + 2];
-      const k = 256 - lumaToward(h0, h1, h2, r, g, b, floor, false);
-      d0 = mix(h0, r, k); d1 = mix(h1, g, k); d2 = mix(h2, b, k);
-    }
-    if (safe(q, allowed, d0, d1, d2)) { shown[0] = d0; shown[1] = d1; shown[2] = d2; return; }
-    const w = lumaCode(d0, d1, d2);
-    let lo = 0, hi = 256;
-    for (let n = 0; n < 8; n++) {
-      const mid = (lo + hi) >> 1;
-      if (lumaCode(mid, mid, mid) <= w) lo = mid; else hi = mid;
-    }
-    if (lumaCode(lo, lo, lo) < floor) lo++;
-    if (safe(q, allowed, lo, lo, lo)) toward(q, allowed, lo, lo, lo, d0, d1, d2);
-    else toward(q, allowed, history[q], history[q + 1], history[q + 2], r, g, b);
-  }
 
   function step(px, dt) {
     const { tick, deltaMs, refill } = clock(dt);
@@ -589,32 +602,59 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
       if (!(askNow & 3) && askRecent & 3) asked |= askRecent & 1 ? 1 : 2;
       if (!(askNow & 12) && askRecent & 12) asked |= askRecent & 4 ? 4 : 8;
     }
-    // Worst window: over it, every direction is over. Windows are whole sub-blocks when the host
-    // passes their size, else whole cells.
+    // Every window over the area limit: over one, every direction is over, and the frame asks the
+    // grant. Windows are whole sub-blocks when the host passes their size, else whole cells. A
+    // pixel is held only inside a window that is over (overMap): any other placement of the field
+    // lies in a window that is not over, where the output cannot fire more than the limit
+    // (openspec/changes/limiter-local-hold, CORE-3281).
     let isOver = false;
+    overMap.fill(0);
+    const SX = BLOCKS_X + 1;
     if (win.bcols > 0 && win.brows > 0) {
-      const SX = BLOCKS_X + 1;
       for (let y = 0; y < BLOCKS_Y; y++) {
         for (let x = 0, row = 0; x < BLOCKS_X; x++) {
           row += barea[y * BLOCKS_X + x];
           bsum[(y + 1) * SX + x + 1] = bsum[y * SX + x + 1] + row;
         }
       }
-      for (let y0 = 0; y0 + win.brows <= BLOCKS_Y && !isOver; y0++) {
-        for (let x0 = 0; x0 + win.bcols <= BLOCKS_X && !isOver; x0++) {
+      originOver.fill(0);
+      for (let y0 = 0; y0 + win.brows <= BLOCKS_Y; y0++) {
+        for (let x0 = 0; x0 + win.bcols <= BLOCKS_X; x0++) {
           const x1 = x0 + win.bcols, y1 = y0 + win.brows;
           const s = bsum[y1 * SX + x1] - bsum[y0 * SX + x1] - bsum[y1 * SX + x0] + bsum[y0 * SX + x0];
-          if (s > win.limit) isOver = true;
+          if (s > win.limit) { isOver = true; originOver[y0 * BLOCKS_X + x0] = 1; }
+        }
+      }
+      if (isOver) {
+        // A sub-block is inside an over window when one of the origins up to a window to its left
+        // and above is over.
+        for (let y = 0; y < BLOCKS_Y; y++) {
+          for (let x = 0, row = 0; x < BLOCKS_X; x++) {
+            row += originOver[y * BLOCKS_X + x];
+            osum[(y + 1) * SX + x + 1] = osum[y * SX + x + 1] + row;
+          }
+        }
+        for (let y = 0; y < BLOCKS_Y; y++) {
+          const y0 = Math.max(0, y - win.brows + 1), y1 = y + 1;
+          for (let x = 0; x < BLOCKS_X; x++) {
+            const x0 = Math.max(0, x - win.bcols + 1), x1 = x + 1;
+            overMap[y * BLOCKS_X + x] = osum[y1 * SX + x1] - osum[y0 * SX + x1] - osum[y1 * SX + x0] + osum[y0 * SX + x0] > 0 ? 1 : 0;
+          }
         }
       }
     } else {
-      for (let y0 = 0; y0 + win.rows <= GRID_Y && !isOver; y0++) {
-        for (let x0 = 0; x0 + win.cols <= GRID_X && !isOver; x0++) {
+      cellOver.fill(0);
+      for (let y0 = 0; y0 + win.rows <= GRID_Y; y0++) {
+        for (let x0 = 0; x0 + win.cols <= GRID_X; x0++) {
           let s = 0;
           for (let y = y0; y < y0 + win.rows; y++) for (let x = x0; x < x0 + win.cols; x++) s += area[y * GRID_X + x];
-          if (s > win.limit) isOver = true;
+          if (s > win.limit) {
+            isOver = true;
+            for (let y = y0; y < y0 + win.rows; y++) for (let x = x0; x < x0 + win.cols; x++) cellOver[y * GRID_X + x] = 1;
+          }
         }
       }
+      if (isOver) for (let k = 0; k < BLOCKS; k++) overMap[k] = cellOver[((k / BLOCKS_X) >> 2) * GRID_X + ((k % BLOCKS_X) >> 2)];
     }
     const over = [isOver, isOver, isOver, isOver];
     // Luminance shares one token budget; red has its own, refilled at an eighth of the luma rate,
@@ -655,12 +695,15 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     // pixels; a host may stop drawing a paused frame only when they are clear (Codex round 18).
     grant |= (askNow & ~grant & 15) << 4;
 
-    // A sub-block holds where one of its pixels does (the same as req & ~grant & 15).
-    for (let k = 0; k < BLOCKS; k++) holdMask[k] = req[k] & 15 & ~grant ? 1 : 0;
-    let held = 0;
+    // A sub-block holds where one of its pixels does: inside an over window, where a pixel fires in
+    // a direction the grant did not admit.
+    for (let k = 0; k < BLOCKS; k++) holdMask[k] = overMap[k] && req[k] & 15 & ~grant ? 1 : 0;
+    // Held pixels, and those that took heldColour's last fallback, a mix from the previous output.
+    let held = 0, fromPrev = 0;
 
-    // Output, then the trackers step on it. A pixel that would fire in a direction the grant did
-    // not admit is held and dimmed (dim): it fires only what the input fires and the grant admitted.
+    // Output, then the trackers step on it. A pixel inside an over window that would fire in a
+    // direction the grant did not admit is held (heldColour): it fires only what the input fires and
+    // the grant admitted.
     const fired = [0, 0, 0, 0];
     const history = bufs[flip];
     flip ^= 1;
@@ -673,7 +716,7 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
         const now = holdMask[by * BLOCKS_X + colBlock[x]] ? fires(i, r, g, b) : 0;
         if (now & ~grant & 15) {
           held++;
-          dim(i, now & grant, px, history);
+          if (heldColour(track[i], track[i + 1], track[i + 2], track[i + 3], now & grant, r, g, b, history[i], history[i + 1], history[i + 2], shown) === 3) fromPrev++;
           r = shown[0]; g = shown[1]; b = shown[2];
         }
         out[i] = r; out[i + 1] = g; out[i + 2] = b; out[i + 3] = 255;
@@ -713,7 +756,7 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     // GPU leg that drops the red remainder, the red deficit or the credit fails (Codex round 17).
     const high = deficit > TOKEN ? 1 : 0;
     const state = [grant | (high << 8) | (lastRedDown ? 512 : 0) | (redCarry << 10), deficit - high * TOKEN, redDeficit, credit];
-    return { out, held, holdMask, grant, deficit, redDeficit, state, track, stats: { requests, asked, over, admitted, fired } };
+    return { out, held, holdMask, overMap, grant, deficit, redDeficit, state, track, stats: { requests, asked, over, admitted, fired, fromPrev } };
   }
 
   // The viewing geometry may change on a live display. The trackers are kept, and the grant

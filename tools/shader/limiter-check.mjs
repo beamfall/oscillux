@@ -158,7 +158,7 @@ async function pageMain({ passes, cases, helpers, time }) {
     draw(cells, s.fC, [s.S]);
     draw(windows, s.fW, [s.C]);
     draw(grant, s.fG[b], [s.C, s.Wn, s.G[a]]);
-    draw(output, s.fOut[b], [s.frame, s.out[a], s.track[a], s.G[b]]);
+    draw(output, s.fOut[b], [s.frame, s.out[a], s.track[a], s.G[b], s.Wn]);
     s.cur = b;
   }
   function step(s, px, block) {
@@ -175,7 +175,7 @@ async function pageMain({ passes, cases, helpers, time }) {
     let s = makeLimiter(c.width, c.height);
     const px = new Uint8Array(c.width * c.height * 4);
     const out = new Uint8Array(c.width * c.height * 4);
-    const sub = new Uint32Array(64 * 36 * 4), g = new Uint32Array(4), mask = new Uint8Array(64 * 36);
+    const sub = new Uint32Array(64 * 36 * 4), g = new Uint32Array(4), win = new Uint32Array(16 * 9 * 4), mask = new Uint8Array(64 * 36);
     const track = new Uint32Array(c.width * c.height * 4);
     const frames = [];
     let last = '';
@@ -185,6 +185,8 @@ async function pageMain({ passes, cases, helpers, time }) {
       step(s, px, blockOf(c, c.clock[t]));
       gl.bindFramebuffer(gl.FRAMEBUFFER, s.fS.f);
       gl.readPixels(0, 0, 64, 36, gl.RGBA_INTEGER, gl.UNSIGNED_INT, sub);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, s.fW.f);
+      gl.readPixels(0, 0, 16, 9, gl.RGBA_INTEGER, gl.UNSIGNED_INT, win);
       gl.bindFramebuffer(gl.FRAMEBUFFER, s.fG[s.cur].f);
       gl.readPixels(0, 0, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, g);
       gl.bindFramebuffer(gl.FRAMEBUFFER, s.fOut[s.cur].f);
@@ -193,8 +195,13 @@ async function pageMain({ passes, cases, helpers, time }) {
       gl.readBuffer(gl.COLOR_ATTACHMENT1);
       gl.readPixels(0, 0, c.width, c.height, gl.RGBA_INTEGER, gl.UNSIGNED_INT, track);
       gl.readBuffer(gl.COLOR_ATTACHMENT0);
-      // A sub-block holds where one of its pixels does: it requests a direction the grant did not admit.
-      for (let k = 0; k < mask.length; k++) mask[k] = sub[4 * k + 1] & ~g[0] & 15 ? 1 : 0;
+      // A sub-block holds where one of its pixels does: it requests a direction the grant did not
+      // admit and lies inside a window over the limit (its bit clear in the windows pass's cell mask
+      // of released sub-blocks).
+      for (let k = 0; k < mask.length; k++) {
+        const x = k % 64, y = (k - x) / 64, over = ~win[4 * ((y >> 2) * 16 + (x >> 2))] >> (4 * (y & 3) + (x & 3)) & 1;
+        mask[k] = over && sub[4 * k + 1] & ~g[0] & 15 ? 1 : 0;
+      }
       const hold = runLengths(mask);
       frames.push([hold === last ? '=' : hold, ...g, fnv1a(out), trackDigest(track)]);
       last = hold;

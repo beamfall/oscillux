@@ -523,9 +523,33 @@ function firesOn(track, q, r, g, b, hist) {
   return model.texelFires(track[q], track[q + 1], track[q + 2], track[q + 3], r, g, b, hist[q], hist[q + 1], hist[q + 2]);
 }
 
-// The bound, per pixel and by construction: on every frame a pixel's trackers fire on the output
-// only in directions they fire on the input and the grant admitted (what v0.2.9 guaranteed by
-// showing the previous output). Signals that hold luma, red and both, with colour.
+// CORE-3281: a pixel is held only inside a window over the area limit. Whether pixel q (a byte
+// offset in a W-wide frame) lies in a sub-block of the step's over-window map.
+function inOver(r, q, width = W, height = H) {
+  const p = q / 4, x = p % width, y = (p - x) / width;
+  return r.overMap[model.blockOf(y, height, model.BLOCKS_Y) * model.BLOCKS_X + model.blockOf(x, width, model.BLOCKS_X)] !== 0;
+}
+const scaleBy = (c, k) => Math.floor((c * k + 127) / 255);
+const mixBy = (a, b, k) => (a * (256 - k) + b * k + 128) >> 8;
+// The greatest scale (at most 254/255) of colour c toward black whose luma code is at most top.
+function scaledUnder(c, top) {
+  let k = 254;
+  while (k > 0 && model.lumaCode(...c.map(v => scaleBy(v, k))) > top) k--;
+  return c.map(v => scaleBy(v, k));
+}
+// The limit a denied rise is scaled to: the band's ceiling less the room above what the pixel
+// showed times (input - ceiling) / input and three times the shown luma over the ceiling.
+const riseTop = (ceil, was, v) => (was < ceil ? ceil - (((ceil - was) * Math.floor(Math.min(256, Math.floor(768 * was / ceil)) * (v - ceil) / v)) >> 8) : ceil);
+// A tracker's band: its high (the peak when rising) and low.
+function bandOf(track, q) {
+  const ext = track[q] & model.LUMA_MAX, dist = track[q + 1] & 4095, up = (track[q + 1] & model.LUMA_UP) !== 0;
+  return { high: up ? ext : ext + dist, low: up ? ext - dist : ext };
+}
+
+// The bound, per pixel and by construction: on every frame a pixel inside an over window fires on
+// the output only in directions its trackers fire on the input and the grant admitted (what v0.2.9
+// guaranteed by showing the previous output), and every other pixel shows the input. Signals that
+// hold luma, red and both, with colour.
 for (const [name, spec] of [
   ['a 10 Hz white strobe', { kind: 'square', hz: 10, on: WHITE, off: BLACK }],
   ['a 10 Hz saturated-red strobe', { kind: 'square', hz: 10, on: [230, 0, 0], off: BLACK }],
@@ -542,10 +566,11 @@ for (const [name, spec] of [
       if (t > 0) {
         for (let q = 0; q < W * H * 4; q += 4) {
           const asked = firesOn(before, q, px[q], px[q + 1], px[q + 2], prev);
-          const shown = firesOn(before, q, r.out[q], r.out[q + 1], r.out[q + 2], prev);
-          assert.equal(shown & ~(asked & r.grant), 0, `frame ${t}: pixel ${q / 4} fires ${shown}, input ${asked}, grant ${r.grant & 15}`);
-          if (asked & ~r.grant & 15) held++;
-          else for (let ch = 0; ch < 3; ch++) assert.equal(r.out[q + ch], px[q + ch], `frame ${t}: pixel ${q / 4} is not held and does not show the input`);
+          if (asked & ~r.grant & 15 && inOver(r, q)) {
+            held++;
+            const shown = firesOn(before, q, r.out[q], r.out[q + 1], r.out[q + 2], prev);
+            assert.equal(shown & ~(asked & r.grant), 0, `frame ${t}: pixel ${q / 4} fires ${shown}, input ${asked}, grant ${r.grant & 15}`);
+          } else for (let ch = 0; ch < 3; ch++) assert.equal(r.out[q + ch], px[q + ch], `frame ${t}: pixel ${q / 4} is not held and does not show the input`);
         }
         moved += r.held;
       }
@@ -553,27 +578,120 @@ for (const [name, spec] of [
       prev.set(r.out);
     }
     assert.ok(held > 0, 'nothing was held');
-    assert.equal(held, moved, 'the held count is the pixels that would fire outside the grant');
+    assert.equal(held, moved, 'the held count is the pixels inside an over window that would fire outside the grant');
   });
 }
 
-// A held pixel follows the input. A blue-white bar (no red) steps across black faster than the
-// grants admit. A pixel denied a rise shows the previous output mixed toward the bar as far as its
-// tracker's band allows, then an eighth of the way toward the bar scaled toward black to the top
-// of the band: over black, the bar dimmed (not the black of the previous output). A pixel denied
-// a fall shows black mixed with the least of the previous output that reaches the bottom of its
-// band, less than a step below the luma it had.
-test('a denied rise shows the input dimmed and a denied fall dims to a step below its peak', () => {
+// CORE-3281: motion away from a held strobe is not held. A 10 Hz white strobe over the top-left
+// tenth of the frame puts its windows over and is held; a thin bar moves over black in the
+// bottom-right corner, outside every window that is over. The grant is one decision for the frame,
+// so the bar's pixels fire in directions it did not admit, and until this change they were held.
+test('local hold: motion outside the over windows shows the input beside a held strobe', () => {
+  const lim = model.createLimiter({ width: W, height: H });
+  const audit = createAuditor({ width: W, height: H });
+  const px = new Uint8Array(W * H * 4), before = new Uint32Array(W * H * 4), prev = new Uint8Array(W * H * 4);
+  let denied = 0, held = 0;
+  for (let t = 0; t < 120; t++) {
+    const on = Math.floor(t / 3) % 2 === 0, x0 = 250 + (2 * t) % 60;
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i += 4) {
+        const v = x < 96 && y < 54 ? (on ? 255 : 0) : y >= 130 && y < 170 && x >= x0 && x < x0 + 4 ? 255 : 0;
+        px[i] = px[i + 1] = px[i + 2] = v; px[i + 3] = 255;
+      }
+    }
+    const r = lim.step(px, DT);
+    audit.push(r.out, DT);
+    held += r.held;
+    if (t > 0) {
+      for (let y = 120; y < H; y++) {
+        for (let x = 240; x < W; x++) {
+          const q = 4 * (y * W + x);
+          for (let ch = 0; ch < 3; ch++) assert.equal(r.out[q + ch], px[q + ch], `frame ${t}: bar pixel ${x},${y} does not show the input`);
+          if (firesOn(before, q, px[q], px[q + 1], px[q + 2], prev) & ~r.grant & 15) denied++;
+        }
+      }
+    }
+    before.set(r.track);
+    prev.set(r.out);
+  }
+  assert.ok(held > 0, 'the strobe was not held');
+  assert.ok(denied > 0, 'no bar pixel fired outside the grant, so the case shows nothing');
+  assert.ok(audit.maxPerWindow('luma') <= 6, `luma ${audit.maxPerWindow('luma')} per 1 s`);
+});
+
+// CORE-3281 safety: local hold leaves every real flash limited. Each signal flashes far over the
+// limits at the input; the output keeps within 6 large-area luma and 1 red transition a second.
+for (const [name, spec, field] of [
+  ['full-frame white and black', { kind: 'square', hz: 10, on: WHITE, off: BLACK }],
+  ['white over 36% of the field', { kind: 'square', hz: 10, on: WHITE, off: BLACK, rect: [0.4, 0.4, 0.6, 0.6], bg: BLACK }],
+  ['saturated red over 36% of the field', { kind: 'square', hz: 10, on: [230, 0, 0], off: BLACK, rect: [0.4, 0.4, 0.6, 0.6], bg: BLACK }],
+  ['opposite-phase white patches', { kind: 'checker', hz: 10, size: [1 / 6, 1 / 6], on: WHITE, off: BLACK }],
+  ['opposite-phase red patches', { kind: 'checker', hz: 10, size: [1 / 6, 1 / 6], on: [230, 0, 0], off: BLACK }],
+  ['white over half a TV field', { kind: 'square', hz: 10, on: WHITE, off: BLACK, rect: [0.25, 1 / 3, 0.6875, 13 / 18], bg: BLACK }, 'tv'],
+  // A frame edge's sub-blocks lie only in the edge windows: an over map that reaches too few
+  // sub-blocks after a window's origin leaves them unheld (a half-window mutation fails this case
+  // and passes the centred ones).
+  ['white in the far corner', { kind: 'square', hz: 10, on: WHITE, off: BLACK, rect: [0.75, 0.7, 1, 1], bg: BLACK }],
+  ['white in the near corner', { kind: 'square', hz: 10, on: WHITE, off: BLACK, rect: [0, 0, 0.25, 0.3], bg: BLACK }],
+]) {
+  test(`local hold still limits real flashes: ${name}`, () => {
+    const input = createAuditor({ width: W, height: H, field: field && GEOMETRY[field] });
+    const { audit, held } = run(spec, {
+      frames: 300, field: field && GEOMETRY[field], limiter: field ? { geometry: field } : {},
+      onFrame: (t, px) => input.push(px, DT),
+    });
+    const red = spec.on[1] === 0;
+    if (red) assert.ok(input.maxPerWindow('red') > 1, `the input has only ${input.maxPerWindow('red')} red per 1 s`);
+    else assert.ok(input.maxPerWindow('luma') > 6, `the input has only ${input.maxPerWindow('luma')} luma per 1 s`);
+    assert.ok(audit.maxPerWindow('luma') <= 6, `luma ${audit.maxPerWindow('luma')} per 1 s`);
+    assert.ok(audit.maxPerWindow('red') <= 1, `red ${audit.maxPerWindow('red')} per 1 s`);
+    assert.ok(held.some(h => h > 0), 'nothing was held');
+  });
+}
+
+// CORE-3281 safety, adversarial: the hold is now local, so a flash that drifts across window
+// boundaries, sits off the window grid, or sizes itself near the area limit must still be caught,
+// over a moving textured background that keeps other windows busy. Seeded so a failure reproduces.
+test('local hold still limits drifting, off-grid and near-threshold flashes over moving texture', () => {
+  let s = 0x3281;
+  const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const w = 160, h = 90;
+  for (let k = 0; k < 16; k++) {
+    const rw = 0.22 + 0.3 * rnd(), rh = 0.22 + 0.3 * rnd();
+    // Every fourth case sits still in a corner, where the edge windows alone cover the flash.
+    const x0 = k % 4 === 0 ? (k & 8 ? 1 - rw : 0) : rnd() * (1 - rw), y0 = k % 4 === 0 ? (k & 4 ? 0 : 1 - rh) : rnd() * (1 - rh);
+    const still = k % 4 === 0 ? 0 : 1, vx = still * (rnd() - 0.5) * 0.004, vy = still * (rnd() - 0.5) * 0.004, period = 2 + Math.floor(4 * rnd());
+    const red = k % 3 === 1, split = k % 4 === 3;
+    const on = red ? [200 + Math.floor(55 * rnd()), 0, 0] : [255, 255, 255];
+    const tex = 40 + Math.floor(80 * rnd()), speed = 1 + Math.floor(3 * rnd());
+    const { input, audit } = scene(w, h, 240, (t, x, y) => {
+      const u = x / w - x0 - vx * t, v = y / h - y0 - vy * t;
+      if (u >= 0 && u < rw && v >= 0 && v < rh) {
+        // A split flash shows its two halves in opposite phase.
+        const lit = (Math.floor(t / period) + (split && u >= rw / 2 ? 1 : 0)) % 2 === 0;
+        return lit ? on : BLACK;
+      }
+      const g = ((x + speed * t) >> 3) % 2 === 0 ? tex : 0;
+      return [g, g >> 1, g];
+    });
+    const what = `case ${k} (${red ? 'red' : 'white'}${split ? ', split' : ''} ${rw.toFixed(2)}x${rh.toFixed(2)} at ${x0.toFixed(2)},${y0.toFixed(2)})`;
+    assert.ok(input.maxPerWindow(red ? 'red' : 'luma') > (red ? 1 : 6), `${what}: the input does not flash`);
+    assert.ok(audit.maxPerWindow('luma') <= 6, `${what}: luma ${audit.maxPerWindow('luma')} per 1 s`);
+    assert.ok(audit.maxPerWindow('red') <= 1, `${what}: red ${audit.maxPerWindow('red')} per 1 s`);
+  }
+});
+
+// A held pixel follows the input (CORE-3281: no previous-frame colour). A blue-white bar (no red)
+// steps across black faster than the grants admit. A held pixel denied a rise shows the bar scaled
+// toward black to its limit: over black, the bar dimmed, not the black of the previous output. A
+// held pixel denied a fall to black shows the least grey that reaches the bottom of its band, less
+// than a step below the luma it had and none of the bar's hue.
+test('a denied rise shows the input dimmed and a denied fall to black a grey a step below its peak', () => {
   const lim = model.createLimiter({ width: W, height: H });
   const audit = createAuditor({ width: W, height: H });
   const px = new Uint8Array(W * H * 4), before = new Uint32Array(W * H * 4), prev = new Uint8Array(W * H * 4);
   const BAR = [120, 200, 255];
-  const scale = (c, k) => Math.floor((c * k + 127) / 255);
-  const mix = (a, b, k) => (a * (256 - k) + b * k + 128) >> 8;
-  const band = q => {
-    const ext = before[q] & model.LUMA_MAX, dist = before[q + 1] & 4095, up = (before[q + 1] & model.LUMA_UP) !== 0;
-    return { high: up ? ext : ext + dist, low: up ? ext - dist : ext };
-  };
+  const bar = model.lumaCode(...BAR);
   let rises = 0, falls = 0, fresh = 0, dimmed = 0;
   for (let t = 0; t < 180; t++) {
     const x0 = (t * 40) % W;
@@ -587,31 +705,21 @@ test('a denied rise shows the input dimmed and a denied fall dims to a step belo
     audit.push(r.out, DT);
     if (t > 0) {
       for (let q = 0; q < W * H * 4; q += 4) {
-        const asked = firesOn(before, q, px[q], px[q + 1], px[q + 2], prev);
-        const denied = asked & ~r.grant & 15;
-        if (!denied) continue;
+        const denied = firesOn(before, q, px[q], px[q + 1], px[q + 2], prev) & ~r.grant & 15;
+        if (!denied || !inOver(r, q)) continue;
         const o = [r.out[q], r.out[q + 1], r.out[q + 2]];
-        const v = model.lumaCode(o[0], o[1], o[2]);
-        const { high, low } = band(q);
+        const v = model.lumaCode(...o);
+        const h = [prev[q], prev[q + 1], prev[q + 2]], was = model.lumaCode(...h);
+        const { high, low } = bandOf(before, q);
         if (denied & 1) {
           rises++;
-          const ceil = low + model.LUMA_STEP - 1;
-          const h = [prev[q], prev[q + 1], prev[q + 2]];
-          const was = model.lumaCode(h[0], h[1], h[2]), bar = model.lumaCode(BAR[0], BAR[1], BAR[2]);
-          const top = was < ceil ? ceil - (((ceil - was) * Math.floor(Math.min(256, Math.floor(768 * was / ceil)) * (bar - ceil) / bar)) >> 8) : ceil;
-          const under = c => model.lumaCode(c[0], c[1], c[2]) <= top;
-          let k = 254, m = 255;
-          while (!under(BAR.map(c => scale(c, k)))) k--;
-          while (m > 0 && !under(BAR.map((c, ch) => mix(h[ch], c, m)))) m--;
-          const d = BAR.map(c => scale(c, k));
-          const e = BAR.map((c, ch) => mix(mix(h[ch], c, m), d[ch], 32));
-          assert.deepEqual(o, under(e) ? e : d, `frame ${t}: pixel ${q / 4} shows ${o} over the previous ${h}`);
+          const ceil = low + model.LUMA_STEP - 1, top = riseTop(ceil, was, bar);
+          assert.deepEqual(o, scaledUnder(BAR, top), `frame ${t}: pixel ${q / 4} shows ${o}, not the bar scaled to ${top}`);
           assert.ok(v <= ceil, `frame ${t}: pixel ${q / 4} luma ${v} is over its band ${ceil}`);
-          assert.ok(v > top - (model.LUMA_STEP >> 3), `frame ${t}: pixel ${q / 4} luma ${v} is dimmer than its limit ${top} needs`);
           if (was === 0) assert.equal(top, ceil, `frame ${t}: pixel ${q / 4} was black and its limit ${top} is not its band ${ceil}`);
           if (low === 0) {
             assert.ok(v > 0, `frame ${t}: pixel ${q / 4} stays black under the bar`);
-            if (h[0] === 0 && h[1] === 0 && h[2] === 0) {
+            if (was === 0) {
               fresh++;
               assert.ok(o[0] < o[1] && o[1] < o[2], `frame ${t}: pixel ${q / 4} shows ${o}, not the bar's colour`);
             }
@@ -619,12 +727,14 @@ test('a denied rise shows the input dimmed and a denied fall dims to a step belo
         } else {
           falls++;
           const floor = Math.min(high - model.LUMA_STEP + 1, model.LUMA_DARK);
-          const h = [prev[q], prev[q + 1], prev[q + 2]];
-          const k = Array.from({ length: 257 }, (_, n) => n).find(n => h.every((c, ch) => mix(0, c, n) === o[ch]));
-          assert.ok(k !== undefined, `frame ${t}: pixel ${q / 4} shows ${o}, not black mixed with the previous ${h}`);
-          assert.ok(v >= floor, `frame ${t}: pixel ${q / 4} luma ${v} is under its band ${floor}`);
-          assert.ok(k === 0 || model.lumaCode(mix(0, h[0], k - 1), mix(0, h[1], k - 1), mix(0, h[2], k - 1)) < floor, `frame ${t}: pixel ${q / 4} is brighter than its band needs`);
-          if (model.lumaCode(h[0], h[1], h[2]) > floor + 64) dimmed++;
+          let grey = 0;
+          while (model.lumaCode(grey, grey, grey) < floor) grey++;
+          assert.deepEqual(o, [grey, grey, grey], `frame ${t}: pixel ${q / 4} shows ${o}, not the least grey ${grey} at its band ${floor}`);
+          if (floor < model.LUMA_DARK) assert.ok(v < high && high - v < model.LUMA_STEP, `frame ${t}: pixel ${q / 4} luma ${v} is not less than a step below its peak ${high}`);
+          if (h[0] !== h[1] || h[1] !== h[2]) {
+            dimmed++;
+            assert.ok(v < was, `frame ${t}: pixel ${q / 4} luma ${v} is not below the ${was} it showed`);
+          }
         }
       }
     }
@@ -638,16 +748,14 @@ test('a denied rise shows the input dimmed and a denied fall dims to a step belo
 });
 
 // The grey edges on laser-tunnel (limiter-dim-hold): a near-white line steps across a dim teal
-// glow faster than the grants admit. A pixel denied the rise showed the line scaled toward black,
-// which is a grey at the top of the band beside the teal. It keeps the hue it showed instead: its
-// luma less than a step above the tracker's low, and more than half the spread between its
-// channels that the glow had. The band cannot show a line that bright, so the pixel also stays
-// nearer the glow's luma than the top of its band, and the line leaves little trace where it is.
-test('a denied rise over a lit background keeps the background hue and stays near it', () => {
+// glow faster than the grants admit. A held pixel denied the rise shows the line scaled toward
+// black (CORE-3281: none of the glow's colour), and the band cannot show a line that bright, so its
+// limit keeps it nearer the glow's luma than the top of its band: the line leaves little trace.
+test('a denied rise over a lit background shows the line dimmed and stays near the background', () => {
   const lim = model.createLimiter({ width: W, height: H });
   const px = new Uint8Array(W * H * 4), before = new Uint32Array(W * H * 4), prev = new Uint8Array(W * H * 4);
   const GLOW = [34, 84, 86], LINE = [235, 240, 238];
-  const spread = c => Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]);
+  const glow = model.lumaCode(...GLOW), line = model.lumaCode(...LINE);
   let kept = 0;
   for (let t = 0; t < 180; t++) {
     const x0 = (t * 40) % W;
@@ -660,16 +768,13 @@ test('a denied rise over a lit background keeps the background hue and stays nea
     const r = lim.step(px, DT);
     if (t > 0) {
       for (let q = 0; q < W * H * 4; q += 4) {
-        if (!(firesOn(before, q, px[q], px[q + 1], px[q + 2], prev) & ~r.grant & 1)) continue;
+        if (!(firesOn(before, q, px[q], px[q + 1], px[q + 2], prev) & ~r.grant & 1) || !inOver(r, q)) continue;
         if (prev[q] !== GLOW[0] || prev[q + 1] !== GLOW[1] || prev[q + 2] !== GLOW[2]) continue;
         const o = [r.out[q], r.out[q + 1], r.out[q + 2]];
-        const ext = before[q] & model.LUMA_MAX, dist = before[q + 1] & 4095, up = (before[q + 1] & model.LUMA_UP) !== 0;
-        const ceil = (up ? ext - dist : ext) + model.LUMA_STEP - 1;
-        const v = model.lumaCode(o[0], o[1], o[2]);
+        const ceil = bandOf(before, q).low + model.LUMA_STEP - 1;
+        const v = model.lumaCode(...o);
+        assert.deepEqual(o, scaledUnder(LINE, riseTop(ceil, glow, line)), `frame ${t}: pixel ${q / 4} shows ${o}, not the line scaled toward black`);
         assert.ok(v <= ceil, `frame ${t}: pixel ${q / 4} luma ${v} is over its band ${ceil}`);
-        assert.ok(v > model.lumaCode(GLOW[0], GLOW[1], GLOW[2]), `frame ${t}: pixel ${q / 4} shows ${o}, no brighter than the glow`);
-        assert.ok(2 * spread(o) > spread(GLOW), `frame ${t}: pixel ${q / 4} shows ${o}, a grey beside the glow ${GLOW}`);
-        const glow = model.lumaCode(GLOW[0], GLOW[1], GLOW[2]);
         assert.ok(3 * glow > ceil, `frame ${t}: the glow ${glow} is not over a third of the band ${ceil}`);
         assert.ok(2 * v < glow + ceil, `frame ${t}: pixel ${q / 4} luma ${v} is nearer its band ${ceil} than the glow ${glow}`);
         kept++;
@@ -681,34 +786,93 @@ test('a denied rise over a lit background keeps the background hue and stays nea
   assert.ok(kept > 0, 'no pixel showing the glow was denied a rise');
 });
 
-// Codex review of limiter-dim-hold: the luma and the trackers of rounded mixes cross a threshold
-// more than once, and a bisection along the mix stopped at the wrong crossing. Uniform frames:
-// black, a colour, then one whose change is denied. A denied fall needs one step (of 256) of the
-// previous output to reach its floor, though the next valid mix is 140 steps away. A denied rise
-// has its furthest mix under the limit at step 90, past three steps over it; an eighth from there
-// toward the scaled input is over the limit, so the pixel shows the scaled input. A red change
-// has a safe mix from the grey 12 steps from the dimmed input, past unsafe steps on both sides.
+// Uniform frames: black, a colour, then one whose change is denied. A denied fall shows the input
+// raised in its own hue, two steps (of 256) toward the input at full gain (47, 255, 191). Codex
+// review of limiter-dim-hold: the luma and the trackers of rounded mixes cross a threshold more
+// than once, and a bisection along the mix stopped at the wrong crossing. A denied rise shows the
+// input scaled toward black to its limit. A red change has a safe mix from the grey 12 steps from
+// the dimmed input, past unsafe steps on both sides.
 for (const [name, from, to, want] of [
-  ['a denied fall takes one step of the previous output', [240, 123, 247], [31, 167, 125], [32, 167, 125]],
-  ['a denied rise finds the furthest mix under its limit', [23, 189, 209], [12, 250, 58], [10, 214, 50]],
+  ['a denied fall raises the input toward its full gain', [240, 123, 247], [31, 167, 125], [31, 168, 126]],
+  ['a denied rise scales the input to its limit', [23, 189, 209], [12, 250, 58], [10, 214, 50]],
   ['a denied red change finds the safe mix beside the input', [154, 194, 79], [251, 130, 9], [247, 132, 16]],
+  // limiter-local-hold: a dim cyan after magenta is raised in its own hue, black after it to grey.
+  ['a denied fall to a dim colour keeps its hue', [255, 40, 255], [0, 60, 70], [0, 136, 158]],
+  ['a denied fall to black shows grey', [255, 40, 255], BLACK, [124, 124, 124]],
 ]) {
-  test(`a held pixel's search does not stop at the first crossing: ${name}`, () => {
+  test(`a held pixel shows the current frame: ${name}`, () => {
     const width = 64, height = 36;
     const lim = model.createLimiter({ width, height });
+    const audit = createAuditor({ width, height });
     const px = new Uint8Array(width * height * 4), before = new Uint32Array(width * height * 4);
     let r, prev = new Uint8Array(width * height * 4);
     for (const c of [BLACK, from, to]) {
       if (r) { before.set(r.track); prev = r.out.slice(); }
       renderSignal({ kind: 'solid', color: c }, 0, width, height, px);
       r = lim.step(px, DT);
+      audit.push(r.out, DT);
     }
     assert.equal(r.held, width * height, 'the frame is not held');
     const asked = firesOn(before, 0, to[0], to[1], to[2], prev), shown = firesOn(before, 0, r.out[0], r.out[1], r.out[2], prev);
     assert.equal(shown & ~(asked & r.grant), 0, `the output fires ${shown}, input ${asked}, grant ${r.grant & 15}`);
     assert.deepEqual([r.out[0], r.out[1], r.out[2]], want);
+    // The black-to-colour rise is the only transition the auditor counts.
+    for (const [k, frames] of audit.transitions.entries()) assert.ok(frames.every(f => f === 1), `the auditor counts transition ${k} on frames ${frames}`);
   });
 }
+
+// CORE-3281: a held pixel's colour 1 or 2 depends on the previous output only through its luma
+// code, whether a colour tried equals it, and the trackers. Each held pixel of a bar and a red
+// strobe is replayed through heldColour with another previous colour of the same luma code.
+test('a held colour does not carry the previous frame beyond its luma', () => {
+  const lim = model.createLimiter({ width: W, height: H });
+  const px = new Uint8Array(W * H * 4), before = new Uint32Array(W * H * 4), prev = new Uint8Array(W * H * 4);
+  const a = [0, 0, 0], b = [0, 0, 0];
+  const taken = [0, 0, 0, 0];
+  // A colour near p, of the same luma code and different from it.
+  const twin = p => {
+    const v = model.lumaCode(...p);
+    for (let d = 1; d < 24; d++) {
+      for (const [dr, dg, db] of [[d, -d, 0], [-d, d, 0], [d, 0, -d], [-d, 0, d], [0, d, -d], [0, -d, d], [d, -1, -d], [-d, 1, d]]) {
+        for (let e = -3; e <= 3; e++) {
+          const c = [p[0] + dr, p[1] + dg + e, p[2] + db];
+          if (c.every(x => x >= 0 && x <= 255) && model.lumaCode(...c) === v) return c;
+        }
+      }
+    }
+    return null;
+  };
+  for (let t = 0; t < 90; t++) {
+    const x0 = (t * 40) % W, on = Math.floor(t / 3) % 2 === 0;
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i += 4) {
+        const c = y < H / 2 ? ((x - x0 + W) % W < 120 ? [120, 200, 255] : [30, 10, 60]) : (on ? [230, 0, 0] : [0, 60, 40]);
+        px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = 255;
+      }
+    }
+    const r = lim.step(px, DT);
+    if (t > 0) {
+      for (let q = 0; q < W * H * 4; q += 4 * 7) {
+        const now = firesOn(before, q, px[q], px[q + 1], px[q + 2], prev);
+        if (!(now & ~r.grant & 15) || !inOver(r, q)) continue;
+        const p = [prev[q], prev[q + 1], prev[q + 2]], alt = twin(p);
+        const args = [before[q], before[q + 1], before[q + 2], before[q + 3], now & r.grant, px[q], px[q + 1], px[q + 2]];
+        const k = model.heldColour(...args, ...p, a);
+        assert.deepEqual(a, [r.out[q], r.out[q + 1], r.out[q + 2]], `frame ${t}: heldColour is not what pixel ${q / 4} shows`);
+        taken[k]++;
+        if (k === 3 || !alt) continue;
+        const k2 = model.heldColour(...args, ...alt, b);
+        if (k2 === 3 || [a, b].some(c => c[0] === alt[0] && c[1] === alt[1] && c[2] === alt[2])) continue;
+        assert.deepEqual(b, a, `frame ${t}: pixel ${q / 4} shows ${a} after ${p} and ${b} after ${alt}`);
+        taken[0]++;
+      }
+    }
+    before.set(r.track);
+    prev.set(r.out);
+  }
+  assert.ok(taken[1] > 0 && taken[2] > 0, `colours taken: 1 ${taken[1]}, 2 ${taken[2]}, 3 ${taken[3]}`);
+  assert.ok(taken[0] > 0, 'no pixel was replayed after another previous colour');
+});
 
 // Codex review (CORE-2543): beside a red region held by the red budget, a luma rise admitted at
 // frame 10 was blended toward history until the hold released at frame 82, after the luma token it

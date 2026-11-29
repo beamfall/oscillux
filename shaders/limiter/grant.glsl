@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Pass 5, grant: one fragment (1 x 1). The frame is over when some window of bcols x brows
 // sub-blocks, or cols x rows cells without a sub-block window (covering the 10° field), counts
-// more than the area limit pixels changing in any channel and direction (flagged by the windows
-// pass); every direction is then over. Luminance over the limit
+// more than the area limit pixels changing in any channel and direction (a cell of the windows
+// pass with a sub-block inside one does not release all 16); every direction is then over. Luminance over the limit
 // is rationed by one token budget; red has its own, refilled at an eighth of the luma rate, so at
 // most one large-area red transition (either direction) falls in any 1 s window: no saturated-red
 // flash (ITU-R BT.1702, ADR-0232 R5), and a held red change is admitted instead of freezing (R7,
@@ -31,7 +31,7 @@ void main() {
     for (int k = 0; k < GRID_X * GRID_Y; k++) {
         ivec2 cell = ivec2(k % GRID_X, k / GRID_X);
         askBits |= LIM_U(uC, cell).y;
-        over = over || LIM_U(uW, cell).x != 0u;
+        over = over || LIM_U(uW, cell).x != 65535u;
     }
     uint now = askBits & 15u;
     uint recent = askBits >> 4u;
@@ -76,8 +76,9 @@ void main() {
     uint admitted = (!over || grantUp ? 1u : 0u) | (!over || grantDown ? 2u : 0u)
         | (!over || grantRedUp ? 4u : 0u) | (!over || grantRedDown ? 8u : 0u);
     uint high = deficit > TOKEN ? 1u : 0u;
-    // Bits 4 to 7: the directions some pixel fires in and the grant did not admit, which hold
-    // pixels; a host may stop drawing a paused frame only when they are clear (Codex round 18).
+    // Bits 4 to 7: the directions some pixel fires in and the grant did not admit, which hold the
+    // pixels firing them inside an over window; a host may stop drawing a paused frame only when
+    // they are clear (Codex round 18).
     uint held = askBits & 15u & ~admitted;
     oG = uvec4(admitted | (held << 4u) | (high << 8u) | (lastRedDown ? 512u : 0u) | ((redEarned & 7u) << 10u),
         deficit - high * TOKEN, redDeficit, credit);

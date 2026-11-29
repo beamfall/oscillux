@@ -66,17 +66,26 @@ export const CASES = [
   { name: 'odd-size-checker-10hz', frames: 90, width: 331, height: 193, signal: { kind: 'checker', hz: 10, size: [0.05, 0.07], on: W, off: G } },
   { name: 'fine-checker-10hz', frames: 90, width: 640, height: 360, signal: { kind: 'checker', hz: 10, size: [4 / 640, 4 / 360], on: W, off: K } },
   // limiter-dim-hold: a held pixel shows the input dimmed. Colours with no grey in them, over a
-  // drifting background, so the legs agree on the scaled and mixed colours (a denied rise here
-  // mixes from a lit previous output).
+  // drifting background, so the legs agree on the scaled and raised colours.
   { name: 'colour-10hz-dim', frames: 120, signal: { kind: 'square', hz: 10, on: [120, 200, 255], off: [40, 10, 70], rect: [0.125, 0.125, 0.75, 0.875], bg: [30, 60, 20], bgStep: [1, 0, 1] } },
   { name: 'colour-checker-15hz-dim', frames: 90, signal: { kind: 'checker', hz: 15, size: [0.11, 0.17], on: [255, 140, 0], off: [20, 40, 160] } },
-  // limiter-dim-hold (Codex review): rounded mixes cross a threshold more than once. A denied
-  // fall one step of the previous output raises into the band, a denied rise whose furthest mix
-  // under the limit lies past three over it, and a red change with a safe mix twelve steps from
-  // the input past unsafe ones (test-limiter.mjs asserts the colours).
+  // limiter-dim-hold (Codex review): rounded mixes cross a threshold more than once. Since
+  // limiter-local-hold: a denied fall raised two steps toward the input at full gain, a denied
+  // rise scaled toward black to its limit, and a red change with a safe mix twelve steps from the
+  // input past unsafe ones (test-limiter.mjs asserts the colours).
   { name: 'dim-fall-first-step', frames: 40, signal: { kind: 'steps', colors: [K, [240, 123, 247], [31, 167, 125]] } },
   { name: 'dim-rise-past-a-gap', frames: 40, signal: { kind: 'steps', colors: [K, [23, 189, 209], [12, 250, 58]] } },
   { name: 'dim-red-near-input', frames: 40, signal: { kind: 'steps', colors: [K, [154, 194, 79], [251, 130, 9]] } },
+  // limiter-local-hold (CORE-3281): a pixel is held only inside a window over the area limit. A
+  // 10 Hz white strobe over the top-left 0.3 x 0.3 is held while a thin white bar steps across
+  // black in the bottom-right corner, outside every window that is over, and shows the input. A
+  // denied fall from magenta to a dim cyan shows the cyan raised in its own hue, and to black a
+  // grey (test-limiter.mjs asserts the colours).
+  { name: 'local-hold-far-bar', frames: 90, signal: { kind: 'bands', period: 6, bg: K, bands: [
+    { rect: [0, 0, 0.3, 0.3], keys: [[0, W], [3, K]] },
+    ...Array.from({ length: 6 }, (_, i) => ({ rect: [(50 + 2 * i) / 64, 0.75, (51 + 2 * i) / 64, 0.9375], keys: i ? [[0, K], [i, W], [i + 1, K]] : [[0, W], [1, K]] }))] } },
+  { name: 'dim-fall-keeps-hue', frames: 40, signal: { kind: 'steps', colors: [K, [255, 40, 255], [0, 60, 70]] } },
+  { name: 'dim-fall-to-grey', frames: 40, signal: { kind: 'steps', colors: [K, [255, 40, 255], K] } },
   // limiter-red-expire-black (CORE-2869): a restart after orange falls to black. After 8 frames of
   // black, short of 1250 ms, the host clears to zero and both the faint red at 308 and the full red
   // at 309 count, so the spent grant holds them (Codex's repro). After 90 frames the host seeds

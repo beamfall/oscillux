@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Pass 6, output: one fragment per pixel. A pixel whose trackers would not fire on the input in a
-// direction the grant did not admit shows the input exactly. Every other pixel is held and shows
-// the input dimmed (limiterDim, common.glsl): its luma moved into the band its tracker does not
-// fire in, so the held region shows the current frame at reduced contrast and its trackers fire
-// only what the input fires and the grant admitted. The output therefore makes only the
-// transitions the grant admitted. (v0.2.9 showed the previous output on a held pixel, which froze
-// moving content in place pixel by pixel: limiter-dim-hold. Until v0.2.9 the pixels around a hold
-// blended toward the previous output; a blended change appeared after the token it spent had
-// refilled: CORE-2543, CORE-2541.) The pixel's trackers then step on the output, so they hold the
-// pixel auditor's state, and stamps outside the coverage interval clear. Inputs uFrame (RGBA8),
-// uHist (the previous output, RGBA8), uTrack (the tracker state after the previous frame), uG
-// (this frame's grant); outputs oColor (RGBA8, alpha 1), next frame's uHist, and oTrack
+// Pass 6, output: one fragment per pixel. A pixel is held when its trackers would fire on the
+// input in a direction the grant did not admit and its sub-block lies inside a window over the
+// area limit (a 0 bit in the windows pass's mask); every other pixel shows the input exactly. A window that
+// is not over lets through at most the limit, so motion away from the over windows is never held
+// (CORE-3281). A held pixel shows the input dimmed (limiterDim, common.glsl): its luma moved into
+// the band its tracker does not fire in, so the held region shows the current frame at reduced
+// contrast and its trackers fire only what the input fires and the grant admitted. (v0.2.9 showed
+// the previous output on a held pixel, which froze moving content in place pixel by pixel:
+// limiter-dim-hold. Until v0.2.9 the pixels around a hold blended toward the previous output; a
+// blended change appeared after the token it spent had refilled: CORE-2543, CORE-2541.) The
+// pixel's trackers then step on the output, so they hold the pixel auditor's state, and stamps
+// outside the coverage interval clear. Inputs uFrame (RGBA8), uHist (the previous output, RGBA8),
+// uTrack (the tracker state after the previous frame), uG (this frame's grant), uW (the windows
+// pass's masks of released sub-blocks); outputs oColor (RGBA8, alpha 1), next frame's uHist, and oTrack
 // (RGBA32UI, every texel with the marker, z bit 31), next frame's uTrack. A texel no pass wrote at
 // 32 bits steps as the zero texel; the red direction is the chromaticity step's when it fires, else
 // the 320 rule's.
@@ -23,7 +25,10 @@ void main() {
     ivec3 c = limiterBytes(color);
     ivec3 h = limiterBytes(LIM_F(uHist, p).rgb);
     uint now = limiterFires(t, c, h);
-    if ((now & ~grant & 15u) != 0u) {
+    ivec2 size = LIM_SIZE(uFrame);
+    ivec2 b = (ivec2(BLOCKS_X, BLOCKS_Y) * (p + 1) - 1) / size;
+    uint inOver = (~LIM_U(uW, b / SUB).x >> uint(4 * (b.y % SUB) + b.x % SUB)) & 1u;
+    if ((now & ~grant & 15u) != 0u && inOver != 0u) {
         c = limiterDim(t, now & grant, c, h);
         color = vec3(c) / 255.0;
     }

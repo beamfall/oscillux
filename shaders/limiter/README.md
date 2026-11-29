@@ -122,15 +122,23 @@ of the size shown. The entry point is `oscillux_limiter_<pass>`.
 |---|---|---|---|---|
 | 1 | `rows` | 64 x frame height | `uFrame`, `uTrack` (previous), `uHist` (previous output) | `oR` = (count, directions firing now \| recent directions << 4, 0, 0): per sub-block column and pixel row, the pixels whose tracker fires now or fired within the coverage interval, in any channel and direction |
 | 2 | `reduce` | 64 x 36 | `uRows` | `oS`, the same layout summed over the sub-block; a sub-block requests each direction one of its pixels fires in now |
-| 3 | `cells` | 16 x 9 | `uS` | `oC` = (count, requests, over, 0): the cell's pixel count, directions firing now and recent directions << 4, and with a sub-block window 1 when a window with its origin at one of the cell's sub-blocks counts more than the limit |
-| 4 | `windows` | 16 x 9 | `uC` | `oW` = (over, 0, 0, 0): with a sub-block window the cells pass's flag; otherwise 1 when the cell window with its origin at this cell counts more than the limit |
+| 3 | `cells` | 16 x 9 | `uS` | `oC` = (count, requests, over origins, 0): the cell's pixel count, directions firing now and recent directions << 4, and with a sub-block window bit 4 j + i set when the window with its origin i sub-blocks right of and j below the cell's first counts more than the limit |
+| 4 | `windows` | 16 x 9 | `uC` | `oW` = (released sub-blocks, 0, 0, 0): bit 4 j + i set when the cell's sub-block i right of and j below its first lies inside no window that counts more than the limit; with cell windows all 16 bits clear when the cell lies inside one |
 | 5 | `grant` | 1 x 1 | `uC`, `uW`, `uG` (previous) | `oG` = (admitted bits \| held bits << 4 \| second luma token << 8 \| last red grant was down << 9 \| red refill remainder << 10, luma token deficit, red token deficit, luma credit) |
-| 6 | `output` | frame | `uFrame`, `uHist` (previous output), `uTrack` (previous), `uG` (this frame) | `oColor`, `oTrack` |
+| 6 | `output` | frame | `uFrame`, `uHist` (previous output), `uTrack` (previous), `uG` (this frame), `uW` (this frame) | `oColor`, `oTrack` |
 
 Directions are bit 0 luma rising, bit 1 luma falling, bit 2 red rising, bit 3 red falling.
 The held bits are the directions some pixel fires in that the grant did not admit: while they are
 clear the output shows the input exactly, so a host may stop drawing a paused frame (Codex round
-18). Until v0.2.9 bits 4 to 7 were the over flag, set in every direction together.
+18). A pixel firing one of them is held only inside a window that is over, so the bits can be set
+on a frame that holds nothing. Until v0.2.9 bits 4 to 7 were the over flag, set in every direction
+together.
+
+The output pass's `uW` is new in limiter-local-hold (CORE-3281): a host binds the windows pass's
+texture to the output pass at texture index 4, after `uG`. Before it the output pass held every
+pixel that fired in a direction the grant did not admit, anywhere in the frame. The mask marks
+released sub-blocks, not held ones, so an output pass that reads 0 where a host has not bound
+`uW` holds that way still, rather than not at all.
 
 The `grant` pass keeps two token deficits: luma in `oG.y`, red in `oG.z`. Luma over the limit
 takes the luma token when its deficit is zero. Red over the limit takes the red token when its
@@ -246,51 +254,63 @@ started rising at different times can reach a step together, and a large area wh
 one at a time under the limit then makes its joint rise and fall uncounted (Codex round 16; until
 then steps in one direction were one transition). The pixel auditor counts the same way.
 `output` shows the input everywhere except at a pixel whose trackers would fire on it in a
-direction the grant did not admit. That pixel is held: it shows the input dimmed
-(`limiterDim` in `common.glsl`, openspec/changes/limiter-dim-hold/). The luma tracker allows a
-band of codes without firing: from less than a step under the pixel's high side, or 0.8 if that
+direction the grant did not admit and whose sub-block lies inside a window that is over (the
+windows pass's mask; openspec/changes/limiter-local-hold/, CORE-3281). Every placement of the 10°
+field lies inside one of the windows the grant compares. A window that is not over counts at most
+the limit of pixels that fire on the input now or fired on the output within the coverage interval,
+and a pixel shown unheld fires on the output what it fires on the input, so a field inside it
+shows no large-area transition. A field inside a window that is over has all its sub-blocks inside
+it, so every pixel of it firing in a direction the grant did not admit is held, as before. (Until
+limiter-local-hold the output pass held such a pixel anywhere in the frame: motion in one window
+that put it over held moving pixels everywhere, CORE-3281.) That pixel is held: it shows the input
+dimmed (`limiterDim` in `common.glsl`, openspec/changes/limiter-dim-hold/). The luma tracker allows
+a band of codes without firing: from less than a step under the pixel's high side, or 0.8 if that
 is lower (a fall that ends above 0.8 does not fire), up to less than a step over its low side
 (no upper bound once the low side is at 0.8, or in a direction the grant admitted). The held
 pixel shows, in order of preference:
 
-1. the input with its luma moved the least distance into that band. To raise it (a denied
-   fall) the input is mixed with the least of the previous output that reaches the band. To
-   lower it (a denied rise) there are two colours at the top of the band: the input scaled
-   toward black, which has the input's hue, and the furthest mix from the previous output
-   toward the input, which has the hue the pixel showed. The pixel shows the second moved
-   `CHROMA_K` / 256 (an eighth) of the way to the first, or the first if rounding puts that
-   over the band. Over black the two are the same colour. Over a lit background the pixel keeps
-   the background's hue and takes the input's over a few frames, so a thin bright line crossing
-   a coloured area does not leave the grey of a dimmed white beside it. Both colours stop at a
-   limit, not always at the top of the band. With `L` the luma code the pixel showed, `V` the
-   input's and `C` the top of the band, the limit is
-   `C - (C - L) · min(1, 3 L / C) · (V - C) / V` (in integers, as `limiterDim` writes it). It is
-   `C` for a pixel that was black and close to `C` for an input just over the band, so a dark
-   area that lights up, or a lit area that brightens a little more than a step, still shows as
-   much as the band allows. It is close to `L` for a lit pixel whose input is far over the
-   band: the band cannot show a white line over a lit fill, and a pixel raised to the top of it
-   drew a faint second ring where a bright ring had moved to, beside the ring still held where
-   it was (laser-tunnel);
+1. the input with its luma moved into that band. To lower it (a denied rise) the input is scaled
+   toward black to the greatest scale whose luma is at most a limit, so it keeps the input's hue.
+   The limit is not always the top of the band. With `L` the luma code the pixel showed, `V` the
+   input's and `C` the top of the band, it is `C - (C - L) · min(1, 3 L / C) · (V - C) / V` (in
+   integers, as `limiterDim` writes it). It is `C` for a pixel that was black and close to `C`
+   for an input just over the band, so a dark area that lights up, or a lit area that brightens
+   a little more than a step, still shows as much as the band allows. It is close to `L` for a
+   lit pixel whose input is far over the band: the band cannot show a white line over a lit
+   fill, and a pixel raised to the top of it drew a faint second ring where a bright ring had
+   moved to, beside the ring still held where it was (laser-tunnel). To raise it (a denied fall)
+   the input is raised in its own hue: the nearest mix toward the input at full gain (each
+   channel times 255 over the brightest, rounded; black stays black) whose luma reaches the
+   bottom of the band, and when the input at full gain does not reach it (black, or a deep blue),
+   the nearest mix of that toward white that does. A fall to black therefore shows a grey;
 2. if a tracker would still fire outside what the input fires and the grant admitted (red
    crossing its own step), the mix of colour 1 and the grey of its luma that is nearest colour 1;
-3. if that grey fires too, the furthest safe mix from the previous output toward the input. The
-   previous output fires nothing, so this always exists.
+3. if that grey fires too (only a red or chromaticity tracker can refuse a grey inside the
+   band), the furthest safe mix from the previous output toward the input. The previous output
+   fires nothing, so this always exists. It is the only colour that carries the previous output;
+   the model counts the pixels that take it (`stats.fromPrev`) and the red audit reports them.
 
-The scale toward black and the grey are eight-step bisections. The three mixes are searched
-without assuming an order along them, since the luma and the trackers of rounded mixes cross a
-threshold more than once: the 16 steps (of 256) nearest the input, then every 16th, then the 15
-between the first of those that qualifies and the one tried before it, taking the first that
-qualifies (at most 45 tests; `limiterNearStep`). All are in integers, the same in the model and
-on every leg. So a held region shows the current frame at reduced contrast: a pixel denied a rise
-shows the new content at most a step brighter than it was, and a pixel denied a fall keeps its
-colour less than a step dimmer than its peak until a fall is granted. (v0.2.9 showed the previous
-output at a held
-pixel. Grants are scarce, about three a second, so under loud audio most moving pixels froze
-where they were, each on its own frame, and the picture broke into stale fragments. Until v0.2.9
-the whole sub-block held, so holds showed as tiles.) `output` then steps every pixel's trackers
-on the colour it shows. The trackers therefore hold the auditor's state of the output, and the
-output makes only the transitions the grant admitted. (Until v0.2.9 the limiter tracked 64 x 36 sub-block means: a change over a fifth
-of a sub-block, or a slow cycle under a step a frame, escaped it; Codex round 7, CORE-2543.)
+Colours 1 and 2 depend on the previous output only through its luma code (the limit), through
+whether a colour tried equals it (only a changed colour fires a chromaticity direction) and
+through the trackers. (Until limiter-local-hold a denied fall mixed the input with the previous
+output and a denied rise started from the previous output's hue, so moving content left ghosts:
+CORE-3281, CORE-3327.)
+
+The scale toward black and the grey are eight-step bisections. The mixes are searched without
+assuming an order along them, since the luma and the trackers of rounded mixes cross a threshold
+more than once: the 16 steps (of 256) nearest the input, then every 16th, then the 15 between the
+first of those that qualifies and the one tried before it, taking the first that qualifies (at
+most 45 tests; `limiterNearStep`). All are in integers, the same in the model and on every leg. So
+a held region shows the current frame at reduced contrast: a pixel denied a rise shows the new
+content at most a step brighter than it was, and a pixel denied a fall shows the new content
+raised to less than a step dimmer than its peak until a fall is granted. (v0.2.9 showed the
+previous output at a held pixel. Grants are scarce, about three a second, so under loud audio
+most moving pixels froze where they were, each on its own frame, and the picture broke into stale
+fragments. Until v0.2.9 the whole sub-block held, so holds showed as tiles.) `output` then steps
+every pixel's trackers on the colour it shows. The trackers therefore hold the auditor's state of
+the output, and the output makes only the transitions the grant admitted. (Until v0.2.9 the
+limiter tracked 64 x 36 sub-block means: a change over a fifth of a sub-block, or a slow cycle
+under a step a frame, escaped it; Codex round 7, CORE-2543.)
 
 ## Ping-pong and reset
 
@@ -363,10 +383,10 @@ for every change. Nothing is carried from the old frame to the new one.
    nothing, and the grant comes on a frame). A host that reads it keeps a cap no sooner than
    that, for a word that never clears and for a cleared word no read of which finishes. Both
    times are in the time the limiter is credited with, not on the clock. While the fall waits,
-   a held pixel shows what it showed, dimmed to the bottom of its luma band (less than a step
-   under its peak, or 0.8), so the frame dims once at the fade's first frame and then stands
-   still (the Beamfall web host:
-   the held bits of the fade's last frame, read into a pixel-pack buffer behind a fence that
+   a held pixel shows a grey at the bottom of its luma band (less than a step under its peak, or
+   0.8; a saturated red, which a grey would fire, the nearest safe mix from what it showed toward
+   black), so the frame greys and dims once at the fade's first frame and then stands still (the
+   Beamfall web host: the held bits of the fade's last frame, read into a pixel-pack buffer behind a fence that
    closes the frame and taken at the next frame only if the GPU has finished that one, so the
    page waits behind none of its own frames, which ends the fade a frame after the grant, with a
    cap of 2 s, counting each frame's credited time up to one luma token's refill, the most a frame
@@ -457,3 +477,10 @@ most frames, runs of this tree and of v0.2.9 on the same busy machine on 2026-11
 0.49 to 0.61 ms against 0.36 to 0.45 ms a frame at 1080p (the `output` pass 0.17 to 0.26 ms
 against 0.14 to 0.18 ms) and 1.50 ms against 1.35 to 1.43 ms at 4K (`output` 0.62 ms against
 0.67 ms), with the unchanged `rows` pass varying as much between runs.
+
+The local hold (limiter-local-hold) adds a texture read per pixel to `output` and makes `windows`
+place each over window origin on the cells it reaches: up to (bcols + 6) / 4 x (brows + 6) / 4 cells
+of 16 origins each, stopping at a cell once all its sub-blocks are marked. On the timing pattern on
+a busy machine on 2026-11-28, `windows` took 0.015 ms against 0.0075 ms at a6925ec (0.099 ms without
+the stop, with nearly every origin over, about the most it can take at any frame size) and `output`
+0.35 ms against 0.32 ms at 1080p, with `rows` again varying more (0.25 to 0.42 ms) between runs.

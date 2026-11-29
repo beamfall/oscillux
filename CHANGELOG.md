@@ -10,6 +10,22 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+### Changed
+
+- The frame flash limiter holds a pixel only when its sub-block lies inside a window that is over
+  the area limit, as well as firing in a direction the grant did not admit; every other pixel
+  shows the input. Motion in one over window no longer holds moving pixels across the whole frame
+  (CORE-3281, CORE-3327, openspec/changes/limiter-local-hold/). The grant, its tokens and its held
+  bits are unchanged, and full-frame and over-quarter-field luma and red flashes are limited as
+  before. A held pixel's colour comes from the current frame: a denied rise shows the input scaled
+  toward black, a denied fall the input raised in its own hue (a grey for a fall to black); only
+  the last fallback, for a red or chromaticity tracker that refuses the grey, still mixes from the
+  previous output. **Hosts:** the `output` pass takes the `windows` pass's texture as a fifth
+  input, `uW` at texture index 4 after `uG`; re-vendor the generated passes and bind it. The
+  `cells` pass's `oC.z` is now a mask of over window origins and the `windows` pass's `oW.x` a mask
+  of the sub-blocks inside no over window (released), so an unbound `uW` that reads 0 holds as
+  before rather than not at all. The conformance vectors are re-recorded (46 cases).
+
 ## [0.2.23] - 2026-11-26
 
 ### Added

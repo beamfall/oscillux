@@ -34,17 +34,20 @@ Metal where available) against the vectors.
   pixel asking both is granted only when both are ready (Codex round 13): at most one
   large-area red transition in any 1 s window, so no red flash (ITU-R BT.1702), and a held red
   change catches up instead of freezing (CORE-2382).
-- A pixel whose trackers would fire on the input in a direction the grant did not admit is held.
-  It shows the input dimmed: its luma moved the least distance into the band its luma tracker
-  does not fire in. A denied fall mixes the input with the least of the previous output that
-  raises it there. A denied rise shows the furthest mix from the previous output toward the
-  input that stays under a limit, moved an eighth of the way to the input scaled toward black, so
-  it keeps the hue it showed and takes the input's over a few frames. The limit is the top of
-  the band for a pixel that was black or an input just over the band, and near what the pixel
-  showed for a lit pixel whose input is far over it (`shaders/limiter/README.md`). Then, if a tracker
-  still fires outside what the input fires and the grant admitted, the nearest safe mix from the
-  grey of that luma, or else from the previous output toward the input. So a held region shows
-  the current frame at reduced contrast (limiter-dim-hold; v0.2.9 showed the previous output).
+- A pixel whose trackers would fire on the input in a direction the grant did not admit, and
+  whose sub-block lies inside a window over the area limit, is held (limiter-local-hold,
+  CORE-3281: until then such a pixel was held anywhere in the frame). It shows the input dimmed:
+  its luma moved into the band its luma tracker does not fire in. A denied rise shows the input
+  scaled toward black to a limit: the top of the band for a pixel that was black or an input just
+  over the band, and near what the pixel showed for a lit pixel whose input is far over it. A
+  denied fall shows the input raised in its own hue, mixed toward its full gain and then toward
+  white, as little as reaches the bottom of the band, so a fall to black shows a grey
+  (`shaders/limiter/README.md`). Then, if a tracker still fires outside what the input fires and
+  the grant admitted, the nearest safe mix from the grey of that luma, or else the nearest safe
+  mix from the previous output toward the input. Only that last fallback carries the previous
+  output (`stats.fromPrev` counts it), so a held region shows the current frame at reduced
+  contrast (v0.2.9 showed the previous output; limiter-dim-hold mixed it into denied rises and
+  falls until limiter-local-hold).
   Every other pixel shows the input exactly; nothing blends around a hold (CORE-2543). Every
   pixel's trackers then step on the output, so they hold the auditor's state of what was shown.
 
@@ -116,6 +119,8 @@ A host that does not know its device class uses `wcag`.
 | `fine-checker-10hz` | a 4 px checkerboard inversion at 640 x 360 is limited |
 | `colour-10hz-dim`, `colour-checker-15hz-dim` | held pixels of coloured content show the input dimmed, byte for byte (limiter-dim-hold) |
 | `dim-fall-first-step`, `dim-rise-past-a-gap`, `dim-red-near-input` | a held pixel takes a mix step near the input that qualifies past steps that do not: black, one colour, then another held (limiter-dim-hold) |
+| `local-hold-far-bar` | a held strobe in one corner leaves a bar moving far from it unheld: only sub-blocks inside a window over the limit hold (limiter-local-hold, CORE-3281) |
+| `dim-fall-keeps-hue`, `dim-fall-to-grey` | a denied fall shows the new colour raised in its own hue, or a grey for black, and none of the colour it showed (limiter-local-hold, CORE-3327) |
 
 ## Commands
 

@@ -36,7 +36,7 @@ export const LIMITER_PASSES = Object.freeze([
   { name: 'windows', size: 'cells', textures: [['uC', 'uint32']], outputs: [['oW', 'uint']] },
   { name: 'grant', size: 'one', textures: [['uC', 'uint32'], ['uW', 'uint'], ['uG', 'uint']], outputs: [['oG', 'uint']] },
   { name: 'output', size: 'frame', lut: true,
-    textures: [['uFrame', 'float'], ['uHist', 'float'], ['uTrack', 'uint32'], ['uG', 'uint']],
+    textures: [['uFrame', 'float'], ['uHist', 'float'], ['uTrack', 'uint32'], ['uG', 'uint'], ['uW', 'uint']],
     outputs: [['oColor', 'float'], ['oTrack', 'uint32']] },
 ]);
 export const limiterFunction = pass => `oscillux_limiter_${pass.name}`;
