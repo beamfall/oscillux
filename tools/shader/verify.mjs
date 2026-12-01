@@ -7,9 +7,10 @@
 // configured (OSCILLUX_FXC / OSCILLUX_DXC, or on PATH). Without one, HLSL
 // compiler validation is reported SKIPPED, never PASS, and fails under CI.
 // The manifest's transitions go through the same checks under their entry ids
-// (transitionEntryId), against the same binding ABI. The host switch-transition pass
-// (tools/shader/switch.mjs) and the photo slideshow pass (tools/shader/slideshow.mjs) go through
-// GLSL 450, MSL and the Metal compiler on every run.
+// (transitionEntryId), against the same binding ABI. The host passes (tools/shader/host-hlsl.mjs:
+// present, bloom, switch, limiter) go through GLSL ES 3.00, GLSL 450, MSL, the Metal compiler and
+// HLSL SM 5.0 against conformance/hlsl/ on every run, and the photo slideshow pass
+// (tools/shader/slideshow.mjs) through GLSL 450, MSL and the Metal compiler.
 // With --hlsl-goldens DIR, each emitted HLSL must equal DIR/<id>.hlsl byte for
 // byte, which needs the pinned SPIRV-Cross that assertShaderToolchain checks.
 //
@@ -25,7 +26,7 @@ import {
 } from './glsl2msl.mjs';
 import { loadManifest, transitionEntryId } from './manifest.mjs';
 import { slideshowMSL } from './slideshow.mjs';
-import { switchMSL } from './switch.mjs';
+import { checkHlslGolden, hostPassHLSL, hostPasses, validateGLSL300 } from './host-hlsl.mjs';
 
 const { values: { 'hlsl-goldens': hlslGoldens }, positionals } = parseArgs({
   allowPositionals: true,
@@ -78,11 +79,22 @@ for (const t of manifest.transitions) {
     hlsl++;
   }
 }
-// The host switch-transition pass (shaders/switch/switch.glsl) in both samplings: GLSL 450 to
-// SPIR-V, MSL with its ABI checked, then the Metal compiler.
-for (const sampling of ['linear', 'fetch']) {
-  compileMetal(switchMSL({ sampling }), `switch-${sampling}`);
+// The host passes (host-hlsl.mjs: present, bloom, switch in both samplings, the limiter passes)
+// on every leg: GLSL ES 3.00 through glslang's ES front end (the GLES 3 and WebGL2 leg), GLSL 450
+// to SPIR-V and MSL with its ABI checked, then the Metal compiler, and HLSL SM 5.0 with its
+// bindings checked, through glslang's HLSL front end and FXC or DXC when configured, byte-equal to
+// conformance/hlsl/ (CORE-0129, OSC-0024).
+let gles = 0;
+for (const pass of hostPasses()) {
+  validateGLSL300(pass.glsl300(), pass.id);
+  gles++;
+  compileMetal(pass.msl(), pass.id);
   glsl++; metal++;
+  const src = hostPassHLSL(pass);
+  compileHLSLWithGlslang(src, pass.entry);
+  if (validator) validateHLSL(src, pass.entry, validator);
+  checkHlslGolden(pass, src);
+  hlsl++;
 }
 // The photo slideshow pass (shaders/slideshow/slideshow.glsl), likewise in both samplings.
 for (const sampling of ['linear', 'fetch']) {
@@ -90,7 +102,7 @@ for (const sampling of ['linear', 'fetch']) {
   glsl++; metal++;
 }
 
-console.log(`validated: ${glsl} GLSL450/Vulkan shaders, ${metal} MSL shaders, ` +
+console.log(`validated: ${gles} GLSL ES 3.00 host passes, ${glsl} GLSL450/Vulkan shaders, ${metal} MSL shaders, ` +
   `${hlsl} HLSL shaders (ABI, cbuffer packing, glslang HLSL front end` +
   `${hlslGoldens !== undefined && hlsl ? `, byte-equal to ${hlslGoldens}` : ''})`);
 if (hlsl) {
