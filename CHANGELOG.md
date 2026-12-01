@@ -10,6 +10,13 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+### Added
+
+- HLSL SM 5.0 legs for every host pass (present, bloom, switch, the six limiter passes), with
+  register goldens in `conformance/hlsl/` and `bundle-legs.mjs hlsl` (CORE-0129, OSC-0024).
+- Limiter vector `red-pixel-checker-60hz`: one-pixel red detail held to at most 1 red
+  transition a second (OSC-0030).
+
 ## [0.2.24] - 2026-12-10
 
 ### Added

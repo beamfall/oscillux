@@ -113,6 +113,32 @@ per-direction counts in 16 bits; the counts are 32-bit now.)
 | tracker state | RGBA32UI | `rgba32Uint` |
 | window flags, grant | RGBA16UI | `rgba16Uint` |
 
+## State textures
+
+Every texture the limiter keeps or rebuilds, in one place (the sections below give the detail):
+
+| Texture | Format (WebGL2 / Metal) | Size | Lifetime |
+|---|---|---|---|
+| `R` rows | RGBA32UI / `rgba32Uint` | 64 x frame height | rebuilt every frame by `rows` |
+| `S` sub-blocks | RGBA32UI / `rgba32Uint` | 64 x 36 | rebuilt every frame by `reduce` |
+| `C` cells | RGBA32UI / `rgba32Uint` | 16 x 9 | rebuilt every frame by `cells` |
+| `W` windows | RGBA16UI / `rgba16Uint` | 16 x 9 | rebuilt every frame by `windows` |
+| `G` grant | RGBA16UI / `rgba16Uint` | 1 x 1 | ping-pong: `grant` reads `a`, writes `b`; `output` reads `b` |
+| tracker | RGBA32UI / `rgba32Uint` | frame | ping-pong: `rows` and `output` read `a`, `output` writes `b` |
+| output (history) | RGBA8 / `rgba8Unorm` | frame | ping-pong: `rows` and `output` read `a`, `output` writes `b` |
+
+The host swaps the three ping-pong pairs after `output`, never mid-frame, and resizes every
+frame-sized texture with the frame (see Ping-pong and reset for seeds and clears).
+
+## Where the limiter runs
+
+The limiter is the last pass before the swap chain. Each frame runs: the scene, bloom
+(prefilter, down, up), the present pass (switch blend, bloom add, grade, tone map, damping,
+grain, contrast, sRGB encode, dither; see `shaders/present/README.md`), then the six limiter
+passes on the present pass's RGBA8 sRGB output. The limiter measures flashes on that output
+linearized and admits at most one red transition a second, so grain and dither are
+measured too and nothing after it can add a flash.
+
 ## Passes
 
 Run the passes in order each frame. Each pass draws one full-screen triangle into a framebuffer
