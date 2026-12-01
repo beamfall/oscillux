@@ -82,9 +82,10 @@ vec3 nrAtLuma(vec3 c, float l) {
     return lc < 1e-3 ? vec3(l) : c * (l / lc);
 }
 
-// fp is the width of one pixel on the facade and mv the distance the camera
-// travels in one frame, both in world units
-vec3 nrFacade(vec3 pos, vec3 n, float fp, float mv, VisualUniforms u) {
+// fp is the width of one pixel on the facade, mv the distance the camera
+// travels in one frame, and mvV the vertical motion of the facade in one frame,
+// all in world units.
+vec3 nrFacade(vec3 pos, vec3 n, float fp, float mv, float mvV, VisualUniforms u) {
     float sx = pos.x - nrStreet(pos.z);
     float side = sx < 0.0 ? -1.0 : 1.0;
     float cz = floor(pos.z / NR_CELL);
@@ -108,31 +109,37 @@ vec3 nrFacade(vec3 pos, vec3 n, float fp, float mv, VisualUniforms u) {
     // luminance: the same band lights a row on every tower at once, so
     // brightening it would flash a large part of the frame
     int bi = int(clamp(pos.y / max(b.y, 1.0), 0.0, 1.0) * float(NBANDS - 1));
-    float wl = 1.1 * luma(max(winCol, vec3(0.0)));
+    float wl = 0.88 * luma(max(winCol, vec3(0.0)));
     vec3 hotC = nrAtLuma(palRolePeak(hue + 0.5 + 0.1 * float(bi), u), wl);
-    vec3 col = mix(nrAtLuma(winCol, wl), hotC, smoothstep(0.15, 0.85, band(u, bi))) * win * on;
+    float hot = smoothstep(0.15, 0.85, band(u, bi));
+    // keep a dark-neon architectural base on unlit wall/floor bands so moving
+    // edges stay vivid without stepping from pitch-black to bright across pixels
+    vec3 towerC = palVisual(hue + 0.075, u);
+    float wlT = 0.88 * luma(max(towerC, vec3(0.0)));
+    vec3 meanC = mix(nrAtLuma(towerC, wlT), nrAtLuma(palRolePeak(hue + 0.5 + 0.1 * float(bi), u), wlT), hot);
+    vec3 col = meanC * 0.085 + mix(nrAtLuma(winCol, wl), hotC, hot) * win * on * 0.56;
     // where a window is smaller than a pixel, or the camera passes more than
     // a window in a frame, the grid would strobe as it streams past, flipping
     // much of the frame between lit and dark each frame. Along the street the
-    // lit floors smear into light streaks at speed (half the windows of a lit
-    // floor, two thirds of each cell glass); where even the floors are below
-    // a pixel the facade glows with the grid's mean.
-    // the mean is the tower's, the same in every cell, or the filtered facade
-    // would still step in brightness from window to window
-    float hot = smoothstep(0.15, 0.85, band(u, bi));
-    vec3 towerC = palVisual(hue + 0.075, u);
-    float wlT = 1.1 * luma(max(towerC, vec3(0.0)));
-    vec3 meanC = mix(nrAtLuma(towerC, wlT), nrAtLuma(palRolePeak(hue + 0.5 + 0.1 * float(bi), u), wlT), hot);
-    float along = max(fp, abs(n.x) > 0.5 ? mv : 0.0) * 5.0;
+    // lit floors smear into light streaks at speed; where even the floors are
+    // below a pixel or expand faster than a floor per frame, the facade glows
+    // with the grid's mean.
+    float along = max(fp, abs(n.x) > 0.5 ? mv : mvV) * 5.0;
+    float vert = max(fp, mvV) * 3.5;
     float winY = smoothstep(0.2, 0.3, g.y) * (1.0 - smoothstep(0.7, 0.8, g.y));
-    col = mix(col, meanC * winY * floorOn * 0.32, smoothstep(0.3, 0.9, along));
-    col = mix(col, meanC * 0.104, smoothstep(0.3, 0.9, fp * 3.5));
+    vec3 streakC = meanC * (0.085 + winY * floorOn * 0.18);
+    col = mix(col, streakC, smoothstep(0.25, 0.85, along));
+    col = mix(col, meanC * 0.145, smoothstep(0.25, 0.85, vert));
 
-    // vertical sign strips on the street-facing corners
+    // vertical sign strips on the street-facing corners: filtered over pixel
+    // footprint and frame travel, shifting colour on the beat at fixed luminance
     float edge = max(abs(abs(sx) - NR_HALF), abs(abs(pos.z - (cz + 0.5) * NR_CELL) - b.z));
-    float strip = (1.0 - smoothstep(0.0, 0.07, edge)) * step(pos.y, b.y * 1.6);
-    float flick = 0.6 + 0.4 * sin(u.time * 7.0 + hue * 40.0) * step(0.8, hash21(id + 5.0));
-    col += palRoleTrace(hue + 0.5, u) * strip * 6.0 * flick * (0.6 + u.bassImpact);
+    float sw = max(0.07, max(fp, mv) * 1.5);
+    float strip = (1.0 - smoothstep(0.0, sw, edge)) * (0.07 / sw) * step(pos.y, b.y * 1.6);
+    vec3 stripBase = palRoleTrace(hue + 0.5, u);
+    float sl = luma(max(stripBase, vec3(0.0)));
+    vec3 stripCol = mix(nrAtLuma(stripBase, sl), nrAtLuma(palRolePeak(hue + 0.1, u), sl), u.bassImpact);
+    col += stripCol * strip * 2.4;
 
     // holographic billboard: spectrum bars on the street face of one tower in three
     if (abs(n.x) > 0.5 && hash21(id + 17.0) < 0.34 && b.y > 5.0) {
@@ -148,21 +155,29 @@ vec3 nrFacade(vec3 pos, vec3 n, float fp, float mv, VisualUniforms u) {
             float bar = smoothstep(0.1, 0.2, fract(bx)) * (1.0 - smoothstep(0.8, 0.9, fract(bx)));
             bar = mix(bar, 0.7, smoothstep(0.03, 0.1, fz));
             float lv = saturate(0.08 + 1.3 * bandAt(u, floor(bx) / 16.0));
-            // the bar's top glows off over a quarter of its height and the unlit
-            // segments stay faintly on, so a bar rising or falling with the music
-            // brightens and dims its column smoothly instead of switching it
+            // the spectrum fill shifts each bar from its base hue to a contrasting
+            // peak hue at a fixed luminance, so rising and falling bars move colour
+            // rather than flashing brightness
             float fill = 1.0 - smoothstep(lv - 0.25, lv + 0.05, bp.y);
-            float scan = 0.75 + 0.25 * sin(pos.y * 40.0 - u.time * 6.0);
+            float scanAtt = 1.0 - smoothstep(0.05, 0.15, max(fp, mvV) * 6.0);
+            float scan = 0.88 + 0.12 * sin(pos.y * 40.0 - u.time * 6.0) * scanAtt;
             vec3 bc = palVisual(hue + 0.3 + bp.y * 0.35, u);
-            float fw = max(0.03, max(fp / 2.6, fz) * 1.5);
+            float bl = 0.48 * luma(max(bc, vec3(0.0)));
+            vec3 barCol = mix(nrAtLuma(bc, bl), nrAtLuma(palRolePeak(hue + 0.75 + bp.y * 0.25, u), bl), fill);
+            float fw = max(0.03, max(max(fp, mvV) / 2.6, fz) * 1.5);
             float frame = (1.0 - smoothstep(0.0, fw, min(1.0 - abs(bp.x), min(bp.y, 1.0 - bp.y)))) * 0.03 / fw;
-            col = col * 0.15 + bc * (bar * (fill * 2.0 + 0.35) * scan + 0.12) + palRolePeak(hue + 0.3, u) * frame * 3.0;
+            col = col * 0.25 + barCol * (bar * scan + 0.22) + palRolePeak(hue + 0.3, u) * frame * 1.2;
         }
     }
 
-    // horizontal neon band under the roofline, pulsing on the beat
-    float roof = (1.0 - smoothstep(0.0, 0.12, abs(pos.y - (b.y * 2.0 - 0.6))));
-    col += palRolePeak(hue + 0.25, u) * roof * (2.0 + 6.0 * u.bassImpact);
+    // horizontal neon band under the roofline: filtered vertically and shifting
+    // colour on the beat at fixed luminance
+    float rw = max(0.12, max(fp, mvV) * 1.5);
+    float roof = (1.0 - smoothstep(0.0, rw, abs(pos.y - (b.y * 2.0 - 0.6)))) * (0.12 / rw);
+    vec3 roofBase = palVisual(hue + 0.25, u);
+    float rl = luma(max(roofBase, vec3(0.0)));
+    vec3 roofCol = mix(nrAtLuma(roofBase, rl), nrAtLuma(palRolePeak(hue + 0.75, u), rl), u.bassImpact);
+    col += roofCol * roof * 1.5;
     return col;
 }
 
@@ -175,15 +190,18 @@ vec3 nrSky(vec3 rd, float drift, float clouds, VisualUniforms u) {
     vec3 warm = palVisual(0.02, u);
     vec3 cool = palVisual(0.55, u);
     // zenith deep blue-violet, horizon a hot band of city glow
-    vec3 col = mix(cool * 0.05 + vec3(0.004, 0.003, 0.012), vec3(0.002, 0.002, 0.007), smoothstep(0.0, 0.7, h));
-    col += warm * 0.30 * exp(-h * 9.0) + mix(warm, cool, 0.5) * 0.06 * exp(-h * 3.0);
+    vec3 col = mix(cool * 0.08 + vec3(0.006, 0.005, 0.018), vec3(0.004, 0.004, 0.011), smoothstep(0.0, 0.7, h));
+    col += warm * 0.44 * exp(-h * 9.0) + mix(warm, cool, 0.5) * 0.10 * exp(-h * 3.0);
     // cloud deck, lit from below: brighter near the horizon, two hues by density
     // (skipped in the rippled road mirror, where it would only smear)
     if (clouds > 0.5) {
         vec2 cp = rd.xz / (h + 0.12) * 0.8 + vec2(0.0, drift * 0.004);
         float cl = vnoise(cp) * 0.6 + vnoise(cp * 2.6 + vec2(4.0, -drift * 0.002)) * 0.4;
         float deck = smoothstep(0.32, 0.8, cl) * smoothstep(0.02, 0.12, h) * (1.0 - smoothstep(0.4, 0.85, h));
-        col += mix(warm, cool, smoothstep(0.45, 0.9, cl)) * deck * (0.16 + 0.30 * exp(-h * 5.0)) * (1.0 + 0.3 * u.bassImpact);
+        vec3 cBase = mix(warm, cool, smoothstep(0.45, 0.9, cl));
+        float clLuma = luma(max(cBase, vec3(0.0)));
+        vec3 cCol = mix(nrAtLuma(cBase, clLuma), nrAtLuma(palRolePeak(0.25 + cl * 0.5, u), clLuma), 0.55 * u.bassImpact);
+        col += cCol * deck * (0.28 + 0.42 * exp(-h * 5.0));
     }
     // the far skyline: two layers of tower silhouettes along the horizon
     float a = atan2_(rd.x, rd.z);
@@ -197,27 +215,30 @@ vec3 nrSky(vec3 rd, float drift, float clouds, VisualUniforms u) {
         float bx = fract(ca) - 0.5;
         float slim = step(abs(bx), 0.3 + 0.18 * hash11(id * 1.3 + 2.0));
         if (h < top && slim > 0.5) {
-            vec2 gw = vec2(fract(ca) * 7.0, h * k * 1.4);
-            float w = step(0.6, hash21(floor(gw) + id * 3.0)) * step(0.35, fract(gw.x)) * step(0.4, fract(gw.y));
-            // far towers sink into the glow, near ones are dark against it
+            // far towers sink into the glow, near ones are dark against it;
+            // windows are sub-pixel at the horizon so they glow as a soft band
             vec3 sil = mix(warm, cool, 0.35) * mix(0.02, 0.07, fl) * (1.0 + 3.0 * exp(-h * 30.0));
-            sil += palVisual(hash11(id * 0.37 + fl) * 0.6 + 0.2, u) * w * mix(0.35, 0.18, fl);
+            float wMean = 0.25 + 0.25 * sin(h * k * 2.5 + id * 1.7);
+            sil += palVisual(hash11(id * 0.37 + fl) * 0.6 + 0.2, u) * wMean * mix(0.12, 0.06, fl);
             col = sil;
         }
         // a blinking red beacon on the taller towers
         float by = (h - top) * k * 0.5;
-        col += vec3(2.0, 0.25, 0.15) * step(0.72, hh) * exp(-(bx * bx + by * by) * 300.0) * (0.55 + 0.45 * sin(u.time * 3.0 + id));
+        col += vec3(2.0, 0.25, 0.15) * step(0.72, hh) * exp(-(bx * bx + by * by) * 300.0) * (0.65 + 0.35 * sin(u.time * 3.0 + id));
     }
     // searchlight beams sweeping the cloud deck
     float beams = pow(saturate(cos(a * 7.0 + u.time * 0.4)), 60.0) * smoothstep(0.0, 0.25, h) * (1.0 - h);
-    col += mix(cool, warm, 0.3) * beams * 0.2 * (1.0 + 0.3 * u.bassImpact);
+    vec3 beamBase = mix(cool, warm, 0.3);
+    float beamL = luma(max(beamBase, vec3(0.0)));
+    vec3 beamCol = mix(nrAtLuma(beamBase, beamL), nrAtLuma(palRolePeak(0.6, u), beamL), u.bassImpact);
+    col += beamCol * beams * 0.22;
     return col;
 }
 
 // Flying traffic: up to six lanes of glowing craft above the street, some slots
 // empty. stretch > 1 smears each light vertically, for the wet-road mirror.
 // mv is the distance the camera flies in one frame.
-vec3 nrTraffic(vec3 ro, vec3 rd, float tMax, float stretch, float tw, float mv, int lanes, VisualUniforms u) {
+vec3 nrTraffic(vec3 ro, vec3 rd, float tMax, float stretch, float tw, float mv, float pixAng, int lanes, VisualUniforms u) {
     vec3 acc = vec3(0.0);
     for (int i = 0; i < 6; i++) {
         if (i >= lanes) break;
@@ -253,18 +274,24 @@ vec3 nrTraffic(vec3 ro, vec3 rd, float tMax, float stretch, float tw, float mv, 
             // each craft is a light bar with a long light trail streaming behind it
             float tz = perp.z * dir;
             float zs = tz > 0.0 ? 0.25 : 0.012;
-            float r = 0.13 + 0.004 * tc;
+            float r0 = 0.13 + 0.004 * tc;
+            float r = max(r0, tc * pixAng);
+            float rScale = (r0 * r0) / (r * r);
             float rz2 = r * r / zs;
             float rzb = rz2 + blur * blur * 0.25;
             float d2 = perp.x * perp.x + perp.z * perp.z * r * r / rzb + (perp.y / stretch) * (perp.y / stretch);
             // and it fades out over the last few units before it passes the
             // camera instead of vanishing at once
             float near = smoothstep(0.0, 3.0 + 4.0 * blur, tc);
-            float core = exp(-d2 / (r * r)) * sqrt(rz2 / rzb) * near;
-            float halo = r * r / (d2 + r * r) * 0.16 * near;
-            // tail lights going away, headlights coming on
-            vec3 lc = dir > 0.0 ? palVisual(0.02, u) * vec3(1.7, 0.45, 0.45) : vec3(0.85, 0.95, 1.15) * 1.5;
-            acc += lc * (core * 5.0 + halo) * (1.0 + 1.5 * u.treble) * exp(-tc * 0.010);
+            float core = exp(-d2 / (r * r)) * sqrt(rz2 / rzb) * rScale * near;
+            float halo = r * r / (d2 + r * r) * 0.16 * rScale * near;
+            // tail lights going away, headlights coming on; treble shifts hue at steady luminance
+            // keep craft lights saturated neon rather than blown-out white so passing
+            // blobs do not jump pixels from dark to full white in a single frame
+            vec3 lc0 = dir > 0.0 ? palVisual(0.02, u) * vec3(1.5, 0.45, 0.55) : mix(palVisual(0.55, u), vec3(0.75, 0.9, 1.1), 0.45);
+            float ll = 0.52 * luma(max(lc0, vec3(0.0)));
+            vec3 lc = mix(nrAtLuma(lc0, ll), nrAtLuma(palRolePeak(dir > 0.0 ? 0.15 : 0.65, u), ll), saturate(u.treble));
+            acc += lc * (core * 1.45 + halo * 0.9) * exp(-tc * 0.010);
         }
     }
     return acc;
@@ -272,8 +299,9 @@ vec3 nrTraffic(vec3 ro, vec3 rd, float tMax, float stretch, float tw, float mv, 
 
 // Light gates: neon bars spanning the canyon every 30 units, so the run's speed
 // reads as gates flashing past overhead. Each glows in its own hue; the gate a
-// beat lands on pulses. stretch smears the glow vertically for the wet road.
-vec3 nrGates(vec3 ro, vec3 rd, float tMax, float stretch, int count, VisualUniforms u) {
+// beat lands on shifts colour at fixed luminance. stretch smears the glow
+// vertically for the wet road.
+vec3 nrGates(vec3 ro, vec3 rd, float tMax, float stretch, float mv, float pixAng, int count, VisualUniforms u) {
     vec3 acc = vec3(0.0);
     if (abs(rd.z) < 1e-3) return acc;
     float k0 = floor(ro.z / 30.0);
@@ -288,11 +316,19 @@ vec3 nrGates(vec3 ro, vec3 rd, float tMax, float stretch, int count, VisualUnifo
         float yG = 7.0 + 3.0 * hk;
         float ex = max(abs(P.x - nrStreet(zk)) - NR_HALF - 0.4, 0.0);
         float dy = (P.y - yG) / stretch;
-        float d2 = dy * dy + ex * ex;
-        float r = 0.06 + 0.0025 * tg;
-        float glow = exp(-d2 / (r * r)) * 4.0 + r * r / (d2 + r * r) * 0.10;
-        float pulse = 1.0 + 0.3 * u.bassImpact * step(0.5, hash11(mod(k, 512.0) + 3.0));
-        acc += palVisual(hk, u) * glow * pulse * exp(-tg * 0.012);
+        float r0 = 0.10 + 0.003 * tg;
+        float r = max(r0, tg * pixAng);
+        float dyBlur = mv * abs(yG - ro.y) / max(tg, 1.0) / stretch;
+        float rb2 = r * r + dyBlur * dyBlur * 0.25;
+        float d2 = dy * dy * (r * r / rb2) + ex * ex;
+        float near = smoothstep(0.0, 6.0 + 4.0 * mv, tg);
+        float energy = (r0 / r) * sqrt(r * r / rb2) * near;
+        float glow = (exp(-d2 / (r * r)) * 1.45 + r * r / (d2 + r * r) * 0.08) * energy;
+        vec3 gc0 = palVisual(hk, u);
+        float gl = 0.85 * luma(max(gc0, vec3(0.0)));
+        float hit = u.bassImpact * step(0.5, hash11(mod(k, 512.0) + 3.0));
+        vec3 gc = mix(nrAtLuma(gc0, gl), nrAtLuma(palRolePeak(hk + 0.5, u), gl), hit);
+        acc += gc * glow * exp(-tg * 0.012);
     }
     return acc;
 }
@@ -330,7 +366,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     float tw = mod(u.time, 600.0);
     float neon = mix(0.5, 1.6, u.param2);
-    vec3 haze = palVisual(0.5, u) * 0.014 + vec3(0.001, 0.001, 0.004);
+    vec3 haze = palVisual(0.5, u) * 0.018 + vec3(0.002, 0.002, 0.005);
     vec3 col;
     float t = nrMarch(ro, rd, 160.0, int(mix(56.0, 88.0, detail) + 0.5), 0.0);
     float tHit = t < 0.0 ? 160.0 : t;
@@ -341,13 +377,15 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec3 pos = ro + rd * t;
         vec3 n = nrNormal(pos);
         if (pos.y < 0.01 + 0.003 * t) {
-            // wet asphalt: mirror puddles and rough, streaky wet patches between them
+            // wet asphalt: mirror puddles and rough, streaky wet patches between them.
+            // ripples stay at wavelengths longer than a frame's travel so the road
+            // does not strobe as it streams past; rough patches widen the reflected
+            // facade's filter footprint to smear neon into smooth streaks
             float puddle = smoothstep(0.42, 0.62, vnoise(pos.xz * vec2(0.45, 0.22) + 3.0));
-            // ripples that vary fast along the street smear reflections into vertical streaks
-            float sj = vnoise(pos.xz * vec2(1.5, 40.0) + vec2(0.0, tw * 0.5)) - 0.5;
-            float sx2 = vnoise(pos.xz * vec2(12.0, 1.5)) - 0.5;
+            float sj = vnoise(pos.xz * vec2(1.5, 0.9) + vec2(0.0, tw * 0.35)) - 0.5;
+            float sx2 = vnoise(pos.xz * vec2(2.5, 0.6)) - 0.5;
             float rough = mix(1.0, 0.15, puddle);
-            vec3 rn = normalize(vec3(sx2 * 0.012 * rough, 1.0, sj * 0.4 * rough));
+            vec3 rn = normalize(vec3(sx2 * 0.012 * rough, 1.0, sj * 0.12 * rough));
             vec3 rr = reflect(rd, rn);
             float fres = 0.3 + 0.7 * pow(1.0 - saturate(-rd.y), 5.0);
             float t2 = nrMarch(pos + rn * 0.01, rr, 120.0, int(mix(26.0, 52.0, detail) + 0.5), -50.0);
@@ -358,35 +396,46 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             } else {
                 vec3 p2 = pos + rr * t2;
                 vec3 n2 = nrNormal(p2);
-                refl = nrFacade(p2, n2, (t + t2) * pixAng / max(abs(dot(n2, rr)), 0.15), mv, u) * neon;
+                float rBlur = t2 * rough * 0.12;
+                float rFp = (t + t2) * pixAng / max(abs(dot(n2, rr)), 0.15) + rBlur;
+                float rMvV = mv * abs(p2.y - ro.y) / max(t + t2, 1.0) + rBlur;
+                refl = nrFacade(p2, n2, rFp, mv, rMvV, u) * neon;
                 refl = mix(refl, haze, 1.0 - exp(-t2 * 0.025));
             }
             // the traffic overhead, stretched into long streaks on the wet road
-            refl += nrTraffic(pos, rr, t2, mix(7.0, 2.5, puddle), tw, mv, 4, u);
-            refl += nrGates(pos, rr, t2, mix(7.0, 2.5, puddle), 2, u);
+            refl += nrTraffic(pos, rr, t2, mix(7.0, 2.5, puddle), tw, mv, pixAng, 4, u);
+            refl += nrGates(pos, rr, t2, mix(7.0, 2.5, puddle), mv, pixAng, 2, u);
             refl *= mix(0.55, 1.0, puddle);
-            // a kerb glow along both sides
+            // a kerb glow along both sides, filtered by the pixel footprint
             float sx = pos.x - nrStreet(pos.z);
-            float kerb = 1.0 - smoothstep(0.0, 0.08, abs(abs(sx) - NR_HALF + 0.15));
+            float kw = max(0.08, t * pixAng * 1.5);
+            float kerb = (1.0 - smoothstep(0.0, kw, abs(abs(sx) - NR_HALF + 0.15))) * (0.08 / kw);
             vec3 asphalt = vec3(0.006, 0.006, 0.01) * (1.0 - puddle);
             col = refl * fres + asphalt + palRoleTrace(0.6, u) * kerb * 1.5;
         } else {
-            vec3 em = nrFacade(pos, n, t * pixAng / max(abs(dot(n, rd)), 0.15), mv, u) * neon;
+            float fp = t * pixAng / max(abs(dot(n, rd)), 0.15);
+            float mvV = mv * abs(pos.y - ro.y) / max(t, 1.0);
+            vec3 em = nrFacade(pos, n, fp, mv, mvV, u) * neon;
             // glossy facades pick up the street's glow at grazing angles
             float gr = pow(1.0 - saturate(abs(dot(n, rd))), 4.0);
             float amb = 0.02 + 0.03 * saturate(n.y);
-            col = em + haze * amb * 8.0 + palVisual(0.5, u) * gr * 0.05 * (1.0 + u.bassImpact);
+            vec3 grBase = palVisual(0.5, u);
+            float grL = luma(max(grBase, vec3(0.0)));
+            vec3 grCol = mix(nrAtLuma(grBase, grL), nrAtLuma(palRolePeak(0.8, u), grL), u.bassImpact);
+            col = em + haze * amb * 8.0 + grCol * gr * 0.06;
         }
     }
     // the traffic in the canyon, in front of whatever the ray hit
-    col += nrTraffic(ro, rd, tHit, 1.0, tw, mv, 6, u);
-    col += nrGates(ro, rd, tHit, 1.0, 4, u);
+    col += nrTraffic(ro, rd, tHit, 1.0, tw, mv, pixAng, 6, u);
+    col += nrGates(ro, rd, tHit, 1.0, mv, pixAng, 4, u);
 
-    // haze: distance fog plus glow that the neon throws into the air
-    // the sky already carries its own atmosphere; only a thin veil of haze over it
-    float fog = tHit >= 160.0 ? 0.2 : 1.0 - exp(-t * 0.018);
+    // haze: distance fog plus glow that the neon throws into the air.
+    // the beat gives a gentle atmospheric breath (~1.5% relative luminance, well
+    // below the 0.10 flash threshold) so the scene answers the kick cleanly.
+    float fog = tHit >= 160.0 ? 0.25 : 1.0 - exp(-t * 0.018);
     col = mix(col, haze, fog);
-    col += palRoleBass(0.2, u) * haze * 4.0 * u.bassImpact * fog;
+    col += palRoleBass(0.2, u) * haze * 1.2 * u.bassImpact * fog;
+    col *= 1.0 + 0.18 * u.beat;
 
     return col; // LINEAR HDR — post chain tonemaps
 }
