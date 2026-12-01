@@ -5,19 +5,21 @@
 //   glsl300      every manifest visual (.web.frag) plus vertex.web.vert, present, bloom stages,
 //                limiter passes, switch and slideshow, as GLSL ES 3.00 (WebGL2 and GLES 3), and
 //                catalog.json
+//   hlsl         present, bloom stages, switch (both samplings) and limiter passes as HLSL SM 5.0
+//                (host-hlsl.mjs; the D3D11 leg, CORE-0129). The visuals have no HLSL leg yet.
 //   android-gles AndroidGlesShaders.kt: the GLES 3.00 visuals and their catalog fields as the
 //                Kotlin contract 1.0.0 (android-gles-contract.mjs)
 // catalog.json (catalog.mjs) lists every visual's catalog fields in catalogOrder.
 // The visuals are the release set (manifest.mjs releaseSet): the catalog's, each overridden
 // visual drawn by its rebuilt original (shaders/originals).
-// usage: node bundle-legs.mjs <msl|glsl300|android-gles> <oscillux-checkout> <out-dir> <tag> <rev>
+// usage: node bundle-legs.mjs <msl|glsl300|hlsl|android-gles> <oscillux-checkout> <out-dir> <tag> <rev>
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [leg, root, out, tag, rev] = process.argv.slice(2);
-if (!['msl', 'glsl300', 'android-gles'].includes(leg) || !out || !/^[0-9a-f]{40}$/.test(rev ?? '')) {
-  console.error('usage: bundle-legs.mjs <msl|glsl300|android-gles> <oscillux-checkout> <out-dir> <tag> <40-hex rev>');
+if (!['msl', 'glsl300', 'hlsl', 'android-gles'].includes(leg) || !out || !/^[0-9a-f]{40}$/.test(rev ?? '')) {
+  console.error('usage: bundle-legs.mjs <msl|glsl300|hlsl|android-gles> <oscillux-checkout> <out-dir> <tag> <40-hex rev>');
   process.exit(64);
 }
 const T = p => import(pathToFileURL(join(root, 'tools/shader', p)).href);
@@ -30,6 +32,7 @@ const S = await T('switch.mjs');
 const SL = await T('slideshow.mjs');
 const { catalogDocument } = await T('catalog.mjs');
 const A = await T('android-gles-contract.mjs');
+const H = leg === 'hlsl' ? await T('host-hlsl.mjs') : null;
 const files = new Map();
 const m = loadReleaseSet(root);
 if (leg === 'msl') {
@@ -40,6 +43,10 @@ if (leg === 'msl') {
   for (const p of L.LIMITER_PASSES) files.set(`limiter/${p.name}.metal`, L.limiterMSL(p));
   files.set('switch/switch.metal', S.switchMSL());
   files.set('slideshow/slideshow.metal', SL.slideshowMSL());
+} else if (leg === 'hlsl') {
+  assertShaderToolchain();
+  const dirOf = id => (id.startsWith('limiter-') ? 'limiter' : id.startsWith('switch') ? 'switch' : 'post');
+  for (const p of H.hostPasses()) files.set(`${dirOf(p.id)}/${p.id.replace(/^limiter-/, '')}.hlsl`, H.hostPassHLSL(p));
 } else if (leg === 'android-gles') {
   files.set(A.ANDROID_GLES_CONTRACT_PATH, A.renderAndroidGlesContract(A.androidGlesInputs(m, tag, rev)));
 } else {
@@ -50,7 +57,7 @@ if (leg === 'msl') {
   files.set('switch/switch.frag', S.switchGLSL300());
   files.set('slideshow/slideshow.frag', SL.slideshowGLSL300());
 }
-if (leg !== 'android-gles') files.set('catalog.json', JSON.stringify(catalogDocument(m, tag, rev), null, 2) + '\n');
+if (leg === 'msl' || leg === 'glsl300') files.set('catalog.json', JSON.stringify(catalogDocument(m, tag, rev), null, 2) + '\n');
 const index = { schemaVersion: 1, producer: 'oscillux', leg, release: tag, rev, license: 'AGPL-3.0-only',
   generator: `tools/shader/bundle-legs.mjs ${leg} at the pinned rev`, files: [] };
 rmSync(out, { recursive: true, force: true });
