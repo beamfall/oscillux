@@ -194,6 +194,18 @@ test('red stripes over a third of every sub-block admit <= 1 red transition a se
   assert.ok(audit.maxPerWindow('red') <= 1, `auditor counts ${audit.maxPerWindow('red')} red per 1 s`);
 });
 
+// OSC-0030: red detail finer than a sub-block. A one-pixel red/black checker inverting every
+// frame keeps every 2x2 mean constant, so a reduction that only sees sub-block means has no
+// signal; the auditor still counts 60 red transitions a second on the input.
+test('a one-pixel red checker at 60 Hz admits <= 1 red transition a second (OSC-0030)', () => {
+  const spec = { kind: 'checker', hz: 30, size: [1 / W, 1 / H], on: [160, 0, 0], off: BLACK };
+  const input = createAuditor({ width: W, height: H });
+  const { audit, held } = run(spec, { frames: 300, onFrame: (t, px) => input.push(px, DT) });
+  assert.ok(input.maxPerWindow('red') >= 6, `the auditor sees ${input.maxPerWindow('red')} red per 1 s in the input`);
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(audit.maxPerWindow('red') <= 1, `auditor counts ${audit.maxPerWindow('red')} red per 1 s`);
+});
+
 // Red saturation and red change are measured on linear light. [120, 50, 0] is saturated red
 // there (R / (R + G + B) = 0.855, 320 (R - G - B) = 50) but not on the encoded bytes (0.706), so a
 // byte-domain test sees no red flash at all (review 2026-11-13, OSC-0032).
