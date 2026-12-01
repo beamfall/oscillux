@@ -26,7 +26,7 @@ or less over the pixel's footprint and the frame's travel instead of letting it 
 
 Under the red audit's loud audio, Neon Run, Space Flight and Ocean Glide SHALL make no red
 transition, and through the limiter model each SHALL show at most 6 large-area luma transitions
-in any second. Neon Run SHALL hold at most 6% of its pixels on average and 20% in any frame,
+in any second. Neon Run SHALL hold at most 1.5% of its pixels on average and 15% in any frame,
 Space Flight at most 12% and 40%, and Ocean Glide at most 2.5% and 15%.
 
 #### Scenario: Loud audio

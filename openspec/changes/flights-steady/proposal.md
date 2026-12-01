@@ -18,7 +18,8 @@ large-area transitions, held is the fraction of pixels the limiter holds):
 | Visual | Change | luma in /s | held mean | held max |
 |---|---|---|---|---|
 | Neon Run | Release body | 62 | 0.089 | 0.204 |
-| Neon Run | This change | 43 | 0.048 | 0.188 |
+| Neon Run | First pass | 43 | 0.048 | 0.188 |
+| Neon Run | This change | 8 | 0.0004 | 0.047 |
 | Space Flight | Release body | 88 | 0.236 | 0.507 |
 | Space Flight | This change, planet off | 36 | 0.052 | 0.261 |
 | Space Flight | This change, rings off | 36 | 0.073 | 0.293 |
@@ -43,13 +44,16 @@ broad sun sheen rode on top of it.
 
 ## What Changes
 
-- **Neon Run.** Windows and the spectrum rows are recoloured at a fixed luminance (`nrAtLuma`),
-  so the music changes the colour of a light, not its brightness; billboard bars still fill with
-  the spectrum. The
-  window grid is filtered over the pixel's footprint and the frame's travel: lit floors smear into
-  streaks at speed and sub-pixel grids glow at their mean. Billboard bars glow off at the top and
-  keep their unlit segments faintly on. Oncoming craft lights blur along their run over the frame
-  and fade over the last few units before passing the camera.
+- **Neon Run.** Windows, spectrum rows, billboard bars, sign strips, roof bands, traffic, gates,
+  clouds and searchlights shift colour at a fixed luminance (`nrAtLuma`) instead of flashing
+  brightness. The window grid is filtered over both horizontal and vertical pixel footprints and
+  frame travel, with a dark-neon architectural base so moving floor edges do not step from
+  pitch-black to bright. Sign strips, roof bands, kerb, traffic and overhead gates are widened
+  energy-conservingly to at least a pixel and blurred over the frame's travel (with near-camera
+  fade on gates and saturated neon craft lights instead of blown-out white). Wet-asphalt ripples
+  stay at wavelengths longer than a frame's travel and rough patches widen the reflected facade's
+  filter footprint. A gentle atmospheric `u.beat` breath (~1.5% relative luminance, well below the
+  0.10 flash threshold) keeps beat-lint locked without tripping the limiter.
 - **Space Flight.** Streaks and stars are never drawn thinner than a pixel: a thin one spreads
   to a pixel at the same energy. The streak field is sparser at cruise and fills in for a burst,
   and each streak fades before it leaves the frame. The treble swings each star between its warm
@@ -60,7 +64,7 @@ broad sun sheen rode on top of it.
   foam and spray) but its luminance is pulled 85% of the way, in log space, to what a calm mirror
   shows there. The broad sun sheen sits under that hold; the sun's narrow glints stay on top so the sun path still sparkles.
 
-Render mean luma before and after: Neon Run 0.095 → 0.105, Space Flight 0.206 → 0.193,
+Render mean luma before and after: Neon Run 0.105 → 0.101 (0.095 on release body), Space Flight 0.206 → 0.193,
 Ocean Glide 0.403 → 0.381.
 
 ## Non-goals

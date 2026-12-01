@@ -3,8 +3,9 @@
 
 ## 1. Visuals
 
-- [x] 1.1 Neon Run: lights recoloured at a fixed luminance; window grid, billboards and traffic
-      filtered over the pixel footprint and the frame's travel (`neon-run.glsl`)
+- [x] 1.1 Neon Run: lights and billboard bars recoloured at a fixed luminance; window grid (horizontal
+      and vertical), billboards, strips, roofs, kerb, traffic, gates and wet-road reflections filtered
+      over the pixel footprint and the frame's travel (`neon-run.glsl`)
 - [x] 1.2 Space Flight: streaks and stars at least a pixel wide at equal energy, treble as
       tint, rings filtered over the pixel footprint (`space-flight.glsl`)
 - [x] 1.3 Ocean Glide: water luminance held to the calm mirror, pinpoint glints on top
