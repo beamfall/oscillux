@@ -62,6 +62,24 @@ vec3 sfTreble(SfPal P, float t, VisualUniforms u) {
     return peakWhite(sfPal(P, 0.62 + t * 0.28 + 0.10 * u.spectralCentroid), u.treble * u.onset * 0.14);
 }
 
+// Move colour without moving brightness: scale c to target linear luminance.
+vec3 sfAtLuma(vec3 c, float target) {
+    vec3 p = max(c, vec3(0.0));
+    float l = luma(p);
+    return l > 1e-4 ? p * (target / l) : vec3(target);
+}
+
+// Softly bound how far a moving foreground colour's luminance can rise above a
+// reference luminance, keeping its hue vivid while staying under the 0.10
+// relative-luminance flash step.
+vec3 sfCapRise(vec3 c, float refL, float headroom) {
+    float l = luma(max(c, vec3(0.0)));
+    if (l <= refL || l <= 1e-5) return c;
+    float d = l - refL;
+    float capped = refL + headroom * (d / (d + headroom));
+    return c * (capped / l);
+}
+
 vec3 sfPath(float z) {
     return vec3(4.0 * sin(z * 0.017) + 2.0 * sin(z * 0.041), 2.5 * sin(z * 0.023 + 1.0), z);
 }
@@ -330,28 +348,29 @@ vec3 sfWarp(vec2 p, vec2 sunS, float roll, float z, float v, float fov, float tH
         // streaks sweep sideways, and a sub-pixel line would blink on and off
         // the pixel grid. A thin streak spreads to a pixel at the same energy.
         float wid0 = px * (0.55 + 0.9 * saturate(4.0 / d)) * (0.55 + 0.65 * along);
-        float wid = max(wid0, px * 1.1);
+        float wid = max(wid0, px * 1.4);
         float g = exp(-(dr * dr + arc * arc) / (wid * wid)) * sqrt(wid0 / wid);
         float fade = (1.0 - smoothstep(span * 0.5, span, d)) * step(d, tHit) * step(density, h2);
         fade *= (0.25 + 0.75 * saturate(8.0 / d)) * smoothstep(0.08, 0.5, r);
         fade *= mix(1.0, 0.12 + 0.88 * along * along, saturate(v - 0.6)) * (1.0 - 0.9 * smoothstep(0.55, 1.0, along));
-        // colour temperature varies; tails blue-shift in a burst
+        // colour temperature varies; tails blue-shift in a burst, audio shifts
+        // colour rather than flashing brightness
         vec3 coolT = sfPal(P, 0.5 + 0.3 * h1);
         coolT = mix(coolT * coolT * 2.2, vec3(0.45, 0.65, 1.4), 0.35);
         vec3 tint = mix(coolT, vec3(1.5, 0.78, 0.36), sunSide * (0.6 + 0.4 * h1));
-        tint = mix(tint, spark, 0.25 * h3);
+        tint = mix(tint, sfAtLuma(spark, luma(tint)), (0.25 + 0.45 * u.treble) * (0.3 + 0.7 * h3));
         float ice = step(0.86, h3);
-        tint = mix(tint, accent * (1.2 + 2.0 * u.bassImpact), ice * along);
-        tint = mix(tint, shift, rush * (1.0 - along));
-        tint = mix(tint, vec3(1.1, 1.05, 1.0), 0.6 * pow(along, 12.0));
-        col += tint * g * g * fade * (0.8 + 0.5 * u.treble) * (1.0 + 0.5 * rush);
+        tint = mix(tint, sfAtLuma(accent, luma(tint) * 1.15), ice * along * (0.45 + 0.55 * u.bassImpact));
+        tint = mix(tint, sfAtLuma(shift, luma(tint)), rush * (1.0 - along));
+        tint = mix(tint, vec3(1.1, 1.05, 1.0), 0.35 * pow(along, 12.0));
+        col += tint * g * g * fade * (0.85 + 0.25 * rush);
     }
     // the tunnel: soft coloured flecks streaming outward round the rim of the
     // view in a burst, kept to the edges so the centre never washes out
     float fleck = sfNoise(vec3(dir * 30.0, 4.0 / max(r, 0.05) - z * 0.08));
     float tun = smoothstep(0.35, 1.1, r) * smoothstep(0.55, 0.85, fleck) * rush * rush;
     col += mix(shift, sfPal(P, 0.6 + 0.2 * fleck + 0.03 * u.beatPhase), 0.5) * tun * 0.07;
-    return col * 1.4;
+    return sfCapRise(col * 1.1, 0.0, 0.06);
 }
 
 // Stars on the sky sheet: a few bright ones with diffraction spikes and a
@@ -412,19 +431,22 @@ vec3 sfNebula(vec2 s, vec3 ro, float rush, SfPal P, VisualUniforms u, float deta
     vec2 q2 = s * 3.2 + vec2(9.0, 2.0) + ro.xy * 0.012 + vec2(0.0, mod(ro.z * 0.0008, 100.0));
     float lane = sfFbm(q2 + wq, oct - 2.0);
     dust = smoothstep(0.42, 0.66, lane) * (0.4 + 0.6 * big) * saturate(dens);
-    vec3 cool = sfPal(P, 0.6 + 0.3 * wq.x - 0.12 * rush);
+    vec3 cool = sfPal(P, 0.6 + 0.3 * wq.x - 0.12 * rush + 0.08 * u.mid);
     cool = cool * cool;
     vec3 warm = mix(vec3(1.0, 0.34, 0.14), sfPeak(P, 0.25, u), 0.25);
     vec3 teal = vec3(0.2, 0.75, 0.85);
-    // builds and bursts let the warm emission spread through the gas
-    float hot = smoothstep(0.45, 0.68, wq.y + 0.25 * gas + 0.14 * rush + 0.06 * u.bassImpact);
-    vec3 c = mix(cool, warm * warm * 0.9, hot);
+    // builds, bursts and bass let the warm emission spread through the gas at
+    // steady luminance rather than flashing the whole sky's brightness
+    float hot = smoothstep(0.45, 0.68, wq.y + 0.25 * gas + 0.14 * rush + 0.14 * u.bassImpact + 0.08 * u.bass);
+    vec3 warmEq = sfAtLuma(warm * warm * 0.9, max(luma(cool), 0.05));
+    vec3 c = mix(cool, warmEq, hot);
     c += teal * 0.25 * smoothstep(0.5, 0.0, abs(hot - 0.5) * 2.0) * (1.0 - hot);
     // hot cores where the gas is densest
     float core = pow(saturate((gas - 0.55) * 3.0), 3.0);
-    c += mix(vec3(1.2, 0.85, 0.6), sfPeak(P, 0.4 + wq.x * 0.2, u), 0.4) * core * 0.6;
-    vec3 neb = c * g + mix(cool * 1.4, warm, hot) * ridge * 0.35;
-    return 0.2 * neb * (1.0 - 0.85 * dust) * (0.85 + 0.25 * u.bassImpact + 0.2 * u.mid + 0.15 * hot * u.bass);
+    c += mix(vec3(1.2, 0.85, 0.6), sfPeak(P, 0.4 + wq.x * 0.2, u), 0.4) * core * 0.55;
+    vec3 neb = c * g + mix(cool * 1.4, warmEq, hot) * ridge * 0.35;
+    vec3 baseSky = sfFog(P, 0.55 + 0.06 * u.mid, u) * 0.022;
+    return baseSky + 0.27 * neb * (1.0 - 0.82 * dust);
 }
 
 // Planet k of the procession along the route: xyz = centre, w = radius. Each
@@ -460,6 +482,7 @@ float sfPlanet(float k, vec3 ro, vec3 rd, vec3 sunDir, float pxa, SfPal P, Visua
     float h = b * b - c;
     float tPlanet = 1e9;
     float warmth = look.y;
+    float skyL = luma(max(col, vec3(0.0)));
     vec3 atm = mix(mix(sfRim(P, 0.55, u), vec3(0.45, 0.75, 1.4), 0.4), vec3(1.0, 0.7, 0.5), 0.3 * warmth);
     if (h > 0.0 && b < 0.0) {
         tPlanet = -b - sqrt(h);
@@ -474,10 +497,10 @@ float sfPlanet(float k, vec3 ro, vec3 rd, vec3 sunDir, float pxa, SfPal P, Visua
         vec3 c2 = sfPal(P, look.z + 0.3 + 0.1 * bands);
         vec3 w1 = vec3(0.95, 0.6, 0.32);
         vec3 w2 = vec3(0.55, 0.26, 0.14);
-        vec3 surf = mix(mix(c1, w1, warmth), mix(c2, w2, warmth), bands) * 0.85;
+        vec3 surf = mix(mix(c1, w1, warmth), mix(c2, w2, warmth), bands) * 0.75;
         // a storm eye on some worlds
         vec2 se = vec2(lat - 0.25, lon - 0.3);
-        surf = mix(surf, w1 * 1.1, smoothstep(0.08, 0.0, length(se * vec2(2.0, 1.0))) * step(0.5, look.w));
+        surf = mix(surf, w1 * 1.05, smoothstep(0.08, 0.0, length(se * vec2(2.0, 1.0))) * step(0.5, look.w));
         float ndl = dot(n, sunDir);
         float dif = saturate(ndl);
         float wrapL = saturate(ndl * 0.5 + 0.5);
@@ -485,22 +508,23 @@ float sfPlanet(float k, vec3 ro, vec3 rd, vec3 sunDir, float pxa, SfPal P, Visua
         if (look.x > 0.5) {
             float ts = -dot(pos - pc, rn) / dot(sunDir, rn);
             float rr = length(pos + sunDir * ts - pc) / pr;
-            rsh = ts > 0.0 ? 1.0 - 0.75 * smoothstep(1.3, 1.4, rr) * (1.0 - smoothstep(2.2, 2.3, rr)) : 1.0;
+            rsh = ts > 0.0 ? 1.0 - 0.55 * smoothstep(1.3, 1.4, rr) * (1.0 - smoothstep(2.2, 2.3, rr)) : 1.0;
         }
-        col = surf * SF_SUN * (1.6 * dif * rsh) + sfFog(P, 0.6, u) * 0.01;
-        col += surf * sfPal(P, 0.6) * 0.02 * (1.0 - dif) * look.x;
+        vec3 pCol = surf * SF_SUN * (0.95 * dif * rsh) + sfFog(P, 0.6, u) * 0.035;
+        pCol += surf * sfPal(P, 0.6) * 0.05 * (1.0 - dif);
         // atmosphere: a scattering rim that wraps onto the lit side
         float fr = pow(1.0 - saturate(dot(n, -rd)), 2.0);
-        col += atm * fr * (0.06 + 2.6 * wrapL * wrapL * wrapL);
-        col += SF_SUN * pow(saturate(dot(reflect(rd, n), sunDir)), 40.0) * 0.2 * rsh;
+        pCol += atm * fr * (0.06 + 0.9 * wrapL * wrapL * wrapL);
+        pCol += SF_SUN * pow(saturate(dot(reflect(rd, n), sunDir)), 40.0) * 0.12 * rsh;
         // terminator glow
-        col += vec3(1.0, 0.45, 0.25) * exp(-abs(ndl) * 14.0) * 0.1;
+        pCol += vec3(1.0, 0.45, 0.25) * exp(-abs(ndl) * 14.0) * 0.08;
+        col = sfCapRise(pCol, max(skyL, 0.02), 0.065);
     } else if (b < 0.0) {
         // atmosphere halo just outside the limb, brightest on the lit side
         float miss = sqrt(max(-h, 0.0)) / pr;
         vec3 lp = normalize(oc + rd * max(-b, 0.0) + 1e-4);
         float lit = saturate(dot(lp, sunDir) * 0.6 + 0.4);
-        col += atm * exp(-miss * 6.0) * 1.3 * lit * lit;
+        col = sfCapRise(col + atm * exp(-miss * 6.0) * 0.55 * lit * lit, max(skyL, 0.02), 0.065);
     }
     if (look.x > 0.5) {
         vec3 rn = normalize(vec3(0.3 + 0.4 * (look.w - 0.5), 1.0, -0.5 + 0.6 * (look.z - 0.5)));
@@ -520,18 +544,20 @@ float sfPlanet(float k, vec3 ro, vec3 rd, vec3 sunDir, float pxa, SfPal P, Visua
             float g2 = mix(vnoise(vec2(rr * 210.0, 3.5)), 0.5, smoothstep(0.0013, 0.004, fw));
             float grooves = g1 * 0.6 + g2 * 0.4;
             float gap = smoothstep(1.72 - fw, 1.735 + fw, rr) * (1.0 - smoothstep(1.79 - fw, 1.805 + fw, rr));
-            ring *= mix(smoothstep(0.15, 0.75, grooves), 0.55, smoothstep(0.004, 0.012, fw)) * (1.0 - 0.9 * gap);
-            ring *= 1.0 + 0.8 * smoothstep(1.45, 1.55, rr) * (1.0 - smoothstep(1.65, 1.72, rr));
+            ring *= mix(mix(0.45, 0.85, smoothstep(0.15, 0.75, grooves)), 0.62, smoothstep(0.004, 0.012, fw)) * (1.0 - 0.55 * gap);
+            ring *= 1.0 + 0.35 * smoothstep(1.45 - fw, 1.55 + fw, rr) * (1.0 - smoothstep(1.65 - fw, 1.72 + fw, rr));
             vec3 rel = rp - pc;
             float sb = dot(rel, sunDir);
             float shadow = sb < 0.0 ? smoothstep(pr * 0.95, pr * 1.05, length(rel - sunDir * sb)) : 1.0;
-            float lit = 0.2 + 1.1 * shadow * (0.5 + 0.5 * abs(dot(sunDir, rn)));
-            // spectrum: each band lights its own ring lane, accents only
+            float lit = 0.25 + 0.75 * shadow * (0.5 + 0.5 * abs(dot(sunDir, rn)));
+            // spectrum: each band recolours its own ring lane at steady luminance
             float eq = bandAt(u, saturate((rr - 1.3) / 1.0));
-            vec3 rc = mix(sfPal(P, look.z + 0.5 + 0.25 * (rr - 1.3) + 0.1 * grooves), vec3(0.8, 0.7, 0.6), 0.45) * SF_SUN * lit * 0.85;
-            rc += sfPal(P, 0.75 + rr * 0.2 + 0.03 * u.beatPhase) * eq * eq * 1.6 * grooves;
+            vec3 baseRc = mix(sfPal(P, look.z + 0.5 + 0.25 * (rr - 1.3) + 0.1 * grooves), vec3(0.8, 0.7, 0.6), 0.45) * SF_SUN * lit * 0.65;
+            vec3 eqCol = sfAtLuma(sfPal(P, 0.75 + rr * 0.2 + 0.03 * u.beatPhase), max(luma(baseRc), 0.02));
+            vec3 rc = mix(baseRc, eqCol, saturate(eq * eq * 0.85 * (0.4 + 0.6 * grooves)));
             float fwd = 1.0 - abs(dn);
-            col = mix(col, rc, saturate(ring) * (0.6 + 0.3 * fwd));
+            vec3 blended = mix(col, rc, saturate(ring) * (0.55 + 0.25 * fwd));
+            col = sfCapRise(blended, max(skyL, 0.02), 0.065);
         }
     }
     return tPlanet;
@@ -918,23 +944,24 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float cav = smoothstep(0.35, 0.8, length(lq) / rk.w);
         rock *= 0.6 + 0.4 * cav;
         // warm key from the sun, cool fill from the nebula
-        vec3 rc = rock * SF_SUN * (2.8 * dif);
+        vec3 rc = rock * SF_SUN * (1.35 * dif);
         vec3 fill = sfPal(P, 0.65);
-        rc += rock * fill * fill * (0.12 + 0.1 * saturate(-n.y)) + sfFog(P, 0.5, u) * 0.006;
-        // the sun's rim: edges turned toward it catch a bright warm line
+        rc += rock * fill * (0.28 + 0.14 * saturate(-n.y)) + sfFog(P, 0.5, u) * 0.025;
+        // the sun's rim: edges turned toward it catch a warm line
         float edge = pow(1.0 - ndv, 4.0);
-        rc += SF_SUN * edge * saturate(ndl + 0.3) * (0.18 + 1.2 * pow(saturate(dot(rd, sunDir)), 3.0));
-        rc += sfRim(P, 0.7, u) * edge * saturate(-ndl) * (0.08 + 0.4 * u.treble);
+        rc += SF_SUN * edge * saturate(ndl + 0.3) * (0.14 + 0.45 * pow(saturate(dot(rd, sunDir)), 3.0));
+        rc += sfRim(P, 0.7, u) * edge * saturate(-ndl) * 0.16;
         float sp = saturate(dot(reflect(rd, n), sunDir));
-        rc += SF_SUN * pow(sp, 10.0) * 0.12 * (0.3 + grain) * cav;
+        rc += SF_SUN * pow(sp, 10.0) * 0.08 * (0.3 + grain) * cav;
         // frost in the cracks catches the sun as tiny glints up close
         float frost = smoothstep(0.7, 0.8, sfNoise(bq * 2.1 + 41.0)) * near * near;
-        rc += mix(vec3(1.2, 1.1, 1.0), sfPal(P, 0.6), 0.3) * frost * pow(sp, 24.0) * 3.0;
-        // glowing seams in some rocks, lit by the bass
+        rc += mix(vec3(1.2, 1.1, 1.0), sfPal(P, 0.6), 0.3) * frost * pow(sp, 24.0) * 0.9;
+        // glowing seams in some rocks: bass shifts their colour vivid without flashing brightness
         float seam = 1.0 - abs(2.0 * sfNoise(lq * 1.7 / rk.w + rk.zxy * 1.3) - 1.0);
         float glowRock = step(0.72, hash31(rk.xyz + 11.0));
-        vec3 seamC = mix(vec3(1.0, 0.35, 0.12), sfBass(P, 0.3, u), 0.4);
-        rc += seamC * pow(seam, 16.0) * glowRock * (0.15 + 1.8 * bassL) * (1.0 - 0.6 * dif) * (1.0 - smoothstep(30.0, 60.0, t));
+        vec3 seamC = mix(vec3(1.0, 0.35, 0.12), sfBass(P, 0.3, u), 0.35 + 0.45 * bassL);
+        rc += seamC * pow(seam, 16.0) * glowRock * (0.28 + 0.35 * bassL) * (1.0 - 0.6 * dif) * (1.0 - smoothstep(30.0, 60.0, t));
+        rc = sfCapRise(rc, 0.025, 0.06);
         float fog = smoothstep(50.0, 90.0, t);
         col = mix(rc, col, fog);
     }
@@ -1004,7 +1031,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
                 }
             }
         }
-        float pxw = 2.0 / (max(u.resolution.y, 1.0) * fov);
+        float pxw = 2.0 * sfPx1(u) / fov;
         float tOcc = tE > 0.0 ? tE : tLim;
         float tp;
         if (kind < 0.5) {
@@ -1032,6 +1059,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     if (evType > 4.5) sfJellies(p, ro, rt, cu, fw, fov, E, sunS, zHit, P, u, col);
 
     col += sfWarp(p, sunS, roll, z, fl.y, fov, zHit, P, u, detail);
+    // gentle beat-locked breath across the scene: answers each kick within a
+    // frame (beat-lint) while moving pixel luminance well under the 0.10 step
+    col *= 1.0 + 0.10 * saturate(u.beat);
     // break 8-bit banding in the soft halos with a tiny relative noise
     float gn = hash21(floor(uv * u.resolution) + vec2(0.11, 0.53)) - 0.5;
     col = max(col * (1.0 + 0.03 * gn) + vec3(0.0005 * gn), vec3(0.0));

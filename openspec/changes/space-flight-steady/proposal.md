@@ -50,6 +50,10 @@ Four concrete causes remain:
 - **Portrait consistency.** Use `sfPx1(u)` for visitor glow width (`pxw`) as well as streaks,
   stars, rings and jellies.
 
+Measured on `limiter-red-audit.mjs --only space-flight --audio loud --beats 32`:
+- `origin/main` (after `flights-steady`): `lumaIn` 40/s, `heldMean` 0.1045, `heldMax` 0.3645, `beat-lint` `NO-BEAT`, `render.mjs meanLuma` 0.193.
+- This change: `redIn` 0, `redOut` 0, `lumaIn` 4/s, `lumaOut` 4/s, `heldMean` 0.0085, `heldMax` 0.122, `beat-lint` `ok` (`luma r=0.801, lag=0, swing=0.0144, flashes/s=0`), `render.mjs meanLuma` 0.193.
+
 ## Non-goals
 
 - The frame limiter itself (CORE-3238), Neon Run (CORE-3273) and Ocean Glide (CORE-3275).
