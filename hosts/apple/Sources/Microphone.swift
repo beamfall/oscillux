@@ -60,8 +60,8 @@ final class MicSource {
     }
 
     deinit {
-        engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
         samples.deallocate()
         starts.deallocate()
         counts.deallocate()
@@ -100,7 +100,8 @@ final class MicSource {
             let slot = r % MicSource.chunks, start = starts[slot], count = counts[slot]
             // a jump of more than a few ms is lost input: the tap's buffers are back to back
             let gap = expected.map { abs(start - $0) > 5 } ?? true
-            if gap || dropped.exchange(false, ordering: .acquiringAndReleasing) {
+            let wasDropped = dropped.exchange(false, ordering: .acquiringAndReleasing)
+            if gap || wasDropped {
                 try? analyzer.beginSegment(start, stalled: expected != nil)
             }
             let s = sampler

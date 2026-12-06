@@ -54,11 +54,48 @@ pub(crate) fn hop_len(rate: u32) -> usize {
     ((f64::from(rate) / 100.0 + 0.5) as usize).max(1)
 }
 
-/// Computes the features of `mono` sampled at `rate` Hz.
-pub(crate) fn features(mono: &[f64], rate: u32) -> Features {
+/// Mixes one interleaved `frame` to mono `f64`, treating non-finite samples as silence.
+#[inline]
+fn mix_frame(frame: &[f32], channels: usize) -> f64 {
+    match channels {
+        1 => {
+            let v = frame[0];
+            if v.is_finite() {
+                f64::from(v)
+            } else {
+                0.0
+            }
+        }
+        2 => {
+            let mut s = 0.0;
+            let a = frame[0];
+            if a.is_finite() {
+                s += f64::from(a);
+            }
+            let b = frame[1];
+            if b.is_finite() {
+                s += f64::from(b);
+            }
+            s / 2.0
+        }
+        _ => {
+            let mut s = 0.0;
+            for &v in frame {
+                if v.is_finite() {
+                    s += f64::from(v);
+                }
+            }
+            s / channels as f64
+        }
+    }
+}
+
+/// Computes the features of interleaved `samples` (`channels` per frame) sampled at `rate` Hz.
+pub(crate) fn features(samples: &[f32], channels: usize, rate: u32) -> Features {
+    let mono_len = samples.len() / channels;
     let n = window_len(rate);
     let hop = hop_len(rate);
-    let frames = mono.len() / hop + 1;
+    let frames = mono_len / hop + 1;
     let fr = f64::from(rate);
     let window: Vec<f64> = (0..n)
         .map(|j| 0.5 - 0.5 * libm::cos(2.0 * PI * j as f64 / n as f64))
@@ -84,6 +121,12 @@ pub(crate) fn features(mono: &[f64], rate: u32) -> Features {
     let chroma_lo = band_of(CHROMA_MIN_HZ);
     let chroma_hi = band_of(CHROMA_MAX_HZ).min(bands - 1);
 
+    let bin_lo = map.iter().position(|&b| b != usize::MAX).unwrap_or(bins);
+    let bin_hi = map
+        .iter()
+        .rposition(|&b| b != usize::MAX)
+        .map_or(bin_lo, |k| k + 1);
+    let active_map = &map[bin_lo..bin_hi];
     let mut fft = PairFft::new(n);
     let (mut mag_a, mut mag_b) = (vec![0.0; bins], vec![0.0; bins]);
     let mut prev: Vec<f64> = vec![0.0; bands];
@@ -95,38 +138,49 @@ pub(crate) fn features(mono: &[f64], rate: u32) -> Features {
         low: Vec::with_capacity(frames),
         chroma: Vec::with_capacity(frames),
     };
-    let fill = |dst: &mut [f64], frame: usize| {
+    let ring_len = (n + hop).next_power_of_two();
+    let ring_mask = ring_len - 1;
+    let mut ring = vec![0.0; ring_len];
+    let mut converted = 0usize;
+    let fill = |dst: &mut [f64], ring: &[f64], frame: usize| {
         let start = (frame * hop) as isize - (n / 2) as isize;
-        for (j, d) in dst.iter_mut().enumerate() {
-            let s = start + j as isize;
-            *d = if s >= 0 && (s as usize) < mono.len() {
-                mono[s as usize] * window[j]
-            } else {
-                0.0
-            };
+        let lead = (-start).clamp(0, n as isize) as usize;
+        dst[..lead].fill(0.0);
+        let s_lo = (start + lead as isize) as usize;
+        let avail = mono_len.saturating_sub(s_lo).min(n - lead);
+        for k in 0..avail {
+            let j = lead + k;
+            dst[j] = ring[(s_lo + k) & ring_mask] * window[j];
         }
+        dst[lead + avail..].fill(0.0);
     };
     let mut i = 0;
     while i < frames {
+        let last_frame = (i + 1).min(frames - 1);
+        let hi_needed = ((last_frame * hop) as isize + (n - n / 2) as isize)
+            .clamp(0, mono_len as isize) as usize;
+        while converted < hi_needed {
+            let off = converted * channels;
+            ring[converted & ring_mask] = mix_frame(&samples[off..off + channels], channels);
+            converted += 1;
+        }
         {
             let (re, im) = fft.inputs();
-            fill(re, i);
+            fill(re, &ring, i);
             if i + 1 < frames {
-                fill(im, i + 1);
+                fill(im, &ring, i + 1);
             } else {
                 im.fill(0.0);
             }
         }
-        fft.magnitudes(&mut mag_a, &mut mag_b);
-        for mags in [&mag_a, &mag_b] {
+        fft.magnitudes_range(bin_lo..bin_hi, &mut mag_a, &mut mag_b);
+        for mags in [&mag_a[bin_lo..bin_hi], &mag_b[bin_lo..bin_hi]] {
             if out.flux.len() == frames {
                 break;
             }
             cur.fill(0.0);
-            for (k, &b) in map.iter().enumerate() {
-                if b != usize::MAX {
-                    cur[b] += mags[k] * scale;
-                }
+            for (&m, &b) in mags.iter().zip(active_map) {
+                cur[b] += m * scale;
             }
             for c in cur.iter_mut() {
                 *c = libm::log(1.0 + GAMMA * *c);

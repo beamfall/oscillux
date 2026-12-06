@@ -38,8 +38,8 @@ pub(crate) fn autocorrelation(x: &[f64], max_lag: usize) -> Vec<f64> {
             break;
         }
         let mut s = 0.0;
-        for i in 0..n - tau {
-            s += x[i] * x[i + tau];
+        for (&a, &b) in x[..n - tau].iter().zip(&x[tau..n]) {
+            s += a * b;
         }
         *r = s;
     }
@@ -136,7 +136,22 @@ pub(crate) fn tempo_path(x: &[f64], global: f64, lo: f64, hi: f64, p: &PathParam
     let lmin = lo.max(global / p.span);
     let lmax = hi.min(global * p.span);
     let bins = (libm::floor((lmax - lmin) / BIN_STEP) as usize + 1).max(1);
-    let lag = |b: usize| lmin + b as f64 * BIN_STEP;
+    let lags: Vec<f64> = (0..bins).map(|b| lmin + b as f64 * BIN_STEP).collect();
+    let pull_cost: Vec<f64> = lags
+        .iter()
+        .map(|&l| {
+            let d = libm::log2(l / global);
+            p.pull * d * d
+        })
+        .collect();
+    let mut trans_cost = vec![0.0; bins * bins];
+    for (b, &lb) in lags.iter().enumerate() {
+        let row = &mut trans_cost[b * bins..(b + 1) * bins];
+        for (a, &la) in lags.iter().enumerate() {
+            let d = libm::log2(lb / la);
+            row[a] = p.change * d * d;
+        }
+    }
     let max_lag = libm::ceil(4.0 * lmax) as usize + 2;
     let centres = n.div_ceil(p.hop).max(1);
     let weights: Vec<f64> = (0..2 * p.half + 1)
@@ -145,6 +160,7 @@ pub(crate) fn tempo_path(x: &[f64], global: f64, lo: f64, hi: f64, p: &PathParam
                 * libm::cos(2.0 * core::f64::consts::PI * (j + 1) as f64 / (2 * p.half + 2) as f64)
         })
         .collect();
+    let mut wx = vec![0.0; weights.len()];
     let mut r = vec![0.0; max_lag + 1];
     let mut score = vec![0.0; bins];
     let mut next = vec![0.0; bins];
@@ -153,12 +169,18 @@ pub(crate) fn tempo_path(x: &[f64], global: f64, lo: f64, hi: f64, p: &PathParam
         let centre = c * p.hop;
         let start = centre.saturating_sub(p.half);
         let end = (centre + p.half + 1).min(n);
+        let x_win = &x[start..end];
+        let win_len = x_win.len();
+        let w_win = &weights[start + p.half - centre..start + p.half - centre + win_len];
+        for ((dst, &w), &xv) in wx[..win_len].iter_mut().zip(w_win).zip(x_win) {
+            *dst = w * xv;
+        }
         for (tau, r) in r.iter_mut().enumerate() {
             let mut s = 0.0;
-            let mut i = start;
-            while i + tau < end {
-                s += weights[i + p.half - centre] * x[i] * x[i + tau];
-                i += 1;
+            if tau < win_len {
+                for (&a, &b) in wx[..win_len - tau].iter().zip(&x_win[tau..win_len]) {
+                    s += a * b;
+                }
             }
             *r = s;
         }
@@ -169,18 +191,16 @@ pub(crate) fn tempo_path(x: &[f64], global: f64, lo: f64, hi: f64, p: &PathParam
             }
         }
         for b in 0..bins {
-            let l = lag(b);
-            let d = libm::log2(l / global);
-            let local = 0.5 * salience(&r, l) - p.pull * d * d;
+            let local = 0.5 * salience(&r, lags[b]) - pull_cost[b];
             if c == 0 {
                 next[b] = local;
                 continue;
             }
+            let row = &trans_cost[b * bins..(b + 1) * bins];
             let mut best = f64::MIN;
             let mut arg = 0;
-            for (a, &s) in score.iter().enumerate() {
-                let d = libm::log2(l / lag(a));
-                let v = s - p.change * d * d;
+            for (a, (&s, &cost)) in score.iter().zip(row).enumerate() {
+                let v = s - cost;
                 if v > best {
                     best = v;
                     arg = a;
@@ -199,7 +219,7 @@ pub(crate) fn tempo_path(x: &[f64], global: f64, lo: f64, hi: f64, p: &PathParam
     }
     let mut path = vec![0.0; centres];
     for c in (0..centres).rev() {
-        path[c] = lag(b);
+        path[c] = lags[b];
         b = back[c * bins + b] as usize;
     }
     (0..n)

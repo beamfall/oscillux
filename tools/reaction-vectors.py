@@ -64,7 +64,8 @@ def valid_config(c):
 
 
 def frac(x):
-    return x - math.floor(x)
+    f = x - math.floor(x)
+    return 0.0 if f >= 1.0 else f
 
 
 def wrap(x):
@@ -99,6 +100,7 @@ class Model:
         self.queue = []          # [m, values, spectrum, beat, used_for_transients]
         self.current = None
         self.last_pushed = -math.inf
+        self.last_sample_t = None
         self.peaks = [[0.0, -math.inf, None] for _ in TRANSIENTS]
         self.previous_onset = 0.0
         self.lock_offset = 0.0
@@ -115,7 +117,9 @@ class Model:
     def push(self, m, values, spectrum, beat):
         bad_beat = beat is not None and not (
             all(finite(beat[k]) for k in ("tempo_bpm", "beat_phase", "bar_phase", "confidence"))
-            and beat["tempo_bpm"] >= 0 and 0 <= beat["beat_phase"] < 1
+            and (beat["tempo_bpm"] == 0
+                 or (beat["tempo_bpm"] > 0 and beat["tempo_bpm"] / 60000.0 > 0))
+            and 0 <= beat["beat_phase"] < 1
             and 0 <= beat["bar_phase"] < 1 and beat["beat_in_bar"] < MAX_BPB)
         if (not finite(m) or m < self.last_pushed or not all(finite(v) for v in values)
                 or not all(finite(v) for v in spectrum) or bad_beat):
@@ -130,7 +134,8 @@ class Model:
         if clock is not None:
             ok = (all(finite(clock[k]) for k in ("media_time_ms", "tempo_bpm", "beat_phase",
                                                  "bar_phase"))
-                  and clock["tempo_bpm"] > 0 and 0 <= clock["beat_phase"] < 1
+                  and clock["tempo_bpm"] > 0 and clock["tempo_bpm"] / 60000.0 > 0
+                  and 0 <= clock["beat_phase"] < 1
                   and 0 <= clock["bar_phase"] < 1 and 1 <= clock["beats_per_bar"] <= MAX_BPB
                   and clock["reserved"] == 0)
             if not ok:
@@ -202,16 +207,27 @@ class Model:
             return None
         c = self.c
         t = time + c["render_ahead_ms"] + c["display_latency_ms"] - c["output_latency_ms"]
+        if not finite(t):
+            return None
+        if self.last_sample_t is not None and self.last_sample_t - t > 100.0:
+            self.peaks = [[0.0, -math.inf, None] for _ in TRANSIENTS]
+            self.last_sample_t = t
+            transient_t = t
+        elif self.last_sample_t is not None and t < self.last_sample_t:
+            transient_t = self.last_sample_t
+        else:
+            self.last_sample_t = t
+            transient_t = t
         for hop in self.queue:
             if hop[4]:
                 continue
             if hop[0] - c["onset_latency_ms"] > t:
                 break
-            self.transient(hop, t)
+            self.transient(hop, transient_t)
         while self.queue and self.queue[0][0] - c["analysis_latency_ms"] <= t:
             hop = self.queue.pop(0)
             if not hop[4]:
-                self.transient(hop, t)
+                self.transient(hop, transient_t)
             self.accept(hop)
         values, spectrum = [0.0] * 9, [0.0] * BINS
         a = self.current
@@ -229,9 +245,9 @@ class Model:
                 spectrum = list(a[2])
         for k, slot in enumerate(TRANSIENTS):
             peak = self.peaks[k]
-            if peak[2] is None and t >= peak[1]:
-                peak[2] = t
-            values[slot] = self.level(peak, t, self.releases()[k])
+            if peak[2] is None and transient_t >= peak[1]:
+                peak[2] = transient_t
+            values[slot] = self.level(peak, transient_t, self.releases()[k])
         out = {"values": values, "spectrum": spectrum, "beat": 0.0, "downbeat": 0.0,
                "beat_phase": 0.0, "bar_phase": 0.0, "tempo_bpm": 0.0, "confidence": 0.0,
                "beat_count": 0, "beat_in_bar": 0, "locked": 0}
@@ -298,14 +314,18 @@ class Model:
         self.follower = f
         phase = frac(f[1])
         per_ms = f[5] * (1.0 + f[6])
-        decay = math.exp(-(phase / per_ms) / self.c["pulse_decay_ms"])
-        x = ((1.0 - phase) / per_ms) / self.c["pulse_rise_ms"]
-        rise = math.exp(-(x * x))
+        if per_ms > 0:
+            decay = math.exp(-(phase / per_ms) / self.c["pulse_decay_ms"])
+            x = ((1.0 - phase) / per_ms) / self.c["pulse_rise_ms"]
+            rise = math.exp(-(x * x))
+        else:
+            decay, rise = 0.0, 0.0
         next_down = (f[2] + 1) % bpb == 0
+        below_one = 1.0 - sys.float_info.epsilon / 2.0
         out["beat"] = max(decay if f[3] else 0.0, rise if r.active else 0.0)
         out["downbeat"] = max(decay if f[4] else 0.0, rise if r.active and next_down else 0.0)
         out["beat_phase"] = phase
-        out["bar_phase"] = (f[2] + phase) / bpb
+        out["bar_phase"] = min((f[2] + phase) / bpb, below_one)
         out["tempo_bpm"] = r.tempo
         out["confidence"] = r.confidence
         out["beat_count"] = math.floor(f[1])
@@ -441,6 +461,8 @@ def host_clock():
     fn = lambda m: tracked_hop(m, lag, 100.0, 300.0)
     s.clock({"media_time_ms": 0.0, "tempo_bpm": 0.0, "beat_phase": 0.0, "bar_phase": 0.0,
              "beat_index": 0, "beats_per_bar": 4, "reserved": 0})
+    s.clock({"media_time_ms": 0.0, "tempo_bpm": 1e-320, "beat_phase": 0.0, "bar_phase": 0.0,
+             "beat_index": 0, "beats_per_bar": 4, "reserved": 0})
     s.clock({"media_time_ms": math.nan, "tempo_bpm": 120.0, "beat_phase": 0.0,
              "bar_phase": 0.0, "beat_index": 0, "beats_per_bar": 4, "reserved": 0})
     s.clock({"media_time_ms": 0.0, "tempo_bpm": 120.0, "beat_phase": 1.0, "bar_phase": 0.0,
@@ -572,6 +594,7 @@ def refusals():
     s.push(60.0, good, beat=dict(beat, beat_phase=1.0))
     s.push(60.0, good, beat=dict(beat, bar_phase=-0.25))
     s.push(60.0, good, beat=dict(beat, tempo_bpm=-1.0))
+    s.push(60.0, good, beat=dict(beat, tempo_bpm=1e-320))
     s.push(60.0, good, beat=dict(beat, confidence=math.nan))
     s.push(60.0, good, beat=dict(beat, beat_in_bar=16))
     s.push(60.0, good, beat=dict(beat, beat_in_bar=15, bar_phase=0.0))  # bar length 16

@@ -214,22 +214,6 @@ pub struct BeatGrid {
     info: BeatGridInfo,
 }
 
-/// Mixes interleaved `samples` to mono `f64`, with non-finite samples read as silence.
-fn mono(samples: &[f32], channels: usize) -> Vec<f64> {
-    samples
-        .chunks_exact(channels)
-        .map(|frame| {
-            let mut s = 0.0;
-            for &v in frame {
-                if v.is_finite() {
-                    s += f64::from(v);
-                }
-            }
-            s / channels as f64
-        })
-        .collect()
-}
-
 impl BeatGrid {
     /// Analyses interleaved `samples` (`config.channels` per frame) at `config.sample_rate_hz`.
     /// Non-finite samples are read as silence. Audio without a detectable pulse gives an empty
@@ -249,7 +233,7 @@ impl BeatGrid {
         if samples.len() % channels != 0 {
             return Err(BeatGridError::InvalidLength);
         }
-        let features = onset::features(&mono(samples, channels), config.sample_rate_hz);
+        let features = onset::features(samples, channels, config.sample_rate_hz);
         Ok(Self::from_features(
             &features,
             config,
@@ -489,7 +473,7 @@ pub mod dev {
     /// Mixes interleaved `samples` to mono and computes the onset features.
     pub fn onsets(samples: &[f32], channels: usize, rate: u32) -> Onsets {
         Onsets {
-            f: onset::features(&mono(samples, channels), rate),
+            f: onset::features(samples, channels, rate),
             frames_in: samples.len() / channels,
         }
     }

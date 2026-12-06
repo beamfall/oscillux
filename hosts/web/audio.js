@@ -184,9 +184,10 @@ class FileSource {
     this.clock = clock;
     this.buffer = buffer;
     this.name = name;
-    const ch = this.channels = Math.min(2, buffer.numberOfChannels);
+    const ch = this.channels = Math.min(8, buffer.numberOfChannels);
     this.rate = buffer.sampleRate;
     this.length = buffer.length;
+    if (this.length === 0 || ch === 0) throw new Error(`${name} holds no audio`);
     this.pcm = new Float32Array(this.length * ch);
     for (let c = 0; c < ch; c++) {
       const src = buffer.getChannelData(c);
@@ -263,7 +264,7 @@ class FileSource {
 
 // The microphone, analysed on the context's timeline and never played back.
 class MicSource {
-  constructor(m, ctx, clock, stream, node, source) {
+  constructor(m, ctx, clock, stream, node, source, mute) {
     this.m = m;
     this.ctx = ctx;
     this.clock = clock;
@@ -271,17 +272,22 @@ class MicSource {
     this.stream = stream;
     this.node = node;
     this.source = source;
+    this.mute = mute;
     this.chain = new Chain(m, ctx.sampleRate, 1, 0);
-    this.started = false;
+    this.expectedFrame = null;
+    this.gapFrames = Math.round(0.005 * ctx.sampleRate);
     this.last = -Infinity;
     node.port.onmessage = e => {
       const { frame, samples } = e.data;
-      if (!this.started) {
+      const startMs = frame / ctx.sampleRate * 1000;
+      if (this.expectedFrame === null) {
         this.chain.free();
-        this.chain = new Chain(m, ctx.sampleRate, 1, 0, frame / ctx.sampleRate * 1000);
-        this.started = true;
+        this.chain = new Chain(m, ctx.sampleRate, 1, 0, startMs);
+      } else if (Math.abs(frame - this.expectedFrame) > this.gapFrames) {
+        if (this.chain.dsp.beginSegment(startMs, true) !== 0) throw new Error('DSP beginSegment failed');
       }
       this.chain.feed(samples, 0, samples.length);
+      this.expectedFrame = frame + samples.length;
     };
   }
 
@@ -296,7 +302,7 @@ class MicSource {
     const mute = ctx.createGain();
     mute.gain.value = 0;
     source.connect(node).connect(mute).connect(ctx.destination);
-    return new MicSource(m, ctx, clock, stream, node, source);
+    return new MicSource(m, ctx, clock, stream, node, source, mute);
   }
 
   play() {}
@@ -313,6 +319,7 @@ class MicSource {
     this.node.port.onmessage = null;
     this.source.disconnect();
     this.node.disconnect();
+    this.mute.disconnect();
     for (const t of this.stream.getTracks()) t.stop();
     this.chain.free();
   }
