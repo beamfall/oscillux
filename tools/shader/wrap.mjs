@@ -81,7 +81,7 @@ ${MEMBERS.map(m => (m.count
     return u;
 }`;
 
-const STRUCT_RE = /\bstruct VisualUniforms \{[\s\S]*?\};\n/;
+const STRUCT_RE = /\bstruct VisualUniforms \{[\s\S]*?\};\r?\n/;
 
 export function createWrapper({ prelude }) {
   if (typeof prelude !== 'string' || !STRUCT_RE.test(prelude)) {
