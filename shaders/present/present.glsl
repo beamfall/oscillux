@@ -16,13 +16,14 @@
 //                          block (conformance/packing/overlay-uniforms.schema.json) that
 //                          oscillux_overlay_pack writes, then post0 (bloom strength, chromatic
 //                          aberration, grain, dither amplitude in output codes) and post1 (frame
-//                          seed, 0, 0, 0)
+//                          seed, vignette strength in [0, 1], 0, 0)
 //   oColor, oHist          the presented colour and the history the next frame reads
 //
 // In order, the pass: dissolves a switch in linear light, with red and blue sampled along the
 // radius from the centre when aberration is on; blurs blur regions; adds bloom; grades
 // (saturation, vibrance); tone maps on luminance, keeping each colour's hue; desaturates
-// desaturate regions; damps frame-to-frame change against the previous presented frame
+// desaturate regions; applies radial edge vignette (when post1.y > 0); damps frame-to-frame
+// change against the previous presented frame
 // (everywhere under reduced motion, more inside damp regions); adds film grain (never under
 // reduced motion, and never into the history); holds every text-region pixel at or below the
 // light-text ceiling or at or above the dark-text floor; encodes with the exact piecewise sRGB
@@ -78,6 +79,16 @@ vec3 presentAberrated(vec2 uv, float aspect) {
     float r2 = dot(q, q) / (0.25 * (aspect * aspect + 1.0));
     vec2 o = d * (k * r2);
     return vec3(presentScene(uv + o).r, presentScene(uv).g, presentScene(uv - o).b);
+}
+
+// Radial edge vignette: linear attenuation proportional to aspect-corrected squared distance from
+// the centre (0 at the centre, 1 at the corners), preserving hue and exact black.
+float presentVignette(vec2 uv, float aspect, float strength) {
+    if (strength <= 0.0) return 1.0;
+    vec2 d = uv - 0.5;
+    vec2 q = d * vec2(aspect, 1.0);
+    float r2 = dot(q, q) / (0.25 * (aspect * aspect + 1.0));
+    return 1.0 - clamp(strength, 0.0, 1.0) * clamp(r2, 0.0, 1.0);
 }
 
 // The ACES fit (Narkowicz) on one value.
@@ -210,6 +221,7 @@ void main() {
     x = max(vec3(l) + (x - vec3(l)) * (pu.present0.x + pu.present0.w * (1.0 - chroma) * (1.0 - chroma)), 0.0);
     vec3 c = presentTonemap(x);
     c = mix(c, vec3(presentLum(c)), wDesat);
+    c *= presentVignette(vUV, aspect, pu.post1.y);
 
     // Temporal damping against the previous presented frame: keep a fraction of it, then
     // limit the luminance step.

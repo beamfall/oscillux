@@ -115,9 +115,10 @@ visual its own values; the originals take the defaults.
 | `vignette` | 0 to 1 | 0 | edge darkening strength |
 | `grain` | 0 to 0.25 | 0 | film-grain amplitude (`post0.z`; 0 under reduced motion) |
 
-The present pass's bloom prefilter still uses a fixed threshold of 1 and the pass has no
-vignette, so `bloomThreshold` and `vignette` are for hosts with their own post chain until the
-pass reads them. `bundle-hosts.mjs` copies `post` into each bundled visual.
+The present pass implements `vignette` via `post1.y` (linear-light radial edge attenuation
+before temporal damping and contrast) and `bloom.glsl` accepts per-visual `bloomThreshold` via
+`BloomBlock.bloom0.z` (`presentBloom` / `presentPostFromVisual` in `tools/shader/present.mjs`).
+`bundle-hosts.mjs` copies `post` into each bundled visual.
 
 The catalog fields are data a host lists a visual with, passed through to the release legs'
 `catalog.json` and reaching no shader. `name`, `blurb`, `tier`, `input`, `overlay` and `calm` come
@@ -130,7 +131,9 @@ for each param the body does not read, for hosts that list all three. `safety` i
 them: `{maxFlashHz, maxRedFlashHz, maxLuminanceDelta, textSafeZone}`, measured from the shipped
 bodies by `limiter-red-audit.mjs --write-safety` and checked by `make visual-safety-check`. The
 flash rates are in [0, 30], the luminance delta in [0, 1], and `textSafeZone` is `none`,
-`center` or `upper`. Spatial patterns are not measured. The optional top-level
+`center` or `upper`. Spatial-pattern photosensitivity (periodic high-contrast gratings across
+vertical, horizontal, and diagonal axes) is checked separately by `tools/shader/limiter-pattern.mjs`
+and `conformance/limiter/pattern/` and reported via `limiter-red-audit.mjs` (`--max-pattern-frames`). The optional top-level
 `catalogOrder` lists every visual id once, in the order a catalog shows them; without it the
 order is the manifest's. The reference set carries the fields for all 63 visuals: the 61
 imported ones in the order of the imported catalog (its `catalog.json`, then
@@ -151,20 +154,28 @@ A preset is the JSON a host saves for one visual's tuning. `tools/shader/preset.
 migrates and clamps it, and has no imports, so the web host loads it as is.
 
 ```json
-{ "schemaVersion": 1, "visual": "spectrum-rings", "params": { "trail-zoom": 0.6 },
+{ "schemaVersion": 2, "visual": "spectrum-rings", "params": { "trail-zoom": 0.6 },
   "sensitivity": 1.2, "accent": [0.15, 0.9, 0.72, 1], "motion": [0, 0, 0, 0],
   "palette": { "index": -1, "phase": 0.6 }, "trailDecay": 0.8,
-  "mapping": { "levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60 } }
+  "mapping": { "levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60 },
+  "modulations": [
+    { "source": "bass", "target": "param:trail-zoom", "amount": 0.4, "curve": "linear", "bipolar": false }
+  ] }
 ```
 
 Only `schemaVersion` and `visual` are required. A missing field takes the visual's default
 (`defaultPreset`): the control defaults, sensitivity 1, accent (0.15, 0.9, 0.72, 1), motion 0,
-the manifest palette and trail decay, and the core's default mapping. `resolvePreset` refuses,
-with a path and a code:
+the manifest palette and trail decay, the core's default mapping, and empty `modulations`.
+`resolvePreset` refuses, with a path and a code:
 
 - text over 64 KiB or that is not JSON, and a value that is not an object;
-- a `schemaVersion` that is not a non-negative integer or is newer than 1;
+- a `schemaVersion` that is not a non-negative integer or is newer than 2;
 - an unknown visual, an unknown key at any level, or a param id the visual has no control for;
+- a `modulations` value that is not an array or has more than `MAX_MODULATIONS` (8) routes, or a
+  route missing `source`/`target`/`amount` or using an invalid source (`MODULATION_SOURCES`), an
+  unknown or disallowed target (`sensitivity`, `trailDecay`, `palettePhase`, or
+  `param:<controlId>`; host-owned uniforms such as `safeRect` and `presentation0` are refused),
+  an invalid `curve` (`linear`, `easeIn`, `easeOut`, `smoothstep`), or a non-boolean `bipolar`;
 - a number field that is not a number or is not finite, a palette index that is not an
   integer, and a `levelSource` other than `absolute` or `relative`.
 
@@ -179,11 +190,13 @@ It clamps finite numbers and reports each clamped path:
 | `palette.index`, `palette.phase` | -1 to 31; 0 to 32 |
 | `trailDecay` | 0 to 0.96 |
 | `mapping.releaseSeconds`, `mapping.dbFloor` | 0.02 to 2 s; -96 to -12 dB |
+| `modulations[i].amount` | -1 to 1 |
 
 Migration runs one version at a time. Version 0 is the bundle's positional form,
 `{ "schemaVersion": 0, "visual": id, "params": [p0, p1, p2] }`: each value moves to the control
-of that uniform, and a value for a uniform the visual does not read is dropped. A new schema
-version adds a migration step and keeps every older one.
+of that uniform, and a value for a uniform the visual does not read is dropped. Version 1
+migrates to version 2 with `modulations: []` (refusing `modulations` inside a version 1 document
+as an unknown key). A new schema version adds a migration step and keeps every older one.
 
 `presetUniforms` returns only `sensitivity`, `param0` to `param2`, `accent`, `motion`,
 `palette` and `trailDecay`. The host writes the time, audio, `presentation0`, `presentation1`
@@ -191,9 +204,12 @@ and `safeRect` uniforms itself, so no preset reaches the flash limiter's or the 
 inputs. `presentation1.y` is a detail reduction in `[0, 1]` that a host raises to hold its
 frame rate; nebula reads it and runs 12 volume shells at 0 down to 6 at 1. `presetMapping` returns the mapping fields the host applies to the core: `releaseSeconds`
 and `dbFloor` are `MappingConfig` fields (`release_seconds`, `db_floor`), and `levelSource` goes
-through `oscillux_mapping_set_level_source`.
-`conformance/presets/` holds the vectors and the adversarial set that `make shader-test`
-checks. Modulation routings are not part of version 1 (OSC-TUNE-MODULATION).
+through `oscillux_mapping_set_level_source`. `presetModulations` returns normalized route copies,
+and `evaluateModulations(preset, visual, signals, { reducedMotion })` shapes normalized `[0, 1]`
+signals (sanitizing non-finite inputs to `0`), accumulates unipolar or bipolar deltas per target,
+clamps every tunable field inside its range, and forces `trailDecay` to `0` when `reducedMotion`
+is enabled (`OSC-TUNE-MODULATION`). `conformance/presets/` holds the vectors and the adversarial
+set that `make shader-test` checks.
 
 ## Outputs and uniform layout
 
@@ -300,13 +316,15 @@ the library's xorshift-multiply mixer) of (pixel, frame seed). Within one code o
 the dither is rectangular, and within 1/1024 code it snaps to the end, so pure black and white
 stay exact.
 
-The 368-byte block ends in `post0` (bloom, aberration, grain, dither in codes) and `post1.x` (the
-frame seed). Bloom reads the scene at texture 4, and the pass reads it only when `post0.x > 0`.
-`shaders/present/bloom.glsl` builds that texture in three stages: a prefilter (soft threshold 1,
-knee 0.5, Karis-weighted 13-tap) into L0 at half size, four 13-tap downsamples to L4, then four
-9-tap tent upsamples additively blended back into L0. `PRESENT_BLOOM_GRAPH` in `tools/shader/present.mjs` gives the
-graph. Reduced motion turns grain off and uploads `trailDecay` 0. Hosts leave bloom, aberration and
-grain at 0 for now.
+The 368-byte block ends in `post0` (bloom, aberration, grain, dither in codes) and `post1`
+(`post1.x` frame seed, `post1.y` radial vignette strength in `[0, 1]`).
+Bloom reads the scene at texture 4, and the pass reads it only when `post0.x > 0`.
+`shaders/present/bloom.glsl` builds that texture in three stages: a prefilter (configurable
+soft threshold via `BloomBlock.bloom0.z`, default 1, knee 0.5, Karis-weighted 13-tap) into L0 at
+half size, four 13-tap downsamples to L4, then four 9-tap tent upsamples additively blended back
+into L0. `PRESENT_BLOOM_GRAPH`, `presentBloom`, and `presentPostFromVisual` in
+`tools/shader/present.mjs` expose the graph and visual `post` packing. Reduced motion turns
+grain off and uploads `trailDecay` 0. Hosts leave default host-test bloom, aberration and grain at 0 for now.
 
 `tools/shader/present-model.mjs` is a standard-library model of the colour path.
 `make present-v2-check` (in `make gate`) runs `test-present-v2.mjs` on the model and the shader
@@ -321,7 +339,7 @@ adds timing at 1920x1080 and writes contact sheets to `out/present-v2`.
 | Command | Needs | Does |
 |---|---|---|
 | `node tools/shader/emit.mjs <manifest> [--out DIR] [--msl] [--hlsl]` | node; with `--msl` or `--hlsl`, glslangValidator and spirv-cross | writes the shaders and prints their sha256s |
-| `make shader-test` (in `make gate`) | node | example set against `conformance/shader/examples`, the uniform schema checks, manifest and prelude rejection, the pass-list examples and rejections, and a `watch.mjs --once --no-render` run |
+| `make shader-test` (in `make gate`) | node | example set against `conformance/shader/examples`, the uniform schema checks, manifest and prelude rejection, preset v2 / modulation checks, spatial-pattern conformance, the pass-list examples and rejections, and a `watch.mjs --once --no-render` run |
 | `make shader-verify [SHADER_MANIFEST=…]` | pinned glslangValidator and spirv-cross, Xcode; optionally FXC or DXC | validates every `vulkan` shader, compiles every `msl` shader with `xcrun metal`, and checks every `hlsl` shader (below) |
 | `node tools/shader/passes.mjs <pass-list>... [--manifest M]` (in `make gate` through `test-passes.mjs`) | node | validates pass lists; exits 1 on the first invalid one |
 | `make shader-watch [SHADER_MANIFEST=…] [WATCH_ARGS=…]` (dev only, not in `make gate`) | as `shader-render` | `watch.mjs`, below |

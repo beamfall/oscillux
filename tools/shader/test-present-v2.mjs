@@ -11,13 +11,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  LIMITS, banding, gradientModel, hue, hueError, hueRamp, presentHash, presentNoise, presentPixel, srgbEncode, tonemapV1,
-  tonemapV2,
+  LIMITS, banding, bloomKnee, gradientModel, hue, hueError, hueRamp, presentHash, presentNoise, presentPixel,
+  srgbDecode, srgbEncode, tonemapV1, tonemapV2, vignetteFactor,
 } from './present-model.mjs';
 import {
-  BLOOM_PATH, BLOOM_STAGES, PRESENT_BLOOM_GRAPH, PRESENT_PATH, PRESENT_POST_OFFSET, bloomGLSL300, bloomLevelSize,
-  presentBlockSize, presentGLSL300, presentPost, presentTrailDecay,
+  BLOOM_BLOCK_SIZE, BLOOM_PATH, BLOOM_STAGES, PRESENT_BLOOM_GRAPH, PRESENT_PATH, PRESENT_POST_OFFSET, bloomGLSL300,
+  bloomLevelSize, presentBlockSize, presentBloom, presentGLSL300, presentPost, presentPostFromVisual, presentTrailDecay,
 } from './present.mjs';
+import { loadManifest } from './manifest.mjs';
 
 const { hueFloat: HUE_LIMIT_FLOAT, hueCodes: HUE_LIMIT_CODES, bandStep: BAND_STEP_LIMIT, bandRun: BAND_RUN_LIMIT } = LIMITS;
 
@@ -124,4 +125,68 @@ test('bloom pass graph: five levels, down then additive up, sizes from the outpu
     assert.equal(src.includes('uSrcB'), stage === 'prefilter', stage);
   }
   assert.ok(!/\bsin\s*\(/.test(readFileSync(BLOOM_PATH, 'utf8')));
+});
+
+test('present.glsl carries aspect-corrected vignette on post1.y before temporal damping and contrast', () => {
+  const src = readFileSync(PRESENT_PATH, 'utf8');
+  assert.ok(src.includes('float presentVignette(vec2 uv, float aspect, float strength)'));
+  assert.ok(src.includes('pu.post1.y'));
+  const body = src.slice(src.indexOf('void main()'));
+  const vigAt = body.indexOf('c *= presentVignette(vUV, aspect, pu.post1.y);');
+  const histAt = body.indexOf('PRESENT_HIST(');
+  const contrastAt = body.indexOf('vec3 visual = presentContrast(');
+  assert.ok(vigAt > 0 && vigAt < histAt && histAt < contrastAt, 'vignette must run before damping and contrast');
+
+  assert.equal(vignetteFactor(0, 0, 16 / 9, 0), 1);
+  assert.equal(vignetteFactor(0.5, 0.5, 16 / 9, 0.75), 1);
+  for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    assert.ok(Math.abs(vignetteFactor(cx, cy, 16 / 9, 0.45) - 0.55) < 1e-12, `corner (${cx},${cy})`);
+  }
+  assert.ok(vignetteFactor(0.1, 0.5, 16 / 9, 0.5) < vignetteFactor(0.5, 0.1, 16 / 9, 0.5), 'aspect symmetry');
+  assert.ok(vignetteFactor(0.25, 0.5, 1, 0.5) > vignetteFactor(0.1, 0.5, 1, 0.5), 'monotonic radius');
+  assert.equal(vignetteFactor(0, 0, 1, 5), 0);
+
+  const corner = presentPixel([2, 0.6, 0.2], { levels: 0, vignette: 0.4, u: 0, v: 0, aspect: 16 / 9 }).map(srgbDecode);
+  const center = presentPixel([2, 0.6, 0.2], { levels: 0, vignette: 0.4, u: 0.5, v: 0.5, aspect: 16 / 9 }).map(srgbDecode);
+  assert.ok(Math.abs(hue(corner) - hue(center)) < 1e-9, 'vignette must preserve hue');
+  assert.ok(Math.abs(corner[0] - center[0] * 0.6) < 1e-9);
+  assert.equal(presentPixel([0, 0, 0], { levels: 255, dither: 1, vignette: 0.9, u: 0, v: 0 })[0], 0);
+});
+
+test('presentPost, presentBloom, bloomKnee, and presentPostFromVisual wire post tuning', () => {
+  assert.deepEqual([...presentPost({ bloom: 0.5, aberration: 0.25, grain: 0.125, dither: 1, frame: 10, vignette: 0.45 })],
+    [0.5, 0.25, 0.125, 1, 10, Math.fround(0.45), 0, 0]);
+  assert.equal(presentPost({ vignette: 2 })[5], 1);
+  assert.equal(presentPost({ vignette: -1 })[5], 0);
+
+  const b = presentBloom(1920, 1080, { threshold: 2.5, knee: 0.25, progress: 0.75, radius: 1.5 });
+  assert.equal(b.byteLength, BLOOM_BLOCK_SIZE);
+  assert.ok(Math.abs(b[0] - 1 / 1920) < 1e-6 && Math.abs(b[1] - 1 / 1080) < 1e-6);
+  assert.equal(b[2], 2.5);
+  assert.equal(b[3], 0.25);
+  assert.equal(b[4], 0.75);
+  assert.equal(b[5], 1.5);
+  assert.equal(presentBloom(100, 100, { threshold: 10, knee: 0 })[2], 4);
+  assert.ok(presentBloom(100, 100, { threshold: -1, knee: 0 })[3] >= 1e-4 - 1e-7);
+
+  const sample = [1.8, 0.9, 0.3];
+  const outputs = [0, 0.5, 1, 2, 4].map(t => bloomKnee(sample, t, 0.5));
+  for (let i = 1; i < outputs.length; i++) {
+    assert.ok(outputs[i][0] <= outputs[i - 1][0], 'bloomKnee must be non-increasing with threshold');
+  }
+  assert.ok(Math.abs(hue(outputs[0]) - hue(sample)) < 1e-9);
+
+  const catalog = loadManifest(new URL('../../shaders/manifest.json', import.meta.url).pathname);
+  for (const v of catalog.visuals) {
+    const active = presentPostFromVisual(v.post, { dither: 1, frame: 99, reducedMotion: false });
+    assert.equal(active.bloomThreshold, v.post.bloomThreshold);
+    assert.ok(Math.abs(active.post[0] - v.post.bloomStrength) < 1e-6);
+    assert.ok(Math.abs(active.post[1] - v.post.chroma) < 1e-6);
+    assert.ok(Math.abs(active.post[2] - v.post.grain) < 1e-6);
+    assert.ok(Math.abs(active.post[5] - v.post.vignette) < 1e-6);
+
+    const rm = presentPostFromVisual(v.post, { dither: 1, frame: 99, reducedMotion: true });
+    assert.equal(rm.post[2], 0, 'reducedMotion must zero grain');
+    assert.ok(Math.abs(rm.post[5] - v.post.vignette) < 1e-6);
+  }
 });
