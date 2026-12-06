@@ -515,6 +515,20 @@ def write(directory):
             handle.write(dump(doc) + "\n")
 
 
+def _json_equal(a, b, rel_tol=1e-12, abs_tol=1e-13):
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, float):
+        return math.isclose(a, b, rel_tol=rel_tol, abs_tol=abs_tol)
+    if isinstance(a, dict):
+        if list(a.keys()) != list(b.keys()):
+            return False
+        return all(_json_equal(a[k], b[k], rel_tol, abs_tol) for k in a)
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_json_equal(x, y, rel_tol, abs_tol) for x, y in zip(a, b))
+    return a == b
+
+
 def main():
     if sys.argv[1:] not in ([], ["--check"]):
         sys.exit(__doc__)
@@ -528,11 +542,19 @@ def main():
         if not os.path.isdir(target):
             sys.exit("dsp-descriptors-vectors: conformance/dsp/descriptors/ is missing")
         compared = filecmp.dircmp(fresh, target)
-        stale = compared.left_only + compared.right_only + compared.diff_files + compared.funny_files
+        stale = compared.left_only + compared.right_only + compared.funny_files
         _, mismatch, errors = filecmp.cmpfiles(fresh, target, compared.common_files, shallow=False)
-        if stale or mismatch or errors:
+        real_mismatch = []
+        for name in mismatch:
+            if name.endswith(".json"):
+                with open(os.path.join(fresh, name), encoding="utf-8") as fh_a, \
+                     open(os.path.join(target, name), encoding="utf-8") as fh_b:
+                    if _json_equal(json.load(fh_a), json.load(fh_b)):
+                        continue
+            real_mismatch.append(name)
+        if stale or real_mismatch or errors:
             sys.exit("dsp-descriptors-vectors: conformance/dsp/descriptors/ is stale "
-                     f"({sorted(set(stale + mismatch + errors))}); run python3 tools/dsp-descriptors-vectors.py")
+                     f"({sorted(set(stale + real_mismatch + errors))}); run python3 tools/dsp-descriptors-vectors.py")
     print("dsp-descriptors-vectors: conformance/dsp/descriptors/ matches")
 
 

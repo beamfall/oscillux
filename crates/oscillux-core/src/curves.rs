@@ -334,7 +334,7 @@ mod tests {
             ..Curve::default()
         };
         let v = wrap_curve.evaluate(&CurveInput::default()).unwrap();
-        assert!(v >= 0.0 && v < 1.0, "got {v}");
+        assert!((0.0..1.0).contains(&v), "got {v}");
 
         let env_curve = Curve {
             kind: KIND_ENVELOPE,

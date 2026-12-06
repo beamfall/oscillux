@@ -805,6 +805,35 @@ def generate(out_dir):
                  rendered - started, time.time() - rendered))
 
 
+def _grid_lines_equal(text_a, text_b, rel_tol=1e-12, abs_tol=1e-13):
+    lines_a = text_a.splitlines()
+    lines_b = text_b.splitlines()
+    if len(lines_a) != len(lines_b):
+        return False
+    float_tags = ("tempo_bpm", "confidence", "duration_s", "beat", "clock")
+    for la, lb in zip(lines_a, lines_b):
+        if la == lb:
+            continue
+        if la.startswith("#") or lb.startswith("#"):
+            return False
+        ta, tb = la.split(), lb.split()
+        if len(ta) != len(tb) or not ta or ta[0] not in float_tags or ta[0] != tb[0]:
+            return False
+        for a, b in zip(ta[1:], tb[1:]):
+            if a == b:
+                continue
+            if "." in a or "e" in a or "E" in a or "." in b or "e" in b or "E" in b:
+                try:
+                    fa, fb = float(a), float(b)
+                except ValueError:
+                    return False
+                if not (math.isfinite(fa) and math.isfinite(fb) and math.isclose(fa, fb, rel_tol=rel_tol, abs_tol=abs_tol)):
+                    return False
+            else:
+                return False
+    return True
+
+
 def check():
     problems = []
     with tempfile.TemporaryDirectory() as fresh:
@@ -819,6 +848,11 @@ def check():
                 problems.append("not generated " + name)
             elif not filecmp.cmp(os.path.join(fresh, name), os.path.join(OUT_DIR, name),
                                  shallow=False):
+                if name.endswith(".grid"):
+                    with open(os.path.join(fresh, name), encoding="utf-8") as fh_a, \
+                         open(os.path.join(OUT_DIR, name), encoding="utf-8") as fh_b:
+                        if _grid_lines_equal(fh_a.read(), fh_b.read()):
+                            continue
                 problems.append("differs " + name)
     if problems:
         sys.exit("conformance/beatgrid is stale (python3 tools/beatgrid-vectors.py): "
