@@ -1,0 +1,351 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Multi-platform release packaging workflow: verifies licensing and C ABI stability, builds
+# pinned shader legs (GLSL300, MSL, Android GLES), packages Apple XCFramework, Android AAR,
+# npm WASM, WASI CD+G renderer, and Windows DLLs, and publishes release assets + SHA256SUMS.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v0.2.24)"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run (build and upload artifacts without creating a GitHub Release)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  GLSLANG_COMMIT: e1b562a8bed273a02f30b59b66a5d499793cede5
+  SPIRV_CROSS_COMMIT: 6c09849fe88c48eaed08413aa022aaa136a3a057
+  WASM_BINDGEN_VERSION: "0.2.130"
+  ANDROID_NDK_VERSION: "28.2.13676358"
+
+jobs:
+  verify:
+    name: verify spdx, licenses & C ABI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: release-verify-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            release-verify-
+      - name: Install Rust toolchain and fetch crates
+        run: |
+          rustup show active-toolchain
+          "$(rustup which cargo)" fetch --locked
+      - name: Run spdx, licenses, and abi-check
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          make spdx licenses abi-check >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=release verify failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+
+  shader-legs:
+    name: package shader legs
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Cache pinned shader toolchain
+        id: shader-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/oscillux-shader-tools
+          key: shader-tools-${{ runner.os }}-${{ env.GLSLANG_COMMIT }}-${{ env.SPIRV_CROSS_COMMIT }}
+      - name: Build pinned glslang 16.6.0 + SPIRV-Cross 1.4.357.0
+        if: steps.shader-cache.outputs.cache-hit != 'true'
+        run: |
+          src="${RUNNER_TEMP}/shader-tools-src"
+          prefix="${HOME}/.local/oscillux-shader-tools"
+          rm -rf "$src" "$prefix"
+          mkdir -p "$src" "$prefix"
+
+          git clone --branch 16.6.0 --depth 1 https://github.com/KhronosGroup/glslang.git "$src/glslang"
+          [ "$(git -C "$src/glslang" rev-parse HEAD)" = "$GLSLANG_COMMIT" ]
+          cmake -S "$src/glslang" -B "$src/glslang/build" -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_OPT=0 -DENABLE_HLSL=ON -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="$prefix"
+          cmake --build "$src/glslang/build" -j"$(nproc)"
+          cmake --install "$src/glslang/build"
+
+          git clone --branch vulkan-sdk-1.4.357.0 --depth 1 https://github.com/KhronosGroup/SPIRV-Cross.git "$src/spirv-cross"
+          [ "$(git -C "$src/spirv-cross" rev-parse HEAD)" = "$SPIRV_CROSS_COMMIT" ]
+          TZ=UTC SOURCE_DATE_EPOCH=1783341812 cmake -S "$src/spirv-cross" -B "$src/spirv-cross/build" \
+            -DCMAKE_BUILD_TYPE=Release -DSPIRV_CROSS_ENABLE_TESTS=OFF -DCMAKE_INSTALL_PREFIX="$prefix"
+          cmake --build "$src/spirv-cross/build" -j"$(nproc)"
+          cmake --install "$src/spirv-cross/build"
+      - name: Bundle shader legs deterministically
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            export PATH="${HOME}/.local/oscillux-shader-tools/bin:${PATH}"
+            TAG="${GITHUB_REF_NAME}"
+            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              TAG="${INPUT_TAG}"
+            fi
+            STAGE="${RUNNER_TEMP}/dist-legs"
+            OUT="${RUNNER_TEMP}/dist-zips"
+            rm -rf "$STAGE" "$OUT"
+            mkdir -p "$OUT"
+            for leg in glsl300 msl android-gles; do
+              node tools/shader/bundle-legs.mjs "$leg" . "$STAGE/$leg" "$TAG" "$GITHUB_SHA"
+            done
+            python3 - "$STAGE" "$OUT" <<'PY'
+          import pathlib, sys, zipfile
+          stage, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          for leg in ("glsl300", "msl", "android-gles"):
+              src = stage / leg
+              with zipfile.ZipFile(out / f"oscillux-{leg}.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+                  for f in sorted(src.rglob("*")):
+                      if f.is_file():
+                          info = zipfile.ZipInfo(f.relative_to(src).as_posix(), (1980, 1, 1, 0, 0, 0))
+                          info.external_attr = 0o100644 << 16
+                          info.compress_type = zipfile.ZIP_DEFLATED
+                          zf.writestr(info, f.read_bytes())
+          PY
+            ls -lh "$OUT"
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=shader-legs failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Upload shader leg archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-shader-legs
+          path: ${{ runner.temp }}/dist-zips/*.zip
+          retention-days: 1
+
+  apple-android-wasm:
+    name: package apple, android & wasm
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/artifacts
+          key: release-mac-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            release-mac-
+      - name: Cache wasm-bindgen-cli
+        id: bindgen-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ env.WASM_BINDGEN_VERSION }}
+      - name: Install Rust targets and wasm-bindgen-cli
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            rustup show active-toolchain &&
+            if [ ! -x "${HOME}/.local/wasm-bindgen/bin/wasm-bindgen" ]; then
+              cargo install --locked --version "${WASM_BINDGEN_VERSION}" wasm-bindgen-cli --root "${HOME}/.local/wasm-bindgen"
+            fi &&
+            echo "${HOME}/.local/wasm-bindgen/bin" >> "$GITHUB_PATH" &&
+            "${HOME}/.local/wasm-bindgen/bin/wasm-bindgen" --version
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=wasm-bindgen setup failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Ensure pinned Android NDK
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-${HOME}/Library/Android/sdk}}"
+            if [ ! -d "$sdk" ]; then
+              echo "Android SDK not found at $sdk"
+              exit 1
+            fi
+            ndk="$sdk/ndk/${ANDROID_NDK_VERSION}"
+            if [ ! -d "$ndk" ]; then
+              mgr="$(find "$sdk/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+              if [ -z "$mgr" ] && [ -x /opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/bin/sdkmanager ]; then
+                mgr="/opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/bin/sdkmanager"
+              fi
+              if [ -z "$mgr" ]; then
+                echo "sdkmanager not found under $sdk or homebrew"
+                exit 1
+              fi
+              yes | "$mgr" --sdk_root="$sdk" "ndk;${ANDROID_NDK_VERSION}" >/dev/null || yes | "$mgr" --sdk_root="$sdk" "ndk;${ANDROID_NDK_VERSION}"
+            fi
+            echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+            echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+            cat "$ndk/source.properties"
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=android ndk setup failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Fetch crates and build apple, android, wasm artifacts
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            "$(rustup which cargo)" fetch --locked &&
+            python3 tools/artifacts.py --targets apple,android,wasm &&
+            mkdir -p "${RUNNER_TEMP}/release-mac" &&
+            cp dist/oscillux-xcframework.zip dist/oscillux.aar dist/oscillux-wasm.tgz dist/oscillux-cdg-render.wasm dist/manifest.json "${RUNNER_TEMP}/release-mac/"
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=apple/android/wasm artifacts failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Upload macOS/Android/WASM artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-apple-android-wasm
+          path: ${{ runner.temp }}/release-mac/*
+          retention-days: 1
+
+  windows:
+    name: package windows binaries
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/artifacts
+          key: release-win-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            release-win-
+      - name: Fetch crates and build Windows artifacts
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          rustup show active-toolchain
+          & (rustup which cargo) fetch --locked
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "::error title=windows cargo fetch failed::cargo fetch exited with $LASTEXITCODE"
+            exit $LASTEXITCODE
+          }
+          $out = python tools/artifacts.py --targets windows 2>&1
+          $rc = $LASTEXITCODE
+          $out
+          if ($rc -ne 0) {
+            $joined = ($out | Select-Object -Last 25 | Out-String).Trim() -replace '\r', ' ' -replace '\n', '%0A'
+            Write-Output "::error title=windows artifacts failed::$joined"
+            exit $rc
+          }
+          New-Item -ItemType Directory -Force -Path "${env:RUNNER_TEMP}\release-win" | Out-Null
+          Copy-Item dist\oscillux-windows.zip "${env:RUNNER_TEMP}\release-win\oscillux-windows.zip" -Force
+      - name: Upload Windows release archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: ${{ runner.temp }}/release-win/*
+          retention-days: 1
+
+  publish:
+    name: assemble SHA256SUMS & publish release
+    runs-on: ubuntu-latest
+    needs: [verify, shader-legs, apple-android-wasm, windows]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/release-raw
+      - name: Assemble release bundle and SHA256SUMS
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          fi
+          case "$TAG" in
+            v[0-9]*) ;;
+            *) echo "::error title=invalid tag::Tag must start with v<digit> (got '$TAG')"; exit 1 ;;
+          esac
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          OUT="${RUNNER_TEMP}/release-out"
+          rm -rf "$OUT"
+          mkdir -p "$OUT"
+          find "${RUNNER_TEMP}/release-raw" -type f ! -name 'manifest.json' -exec cp -v {} "$OUT/" \;
+          cp -v "${RUNNER_TEMP}/release-raw/release-apple-android-wasm/manifest.json" "$OUT/oscillux-${TAG}.manifest.json"
+          (
+            cd "$OUT"
+            LC_ALL=C sha256sum $(ls -1 | grep -v '^SHA256SUMS$' | sort) > SHA256SUMS
+            cat SHA256SUMS
+          )
+      - name: Upload assembled release bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oscillux-release-${{ env.RELEASE_TAG }}
+          path: ${{ runner.temp }}/release-out/*
+          retention-days: 14
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${RELEASE_TAG}" "${RUNNER_TEMP}/release-out/"* \
+            --title "Oscillux ${RELEASE_TAG}" \
+            --generate-notes
