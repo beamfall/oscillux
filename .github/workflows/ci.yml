@@ -231,14 +231,12 @@ jobs:
             printf '::error title=present-v2+msl failed::%s\n' "$msg"
             exit "$rc"
           fi
-      - name: Run limiter vectors, UV, model, and shader ABI checks
+      - name: Run limiter UV and shader ABI checks
         run: |
           log="${RUNNER_TEMP}/step.log"
           set +e
           (
-            node tools/shader/limiter-vectors.mjs --check &&
             node tools/shader/limiter-uv-check.mjs &&
-            node tools/shader/test-limiter.mjs &&
             node tools/shader/limiter.mjs --check
           ) >"$log" 2>&1
           rc=$?
@@ -267,6 +265,56 @@ jobs:
           if [ "$rc" -ne 0 ]; then
             msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
             printf '::error title=examples+catalog emit failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+
+  limiter-vectors:
+    name: limiter frame vectors
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Run limiter-vectors --check
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          node tools/shader/limiter-vectors.mjs --check >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=limiter-vectors failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+
+  limiter-model:
+    name: limiter model tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Run test-limiter
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          node tools/shader/test-limiter.mjs >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=test-limiter failed::%s\n' "$msg"
             exit "$rc"
           fi
 
