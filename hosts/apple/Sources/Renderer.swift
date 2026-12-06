@@ -9,12 +9,20 @@ import MetalKit
 
 struct VisualBundle: Decodable {
     struct Visual: Decodable {
+        struct Post: Decodable {
+            let bloomStrength: Float
+            let bloomThreshold: Float
+            let chroma: Float
+            let vignette: Float
+            let grain: Float
+        }
         let id: String
         let title: String
         let imageInput: Bool
         let palette: [Float]
         let params: [Float]
         let trailDecay: Float
+        let post: Post?
         let metal: String
         let metalFunction: String
         /// Its category ids, from hosts/categories.json.
@@ -80,8 +88,9 @@ vertex OscilluxVertexOut oscillux_vertex(uint vid [[vertex_id]]) {
 // The present pass is the bundle's shared one, as on the web. Its block is
 // present0 (saturation, eased switch progress or 1 outside a switch, tone 1 or 0
 // for the unmapped blend, vibrance), the 320-byte OverlayUniforms, then post0
-// (bloom, aberration, grain, dither in codes) and post1 (the dither's frame seed);
-// this host keeps bloom, aberration and grain at 0 and dithers by one code.
+// (bloom, aberration, grain, dither in codes) and post1 (the dither's frame seed,
+// vignette strength in [0, 1]); this host wires chroma, vignette and
+// reduced-motion-safe grain while keeping bloom at 0 and dithering by one code.
 // Textures 0, 1 and 2 are the incoming frame, the outgoing frame and the
 // history: the previous presented frame, display-linear, that it damps against.
 // Texture 4 is the bloom level, read only when post0.x > 0. Colour 1 writes the
@@ -674,8 +683,13 @@ final class Renderer: NSObject, MTKViewDelegate {
         putPresent(0, model.vivid ? PaletteTour.vividSaturation : 1,
                    out == nil || blended != nil ? 1 : t * t * (3 - 2 * t), tone ? 1 : 0,
                    model.vivid ? PaletteTour.vividVibrance : 0)
-        putPresent(presentPost, 0, 0, 0, 1)
-        putPresent(presentPost + 16, Float(presentFrame % 16_777_216), 0, 0, 0)
+        let post = cur.visual.post
+        let chroma = post?.chroma ?? 0
+        let grain = model.overlay.reducedMotion ? 0 : (post?.grain ?? 0)
+        let rawVignette = post?.vignette ?? 0
+        let vignette = rawVignette.isFinite ? min(max(rawVignette, 0), 1) : 0
+        putPresent(presentPost, 0, chroma, grain, 1)
+        putPresent(presentPost + 16, Float(presentFrame % 16_777_216), vignette, 0, 0)
         presentFrame &+= 1
         enc.setRenderPipelineState(tone ? present : presentHDR)
         // on screen with lyrics loaded, the lyric pass; the bake stays free of the layer

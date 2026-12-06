@@ -190,3 +190,22 @@ test('presentPost, presentBloom, bloomKnee, and presentPostFromVisual wire post 
     assert.ok(Math.abs(rm.post[5] - v.post.vignette) < 1e-6);
   }
 });
+
+test('present-post.mjs has zero node imports and matches hosts/web/host.js wiring', async () => {
+  const postUrl = new URL('./present-post.mjs', import.meta.url);
+  const postSrc = readFileSync(postUrl.pathname, 'utf8');
+  assert.ok(!/\bnode:/.test(postSrc) && !/\b(?:import|from)\s+['"]node:/.test(postSrc), 'present-post.mjs must remain browser-safe without node:* imports');
+  const direct = await import(postUrl.href);
+  assert.equal(direct.presentPost, presentPost);
+  assert.equal(direct.presentPostFromVisual, presentPostFromVisual);
+  assert.equal(direct.presentTrailDecay, presentTrailDecay);
+  assert.equal(direct.presentBloom, presentBloom);
+  assert.equal(direct.bloomLevelSize, bloomLevelSize);
+  assert.equal(direct.PRESENT_BLOOM_GRAPH, PRESENT_BLOOM_GRAPH);
+
+  const webHostSrc = readFileSync(new URL('../../hosts/web/host.js', import.meta.url).pathname, 'utf8');
+  assert.ok(webHostSrc.includes('present-post.mjs'), 'web host must import present-post.mjs');
+  assert.ok(webHostSrc.includes('presentPostFromVisual('), 'web host must pack post via presentPostFromVisual');
+  assert.ok(webHostSrc.includes('evaluateModulations('), 'web host must evaluate preset modulations');
+  assert.ok(webHostSrc.includes('post[0] = 0'), 'web host must zero bloom while texture 4 binds cur.targets[0]');
+});

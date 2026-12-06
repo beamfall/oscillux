@@ -29,7 +29,8 @@ import { CdgLayer, parseCdgKey } from './cdg.js';
 import { looksLikeZip, openKaraokeZip, ZIP_LIMITS } from './karaoke-zip.js';
 import { paletteTour, VIVID_SATURATION, VIVID_VIBRANCE } from '../../tools/shader/palette-tour.mjs';
 import { Governor } from '../../tools/shader/governor.mjs';
-import { defaultPreset, presetUniforms } from '../../tools/shader/preset.mjs';
+import { defaultPreset, evaluateModulations } from '../../tools/shader/preset.mjs';
+import { presentPostFromVisual, presentTrailDecay } from '../../tools/shader/present-post.mjs';
 import { TransitionDirector, QUANTISE_NONE, QUANTISE_BEAT, QUANTISE_BAR, STATE_BLENDING, STATE_DONE } from './transition.js';
 import { DEFAULT_CONFIG, packOverlay, trackOverlay } from './overlay.js';
 
@@ -216,7 +217,7 @@ function start(bundle, audio) {
   }
   filter();
   // Each visual's tunable uniforms, resolved once from its default preset (tools/shader/preset.mjs).
-  const tuning = new Map(bundle.visuals.map(v => [v, presetUniforms(defaultPreset(v), v)]));
+  const presets = new Map(bundle.visuals.map(v => [v, defaultPreset(v)]));
   const trans = $('trans');
   for (const t of transitions) trans.add(new Option(t.id, t.id));
   if (transitions.some(t => t.id === query.get('transition'))) trans.value = query.get('transition');
@@ -498,10 +499,10 @@ function start(bundle, audio) {
     gl.uniform2f(U('u.resolution'), W, H);
     gl.uniform1f(U('u.time'), tm);
     gl.uniform1f(U('u.dt'), layer.stride * DT);
-    const t = tuning.get(v);
+    const t = evaluateModulations(presets.get(v), v, au, { reducedMotion: overlay.reducedMotion });
     gl.uniform1f(U('u.sensitivity'), t.sensitivity);
     gl.uniform1f(U('u.param0'), t.param0); gl.uniform1f(U('u.param1'), t.param1); gl.uniform1f(U('u.param2'), t.param2);
-    gl.uniform1f(U('u.trailDecay'), overlay.reducedMotion ? 0 : t.trailDecay);
+    gl.uniform1f(U('u.trailDecay'), presentTrailDecay(t.trailDecay, overlay.reducedMotion));
     gl.uniform4fv(U('u.accent'), t.accent);
     gl.uniform4fv(U('u.motion'), t.motion);
     gl.uniform4f(U('u.palette'), ...(vivid ? paletteTour(tm, v.palette[0]) : t.palette));
@@ -569,7 +570,11 @@ function start(bundle, audio) {
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, (blended ? mix : a).t);
     presentBlock.set([vivid ? VIVID_SATURATION : 1, out && !blended ? t * t * (3 - 2 * t) : 1, fbo ? 0 : 1,
       vivid ? VIVID_VIBRANCE : 0]);
-    presentBlock.set([0, 0, 0, 1, presentFrame++ % 16777216, 0, 0, 0], 84);
+    const { post } = presentPostFromVisual(cur.visual.post, {
+      dither: 1, frame: presentFrame++, reducedMotion: overlay.reducedMotion,
+    });
+    post[0] = 0;
+    presentBlock.set(post, 84);
     gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, presentBlock);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);

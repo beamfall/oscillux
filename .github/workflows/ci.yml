@@ -472,9 +472,10 @@ jobs:
           $scriptPath = Join-Path $env:RUNNER_TEMP "check_fxc.mjs"
           @'
           import { readFileSync } from 'node:fs';
-          import { join } from 'node:path';
-          import { hlslValidator, mslEntryPoint, validateHLSL } from './tools/shader/glsl2msl.mjs';
-          import { loadManifest } from './tools/shader/manifest.mjs';
+          import { join, resolve } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+          const { hlslValidator, mslEntryPoint, validateHLSL } = await import(pathToFileURL(resolve('tools/shader/glsl2msl.mjs')).href);
+          const { loadManifest } = await import(pathToFileURL(resolve('tools/shader/manifest.mjs')).href);
           const vld = hlslValidator();
           if (!vld) throw new Error('hlslValidator() returned null despite OSCILLUX_FXC');
           const m = loadManifest('examples/shader/manifest.json');
