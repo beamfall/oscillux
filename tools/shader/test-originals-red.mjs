@@ -25,7 +25,7 @@ const glsl = String.raw`const float OS_GREY_BELOW = 0\.006;[^\n]*
 const float OS_RED_FROM = 0\.012;[^\n]*
 const float OS_RED_FULL = 0\.05;[^\n]*
 vec3 osOffRed\(vec3 c\) \{
-    c = mix\(c, vec3\(0\.0\), notEqual\(c, c\)\);[^\n]*
+    c = mix\(c, vec3\(0\.0\), notEqual\(c \* 0\.0, vec3\(0\.0\)\)\);[^\n]*
     c = clamp\(c, vec3\(0\.0\), vec3\(16\.0\)\);
     float s = c\.g \+ c\.b, t = 0\.55 \* c\.r;[^\n]*
     if \(s < t\) c \+= vec3\(0\.0, 0\.5 \* \(t - s\), 0\.5 \* \(t - s\)\);[^\n]*
@@ -53,7 +53,7 @@ const LUMA = [0.2126, 0.7152, 0.0722];
 const lum = c => c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2];
 // osOffRed with arithmetic `op` per operation: identity for double, Math.fround for float32.
 const offRed = (op, P = { M0, MF, M2 }) => c => {
-  let [r, g, b] = c.map(x => (x !== x ? 0 : Math.min(Math.max(x, 0), 16)));
+  let [r, g, b] = c.map(x => (!Number.isFinite(x) ? 0 : Math.min(Math.max(x, 0), 16)));
   const s = op(g + b), t = op(op(SHARE) * r);
   if (s < t) { const h = op(op(0.5) * op(t - s)); g = op(g + h); b = op(b + h); }
   const m = Math.max(r, g, b);
@@ -229,7 +229,7 @@ const cases = [
   ['pure red', [1, 0, 0], [1, 0.275, 0.275]],
   ['NaN green', [0.1, NaN, 0], [0.1, 0.0275, 0.0275]],
   ['all NaN', [NaN, NaN, NaN], [0, 0, 0]],
-  ['infinite red', [Infinity, 0, 0], [16, 4.4, 4.4]],
+  ['infinite red', [Infinity, 0, 0], [0, 0, 0]],
   ['negative infinity', [-Infinity, 0.2, 0.1], [0, 0.2, 0.1]],
   ['red 0.01', [0.01, 0, 0], [0.00275, 0.00275, 0.00275]],
   ['dim green', [0, 0.007, 0], [0, 0.007, 0]],
