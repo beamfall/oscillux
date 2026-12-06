@@ -403,6 +403,8 @@ pub struct ReactionSampler {
     current: Hop,
     has_current: bool,
     last_pushed_ms: f64,
+    /// High-water target time for transient hold/seek handling.
+    last_sample_t: Option<f64>,
     peaks: [Peak; 3],
     /// Phase-lock state: onset of the previous continuous hop and the learned phase offset.
     previous_onset: f64,
@@ -416,8 +418,14 @@ pub struct ReactionSampler {
     reanchor: bool,
 }
 
+/// `x - floor(x)`, with a result that rounds up to 1 returned as 0.
 fn frac(x: f64) -> f64 {
-    x - libm::floor(x)
+    let f = x - libm::floor(x);
+    if f >= 1.0 {
+        0.0
+    } else {
+        f
+    }
 }
 
 /// `x` wrapped to `[-0.5, 0.5)`.
@@ -433,7 +441,7 @@ fn valid_beat(b: &Beat) -> bool {
     [b.tempo_bpm, b.beat_phase, b.bar_phase, b.confidence]
         .iter()
         .all(|v| v.is_finite())
-        && b.tempo_bpm >= 0.0
+        && (b.tempo_bpm == 0.0 || (b.tempo_bpm > 0.0 && b.tempo_bpm / 60_000.0 > 0.0))
         && (0.0..1.0).contains(&b.beat_phase)
         && (0.0..1.0).contains(&b.bar_phase)
         && b.beat_in_bar < MAX_BEATS_PER_BAR
@@ -463,6 +471,7 @@ impl ReactionSampler {
             current: Hop::ZERO,
             has_current: false,
             last_pushed_ms: f64::NEG_INFINITY,
+            last_sample_t: None,
             peaks: [Peak::ZERO; 3],
             previous_onset: 0.0,
             lock_offset: 0.0,
@@ -492,6 +501,7 @@ impl ReactionSampler {
         self.current = Hop::ZERO;
         self.has_current = false;
         self.last_pushed_ms = f64::NEG_INFINITY;
+        self.last_sample_t = None;
         self.peaks = [Peak::ZERO; 3];
         self.previous_onset = 0.0;
         self.lock_offset = 0.0;
@@ -540,6 +550,7 @@ impl ReactionSampler {
                 .iter()
                 .all(|v| v.is_finite())
                 && c.tempo_bpm > 0.0
+                && c.tempo_bpm / 60_000.0 > 0.0
                 && (0.0..1.0).contains(&c.beat_phase)
                 && (0.0..1.0).contains(&c.bar_phase)
                 && (1..=MAX_BEATS_PER_BAR).contains(&c.beats_per_bar)
@@ -566,10 +577,25 @@ impl ReactionSampler {
             return Err(ReactionError::InvalidInput);
         }
         let t = self.target(time_ms);
-        self.consume_transients(t);
-        self.consume_continuous(t);
+        if !t.is_finite() {
+            return Err(ReactionError::InvalidInput);
+        }
+        let transient_t = match self.last_sample_t {
+            Some(prev) if prev - t > HOLD_BACK_MS => {
+                self.peaks = [Peak::ZERO; 3];
+                self.last_sample_t = Some(t);
+                t
+            }
+            Some(prev) if t < prev => prev,
+            _ => {
+                self.last_sample_t = Some(t);
+                t
+            }
+        };
+        self.consume_transients(t, transient_t);
+        self.consume_continuous(t, transient_t);
         let mut out = Reaction::ZERO;
-        self.sample_values(t, &mut out.mapped);
+        self.sample_values(t, transient_t, &mut out.mapped);
         self.sample_beat(t, &mut out);
         Ok(out)
     }
@@ -587,19 +613,19 @@ impl ReactionSampler {
         ]
     }
 
-    fn consume_transients(&mut self, t: f64) {
+    fn consume_transients(&mut self, t: f64, transient_t: f64) {
         let lead = self.config.onset_latency_ms;
         while self.transient_done < self.len {
             let hop = *self.hop(self.transient_done);
             if hop.media_ms - lead > t {
                 break;
             }
-            self.consume_one_transient(&hop, t);
+            self.consume_one_transient(&hop, transient_t);
             self.transient_done += 1;
         }
     }
 
-    fn consume_continuous(&mut self, t: f64) {
+    fn consume_continuous(&mut self, t: f64, transient_t: f64) {
         let lag = self.config.analysis_latency_ms;
         while self.len > 0 {
             let hop = *self.hop(0);
@@ -609,7 +635,7 @@ impl ReactionSampler {
             if self.transient_done == 0 {
                 // Transients are always consumed first unless onset_latency < analysis_latency;
                 // keep the queue order by consuming them now.
-                self.consume_one_transient(&hop, t);
+                self.consume_one_transient(&hop, transient_t);
             } else {
                 self.transient_done -= 1;
             }
@@ -674,7 +700,7 @@ impl ReactionSampler {
         self.has_current = true;
     }
 
-    fn sample_values(&mut self, t: f64, out: &mut Mapped) {
+    fn sample_values(&mut self, t: f64, transient_t: f64, out: &mut Mapped) {
         if self.has_current {
             let a = &self.current;
             let lag = self.config.analysis_latency_ms;
@@ -703,10 +729,10 @@ impl ReactionSampler {
         let releases = self.releases();
         for (k, &slot) in TRANSIENTS.iter().enumerate() {
             let peak = &mut self.peaks[k];
-            if peak.release_from.is_none() && t >= peak.hold_until {
-                peak.release_from = Some(t);
+            if peak.release_from.is_none() && transient_t >= peak.hold_until {
+                peak.release_from = Some(transient_t);
             }
-            out.values[slot] = peak.level(t, releases[k]);
+            out.values[slot] = peak.level(transient_t, releases[k]);
         }
     }
 
@@ -842,20 +868,26 @@ impl ReactionSampler {
 
         let phase = frac(f.beats);
         let per_ms = f.rate * (1.0 + f.correction);
-        let after = phase / per_ms;
-        let before = (1.0 - phase) / per_ms;
-        let decay = libm::exp(-after / self.config.pulse_decay_ms);
-        let x = before / self.config.pulse_rise_ms;
-        let rise = libm::exp(-(x * x));
+        let (decay, rise) = if per_ms > 0.0 {
+            let after = phase / per_ms;
+            let before = (1.0 - phase) / per_ms;
+            let decay = libm::exp(-after / self.config.pulse_decay_ms);
+            let x = before / self.config.pulse_rise_ms;
+            let rise = libm::exp(-(x * x));
+            (decay, rise)
+        } else {
+            (0.0, 0.0)
+        };
         let next_down = (f.in_bar + 1) % bpb == 0;
         let fired = if f.pulsed { decay } else { 0.0 };
         let fired_down = if f.pulsed_down { decay } else { 0.0 };
         let coming = if r.active { rise } else { 0.0 };
         let coming_down = if r.active && next_down { rise } else { 0.0 };
+        let below_one = 1.0 - f64::EPSILON / 2.0;
         out.beat = fired.max(coming);
         out.downbeat = fired_down.max(coming_down);
         out.beat_phase = phase;
-        out.bar_phase = (f.in_bar as f64 + phase) / bpb as f64;
+        out.bar_phase = ((f.in_bar as f64 + phase) / bpb as f64).min(below_one);
         out.tempo_bpm = r.tempo_bpm;
         out.confidence = r.confidence;
         out.beat_count = libm::floor(f.beats) as i64;
@@ -1189,5 +1221,75 @@ mod tests {
         let new_clock_back = s2.sample(5_440.0).unwrap();
         assert_eq!(new_clock_back.beat_count, 10);
         assert!((new_clock_back.beat_phase - 0.88).abs() < 1e-12);
+    }
+
+    #[test]
+    fn frac_and_bar_phase_stay_strictly_below_one() {
+        assert_eq!(frac(-1e-17), 0.0);
+        assert_eq!(frac(-f64::MIN_POSITIVE), 0.0);
+        assert!(frac(0.999_999_999_999_999_9) < 1.0);
+
+        let mut s = sampler(plain());
+        let near_one = 1.0 - f64::EPSILON / 2.0;
+        s.set_beat_clock(Some(&BeatClock {
+            media_time_ms: 0.0,
+            tempo_bpm: 120.0,
+            beat_phase: near_one,
+            bar_phase: (2.0 + near_one) / 3.0 - 1e-12,
+            beat_index: 2,
+            beats_per_bar: 3,
+            reserved: 0,
+        }))
+        .unwrap();
+        let r = s.sample(0.0).unwrap();
+        assert!(r.beat_phase >= 0.0 && r.beat_phase < 1.0);
+        assert!(r.bar_phase >= 0.0 && r.bar_phase < 1.0);
+    }
+
+    #[test]
+    fn rejects_subnormal_positive_tempo_and_overflowing_target() {
+        let mut s = sampler(ReactionConfig {
+            render_ahead_ms: 1e308,
+            ..plain()
+        });
+        let subnormal_beat = Beat {
+            tempo_bpm: 1e-320,
+            ..Beat::ZERO
+        };
+        assert_eq!(
+            s.push(10.0, &Mapped::ZERO, Some(&subnormal_beat)),
+            Err(ReactionError::InvalidInput)
+        );
+        assert_eq!(
+            s.set_beat_clock(Some(&clock(1e-320))),
+            Err(ReactionError::InvalidInput)
+        );
+        assert_eq!(s.sample(f64::MAX), Err(ReactionError::InvalidInput));
+        // State stays clean after refused calls.
+        assert_eq!(s.queued(), 0);
+        assert_eq!(s.sample(0.0).unwrap(), Reaction::ZERO);
+    }
+
+    #[test]
+    fn backward_jitter_holds_transient_and_backward_seek_clears_stale_peaks() {
+        let mut s = sampler(plain());
+        s.push(100.0, &mapped(ONSET, 1.0), None).unwrap();
+        s.push(110.0, &Mapped::ZERO, None).unwrap();
+
+        let at_peak = s.sample(100.0).unwrap().mapped.values[ONSET];
+        assert_eq!(at_peak, 1.0);
+
+        // Decayed at 160 ms.
+        let decayed = s.sample(160.0).unwrap().mapped.values[ONSET];
+        let want = libm::exp(-60.0 / plain().onset_release_ms);
+        assert!((decayed - want).abs() < 1e-12);
+
+        // Small backward jitter (<= 100 ms) holds the decayed level instead of snapping back to 1.0.
+        let jittered = s.sample(150.0).unwrap().mapped.values[ONSET];
+        assert_eq!(jittered, decayed);
+
+        // Backward seek (> 100 ms) clears the stale peak instead of pinning at 1.0.
+        let sought = s.sample(10.0).unwrap().mapped.values[ONSET];
+        assert_eq!(sought, 0.0);
     }
 }

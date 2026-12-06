@@ -150,8 +150,8 @@ final class AudioTrack {
     }
 
     private func analyse(_ buf: AVAudioPCMBuffer) throws {
-        // the DSP takes up to two interleaved channels, as hosts/web/audio.js
-        let channels = min(2, Int(buf.format.channelCount))
+        // the DSP loudness descriptors handle up to 8 interleaved channels (5.1/7.1 BS.1770-4)
+        let channels = min(8, Int(buf.format.channelCount))
         let frames = Int(buf.frameLength)
         guard let planar = buf.floatChannelData else { throw ReactionError("\(name) is not float PCM") }
         var interleaved = [Float](repeating: 0, count: frames * channels)

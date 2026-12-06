@@ -18,7 +18,7 @@ Spectrum bins are compared after rounding to `f32`.
 All times are media-timeline milliseconds. Slots: AMPLITUDE 0, LEVEL 1, BASS 2, MID 3, TREBLE 4,
 ONSET 5, BASS_IMPACT 6, FLUX 7, CENTROID 8; transients are ONSET, BASS_IMPACT and FLUX (releases
 `onset_release_ms`, `bass_impact_release_ms`, `flux_release_ms`), the other six are continuous.
-`frac(x) = x - floor(x)`, `wrap(x) = x - floor(x + 0.5)`.
+`frac(x) = x - floor(x)` (returning `0` if floating-point rounding reaches `1`), `wrap(x) = x - floor(x + 0.5)`.
 
 **Configuration.** `struct_size` 96, `capacity` in `1..=65536`, the five latencies (output,
 display, render-ahead, analysis, onset) finite and `>= 0`, the three releases and the pulse
@@ -30,19 +30,24 @@ by `48000 / rate`; another version or rate 0 has none.
 
 **Push** `(m, mapped, beat?)` is refused (state unchanged) as *invalid* when `m` is not finite or
 below the last pushed `m`, a mapped value or bin is not finite, or the beat has a non-finite
-tempo, phase, bar phase or confidence, tempo `< 0`, a phase outside `[0, 1)` or
-`beat_in_bar >= 16`; then as *full* when `capacity` hops are queued. Otherwise the hop is queued.
+tempo, phase, bar phase or confidence, tempo `< 0` or positive tempo with `tempo / 60000 == 0`,
+a phase outside `[0, 1)` or `beat_in_bar >= 16`; then as *full* when `capacity` hops are queued.
+Otherwise the hop is queued.
 
 **Beat clock** `set(clock?)`: a clock is *invalid* unless its time, tempo and phases are
-finite, tempo `> 0`, both phases in `[0, 1)`, `beats_per_bar` in `1..=16` and `reserved` 0.
-A valid clock, or none, replaces the stored one. **Reset** empties the queue and returns every
-state below to its initial value; the configuration stays.
+finite, tempo `> 0` with `tempo / 60000 > 0`, both phases in `[0, 1)`, `beats_per_bar` in
+`1..=16` and `reserved` 0. A valid clock, or none, replaces the stored one. **Reset** empties the
+queue and returns every state below to its initial value; the configuration stays.
 
-**Sample** `(time)`: a non-finite time is *invalid* and changes nothing. Otherwise
-`t = time + render_ahead + display - output`, then, in order:
+**Sample** `(time)`: a non-finite time or a non-finite `t = time + render_ahead + display - output`
+is *invalid* and changes nothing. Otherwise let `last_t` be the transient high-water mark (initially
+none): if `last_t` exists and `last_t - t > 100` (a backward seek), reset all three transient peaks
+to initial and set `last_t = t`, `transient_t = t`; else if `last_t` exists and `t < last_t` (small
+backward jitter of at most `100` ms), keep `last_t` and set `transient_t = last_t`; otherwise set
+`last_t = t`, `transient_t = t`. Then, in order:
 
 1. *Transients.* Walk the queued hops not yet used for transients, oldest first, while
-   `m - onset_latency <= t`. For each transient slot, if the hop's value `v >= level(peak, t)`
+   `m - onset_latency <= t`. For each transient slot, if the hop's value `v >= level(peak, transient_t)`
    the peak becomes `{value v, hold_until m, release_from none}`.
 2. *Continuous.* Pop the oldest hop while `m - analysis_latency <= t`; if it was not yet used for
    transients, apply step 1's rule to it now. Then *accept* it (below) as the current hop.
@@ -50,9 +55,9 @@ state below to its initial value; the configuration stays.
    `w = clamp((t - (a.m - analysis_latency)) / (b.m - a.m), 0, 1)` and each continuous slot is
    `x + (y - x) * w`; each bin is the same in double precision, rounded to `f32`. With no such
    `b` the slots and bins hold `a`'s. With no current hop they are 0. For each transient: if
-   `release_from` is none and `t >= hold_until`, `release_from = t`; the slot is `level(peak, t)`,
-   where `level` is `value * exp(-(t - from) / release)` when `release_from = from` and `t > from`,
-   else `value`. The initial peak is `{0, -inf, none}`.
+   `release_from` is none and `transient_t >= hold_until`, `release_from = transient_t`; the slot
+   is `level(peak, transient_t)`, where `level` is `value * exp(-(x - from) / release)` when
+   `release_from = from` and `x > from`, else `value`. The initial peak is `{0, -inf, none}`.
 4. *Beat* (below).
 
 **Accept** a hop at `m`, `event = m - analysis_latency`. With a beat of tempo `> 0`: the bar
@@ -87,10 +92,10 @@ previous follower, or `phase + floor(reached - phase + 0.5)` with `reached = pre
 `rate` is 0), `n = beats + dt * rate * (1 + corr)`, `s = R + floor(n - R + 0.5)`; `beats = s` when
 `|n - s| < 1e-9` and `s >= beats`, else `beats = n`; when `floor(beats)` increased, `in_bar = bar_index(bar_at(t), frac(beats))`, `pulsed = active`,
 `pulsed_down = active and in_bar == 0`. Either way `last_t = t` and `in_bar` is reduced mod `B`.
-Outputs with `ph = frac(beats)` and `v = rate * (1 + corr)`: `decay = exp(-(ph / v) / pulse_decay)`,
-`rise = exp(-(((1 - ph) / v) / pulse_rise)^2)`; `beat = max(pulsed ? decay : 0, active ? rise : 0)`,
+Outputs with `ph = frac(beats)` and `v = rate * (1 + corr)`: when `v > 0`, `decay = exp(-(ph / v) / pulse_decay)` and
+`rise = exp(-(((1 - ph) / v) / pulse_rise)^2)` (both `0` when `v <= 0`); `beat = max(pulsed ? decay : 0, active ? rise : 0)`,
 `downbeat` the same with `pulsed_down` and `active and (in_bar + 1) mod B == 0`;
-`beat_phase = ph`, `bar_phase = (in_bar + ph) / B`, tempo, confidence, `beat_in_bar = in_bar`,
+`beat_phase = ph`, `bar_phase = min((in_bar + ph) / B, 1 - 2^-53)`, tempo, confidence, `beat_in_bar = in_bar`,
 `beat_count = floor(beats)`, `locked` 1.
 
 ## Vectors

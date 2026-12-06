@@ -71,8 +71,9 @@ impl Default for MappingConfig {
     }
 }
 impl MappingConfig {
-    /// Default mapping whose hop duration and loudness reference are taken from `dsp`, so the
-    /// level release time and the dBFS recovery hold at any sample rate or hop.
+    /// Default mapping whose hop duration, loudness reference and band groups are taken from
+    /// `dsp`, so the level release time, dBFS recovery and bass/mid/treble ranges hold at any
+    /// sample rate, hop or band count.
     pub fn for_dsp(dsp: &DspConfig) -> Self {
         Self {
             loudness_reference: dsp.loudness_reference_lufs,
@@ -80,7 +81,7 @@ impl MappingConfig {
             hop_seconds: dsp.hop_samples as f64 / dsp.sample_rate_hz as f64,
             release_seconds: 0.2,
             centroid_floor: 1e-6,
-            groups: [[0, 7], [8, 15], [16, 23]],
+            groups: dsp.onset_band_groups,
         }
     }
 }
@@ -365,19 +366,24 @@ mod tests {
     }
 
     #[test]
-    fn derives_hop_and_loudness_reference_from_dsp() {
+    fn derives_hop_loudness_reference_and_groups_from_dsp() {
+        let groups = [[0, 4], [5, 10], [11, 15]];
         let dsp = DspConfig {
             sample_rate_hz: 44_100,
             hop_samples: 441,
+            spectrum_bands: 16,
             loudness_reference_lufs: -23.0,
+            onset_band_groups: groups,
             ..DspConfig::default()
         };
         let cfg = MappingConfig::for_dsp(&dsp);
         assert_eq!(cfg.hop_seconds, 0.01);
         assert_eq!(cfg.loudness_reference, -23.0);
+        assert_eq!(cfg.groups, groups);
         let rest = MappingConfig {
             hop_seconds: cfg.hop_seconds,
             loudness_reference: cfg.loudness_reference,
+            groups: cfg.groups,
             ..MappingConfig::default()
         };
         assert_eq!(cfg, rest);

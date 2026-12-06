@@ -142,10 +142,14 @@ fn positive(v: f64) -> f64 {
 
 /// `v` limited to `[+0, 1]`; NaN reads as 0.
 fn unit(v: f64) -> f64 {
-    if v < 1.0 {
-        positive(v)
+    if v > 0.0 {
+        if v < 1.0 {
+            v
+        } else {
+            1.0
+        }
     } else {
-        1.0
+        0.0
     }
 }
 
@@ -193,11 +197,27 @@ impl Agc {
             return Err(DspError::InvalidConfig("reference_time_constant_s"));
         }
         let h = cfg.hop_samples as f64 / cfg.sample_rate_hz as f64;
+        let k = h / (agc.time_constant_s + h);
+        if !(k.is_finite() && k > 0.0) {
+            return Err(DspError::InvalidConfig("time_constant_s"));
+        }
+        let floor = agc.min_range_db / -cfg.db_floor;
+        if !(floor.is_finite() && floor > 0.0) {
+            return Err(DspError::InvalidConfig("min_range_db"));
+        }
+        let gate = agc.gate_db / -cfg.db_floor;
+        if !gate.is_finite() {
+            return Err(DspError::InvalidConfig("gate_db"));
+        }
+        let kr = h / (agc.reference_time_constant_s + h);
+        if !(kr.is_finite() && kr > 0.0) {
+            return Err(DspError::InvalidConfig("reference_time_constant_s"));
+        }
         Ok(Self {
-            k: h / (agc.time_constant_s + h),
-            kr: h / (agc.reference_time_constant_s + h),
-            floor: agc.min_range_db / -cfg.db_floor,
-            gate: agc.gate_db / -cfg.db_floor,
+            k,
+            kr,
+            floor,
+            gate,
             bands: cfg.spectrum_bands as usize,
             groups: cfg.onset_band_groups,
             band_ranges: [Range::default(); MAX_BANDS],
@@ -253,5 +273,63 @@ impl Agc {
         }
         self.primed = true;
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dsp::DspConfig;
+
+    #[test]
+    fn unit_maps_nan_and_negative_zero_to_positive_zero() {
+        assert_eq!(unit(f64::NAN).to_bits(), 0.0f64.to_bits());
+        assert_eq!(unit(-0.0).to_bits(), 0.0f64.to_bits());
+        assert_eq!(unit(-5.0).to_bits(), 0.0f64.to_bits());
+        assert_eq!(unit(0.5), 0.5);
+        assert_eq!(unit(1.0), 1.0);
+        assert_eq!(unit(2.0), 1.0);
+    }
+
+    #[test]
+    fn rejects_underflowing_or_overflowing_derived_parameters() {
+        let deep_floor = DspSettings {
+            config: DspConfig {
+                db_floor: -1e100,
+                ..DspConfig::default()
+            },
+            ..DspSettings::default()
+        };
+        assert_eq!(
+            Agc::new(
+                &deep_floor,
+                AgcConfig {
+                    min_range_db: 1e-300,
+                    gate_db: 1e-300,
+                    ..AgcConfig::default()
+                },
+            )
+            .err(),
+            Some(DspError::InvalidConfig("min_range_db"))
+        );
+        let shallow_floor = DspSettings {
+            config: DspConfig {
+                db_floor: -1e-200,
+                ..DspConfig::default()
+            },
+            ..DspSettings::default()
+        };
+        assert_eq!(
+            Agc::new(
+                &shallow_floor,
+                AgcConfig {
+                    min_range_db: 1e-200,
+                    gate_db: 1e200,
+                    ..AgcConfig::default()
+                },
+            )
+            .err(),
+            Some(DspError::InvalidConfig("gate_db"))
+        );
     }
 }

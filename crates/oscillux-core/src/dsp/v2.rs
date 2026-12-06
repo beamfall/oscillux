@@ -390,9 +390,14 @@ impl EnergyOnset {
             *slot = range(lo, hi);
         }
         let window_energy = window.iter().fold(0.0, |sum, w| sum + w * w);
+        let scale = if window_energy > 0.0 {
+            n as f64 / window_energy
+        } else {
+            0.0
+        };
         EnergyOnset {
             ranges,
-            scale: n as f64 / window_energy,
+            scale,
             prev: [0.0; ONSET_GROUPS + 1],
             peaks: [0.0; ONSET_GROUPS + 1],
             initialized: false,
@@ -636,5 +641,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fft_window_of_two_keeps_v2_onset_scale_finite() {
+        let cfg = DspConfig {
+            fft_window_samples: 2,
+            hop_samples: 1,
+            spectrum_bands: 1,
+            onset_band_groups: [[0, 0], [0, 0], [0, 0]],
+            ..DspConfig::default()
+        };
+        assert!(cfg.validate().is_ok());
+        let tables = Tables::new(&cfg);
+        let mut onset = EnergyOnset::new(&cfg, &tables.window);
+        assert!(onset.scale.is_finite());
+        assert_eq!(onset.scale, 0.0);
+        let mags = [0.0, 0.0];
+        let _ = onset.update(&cfg, tables.floor_amp, &mags);
+        let second = onset.update(&cfg, tables.floor_amp, &mags);
+        assert_eq!(second, Onset::default());
     }
 }

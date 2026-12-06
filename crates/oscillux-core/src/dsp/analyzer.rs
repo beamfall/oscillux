@@ -124,7 +124,11 @@ impl Analyzer {
     /// state carry over. The first frame of the new segment carries `FLAG_GAP` when it starts
     /// more than `gap_tolerance_hops` after the previous frame, and `FLAG_STALLED` when
     /// `stalled` is set. A segment that ends before its first frame leaves no trace.
+    /// A non-finite `media_start_ms` is ignored and leaves the current segment unchanged.
     pub fn begin_segment(&mut self, media_start_ms: f64, stalled: bool) {
+        if !media_start_ms.is_finite() {
+            return;
+        }
         self.segment = Segment::new(&self.cfg, media_start_ms, stalled);
         if let Some(v2) = &mut self.v2 {
             v2.begin_segment();
@@ -420,5 +424,21 @@ mod tests {
             analyzer.push(&samples, 1, &mut out).unwrap();
             assert_eq!(out[0].flags, flags);
         }
+    }
+
+    #[test]
+    fn begin_segment_ignores_non_finite_media_start() {
+        let cfg = DspConfig::default();
+        let mut analyzer = Analyzer::new(cfg).unwrap();
+        let half = vec![0.1; cfg.fft_window_samples as usize / 2];
+        let mut out = [DspFrame::ZERO];
+        analyzer.push(&half, 1, &mut out).unwrap();
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            analyzer.begin_segment(bad, true);
+        }
+        let pushed = analyzer.push(&half, 1, &mut out).unwrap();
+        assert_eq!(pushed.produced, 1);
+        assert!(out[0].media_time_ms.is_finite());
+        assert_eq!(out[0].flags, 0);
     }
 }

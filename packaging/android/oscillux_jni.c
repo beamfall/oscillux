@@ -103,14 +103,18 @@ static jint push(JNIEnv *env, jlong p, jobject pcm, jint frames, jint channels, 
     if (frames < 0 || channels <= 0 || capacity < 0 || (size_t)frames > SIZE_MAX / width / (size_t)channels || (size_t)capacity > SIZE_MAX / FRAME_ELEMENT_MAX) return OSCILLUX_ERR_INVALID_ARGUMENT;
     size_t sn = (size_t)frames * (size_t)channels * width, on = (size_t)capacity * sizeof(OscilluxDspFrame);
     size_t en = with_ext ? (size_t)capacity * sizeof(OscilluxDspFrameExt) : 0;
-    void *samples = buffer(env, pcm, sn, width);
-    OscilluxDspFrame *output = writable(env, out, on, _Alignof(OscilluxDspFrame));
-    OscilluxDspFrameExt *extended = with_ext ? writable(env, ext, en, _Alignof(OscilluxDspFrameExt)) : NULL;
+    void *samples = sn ? buffer(env, pcm, sn, width) : NULL;
+    OscilluxDspFrame *output = on ? writable(env, out, on, _Alignof(OscilluxDspFrame)) : NULL;
+    OscilluxDspFrameExt *extended = (with_ext && en) ? writable(env, ext, en, _Alignof(OscilluxDspFrameExt)) : NULL;
     void *result = writable(env, counts, 16, 1);
-    if (!samples || !output || !result || (with_ext && !extended)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    if ((sn && !samples) || (on && !output) || !result || (with_ext && en && !extended)) return OSCILLUX_ERR_INVALID_ARGUMENT;
     /* Prevent output buffers from aliasing reads or one another, including sliced buffers. */
-    if (overlaps(samples, sn, output, on) || overlaps(samples, sn, result, 16) || overlaps(output, on, result, 16)) return OSCILLUX_ERR_INVALID_ARGUMENT;
-    if (with_ext && (overlaps(samples, sn, extended, en) || overlaps(output, on, extended, en) || overlaps(result, 16, extended, en))) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    if ((sn && on && overlaps(samples, sn, output, on))
+        || (sn && overlaps(samples, sn, result, 16))
+        || (on && overlaps(output, on, result, 16))) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    if (with_ext && en && ((sn && overlaps(samples, sn, extended, en))
+        || (on && overlaps(output, on, extended, en))
+        || overlaps(result, 16, extended, en))) return OSCILLUX_ERR_INVALID_ARGUMENT;
     for (size_t i = 0; with_ext && i < (size_t)capacity; i++) {
         extended[i].struct_size = (uint32_t)sizeof(OscilluxDspFrameExt);
         extended[i].reserved = 0;
