@@ -88,7 +88,7 @@ vec3 rnWall(vec2 w, float side, float blur, float zb, VisualUniforms u) {
         vec2 sd = vec2(max(abs(ls - 3.5) - 2.2, 0.0), max(abs(w.y - 1.05) - 0.8, 0.0) / bs);
         float shop = exp(-dot(sd, sd) * 60.0 / (1.0 + blur * 4.0));
         vec3 shc = mix(vec3(0.9, 0.55, 0.35), palVisual(fract(h1 * 3.0), u), 0.5);
-        e += shc * shop * (0.03 + 0.05 * smoothstep(1.85, 0.25, w.y)) * (0.7 + 0.6 * h1);
+        e += shc * shop * (0.03 + 0.05 * (1.0 - smoothstep(0.25, 1.85, w.y))) * (0.7 + 0.6 * h1);
     }
     // tall signboards high on the walls: a neon outline around rows of
     // glyph blocks that change slowly, lit by their own spectrum band

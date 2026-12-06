@@ -208,7 +208,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         // turn the room mid-grey.
         float palLum = saturate(luma(palVisual(0.5, u)));
         vec3 bg = envChromeR2(bgDir, u, swell) * 0.03 * mix(1.0, 0.4, palLum);
-        float floorGlow = exp(-(sp.y - 0.62)*(sp.y - 0.62) * 22.0) * smoothstep(1.4, 0.2, abs(sp.x));
+        float floorGlow = exp(-(sp.y - 0.62)*(sp.y - 0.62) * 22.0) * (1.0 - smoothstep(0.2, 1.4, abs(sp.x)));
         bg += palVisual(0.12 + 0.1 * u.spectralCentroid, u) * floorGlow
             * (0.03 + 0.02 * swell) * mix(1.0, 0.4, palLum);
         float vig = 1.0 - smoothstep(0.7, 1.9, length(sp)) * 0.7;

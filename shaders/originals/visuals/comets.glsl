@@ -199,7 +199,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     if (body > 0.0) {
         // clouds banded along the surface, catching the sunrise near the limb
         float depthIn = max(-d, 0.0);
-        vec2 sp = vec2(atan(rel.x, rel.y) * 6.0, depthIn * 9.0 + 0.0);
+        vec2 sp = vec2(atan2_(rel.x, rel.y) * 6.0, depthIn * 9.0 + 0.0);
         float cl = vnoise(sp * vec2(1.0, 2.6) + vec2(mod(u.time * 0.01, 50.0), 0.0));
         cl = cl * 0.6 + 0.4 * vnoise(sp * vec2(2.3, 6.0) + 3.0);
         float term = exp(-depthIn * 7.0) * lit;

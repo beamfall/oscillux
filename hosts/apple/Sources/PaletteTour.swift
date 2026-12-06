@@ -8,7 +8,9 @@ enum PaletteTour {
     static let vividVibrance: Float = 1.2
 
     static func palette(at time: Double, offset: Double) -> [Float] {
-        let z = ((time / seconds + offset).truncatingRemainder(dividingBy: count) + count).truncatingRemainder(dividingBy: count)
+        let a = (time / seconds).truncatingRemainder(dividingBy: count)
+        let b = offset.truncatingRemainder(dividingBy: count)
+        let z = ((a + b).truncatingRemainder(dividingBy: count) + count).truncatingRemainder(dividingBy: count)
         return [-1, 0, Float(z), 0]
     }
 }

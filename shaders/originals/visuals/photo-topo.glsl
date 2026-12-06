@@ -253,7 +253,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     if (hit || onWater) col = mix(col, fogCol, fogAmt);
     // the horizon breathes with the bass
     col += mix(PTPAL(0.4 + hueOff), PTPAL(0.08 + hueOff), 0.65) * exp(-abs(rd.y + 0.02) * 30.0) * (0.06 + 0.04 * u.level);
-    col *= 0.45 + 0.55 * smoothstep(2.2, 0.6, length(p));
+    col *= 0.45 + 0.55 * (1.0 - smoothstep(0.6, 2.2, length(p)));
     return col; // LINEAR HDR — post chain tonemaps
 }
 

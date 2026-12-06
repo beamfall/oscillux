@@ -73,7 +73,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     col += peakWhite(palVisual(0.62, u), 0.36 + 0.06 * swell)
          * exp(-(p.x * p.x * 6.0 + p.y * p.y * 90.0) * 2.5) * (0.47 + 0.08 * swell);
 
-    col *= 0.22 + 0.78 * smoothstep(1.55, 0.30, length(p));
+    col *= 0.22 + 0.78 * (1.0 - smoothstep(0.30, 1.55, length(p)));
     // colour floor: dim red stripes and gold frame tails keep some green and
     // blue, so nothing settles into pure saturated red
     col.g = max(col.g, col.r * 0.15);

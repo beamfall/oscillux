@@ -107,6 +107,9 @@ pub(super) struct OverlayState {
     mask: [bool; MAX_REGIONS],
     cells: u32,
     trackers: [Tracker; MAX_REGIONS],
+    last_luminance: [f64; MAX_REGIONS],
+    has_baseline: bool,
+    tracker_change: f64,
     ring: Ring,
     flags: [bool; MAX_REGIONS],
     report: FlashOverlayReport,
@@ -118,6 +121,9 @@ impl OverlayState {
         mask: [false; MAX_REGIONS],
         cells: 0,
         trackers: [Tracker::EMPTY; MAX_REGIONS],
+        last_luminance: [0.0; MAX_REGIONS],
+        has_baseline: false,
+        tracker_change: FlashOverlay::DEFAULT.luminance_change,
         ring: Ring::EMPTY,
         flags: [false; MAX_REGIONS],
         report: FlashOverlayReport {
@@ -131,6 +137,12 @@ impl OverlayState {
     };
 
     pub(super) fn set(&mut self, overlay: FlashOverlay, mask: &[bool]) {
+        if self.has_baseline && overlay.luminance_change != self.tracker_change {
+            for (tracker, &lum) in self.trackers.iter_mut().zip(&self.last_luminance) {
+                *tracker = Tracker::baseline(lum);
+            }
+        }
+        self.tracker_change = overlay.luminance_change;
         let channel = Channel {
             change: overlay.luminance_change,
             inclusive: true,
@@ -154,10 +166,8 @@ impl OverlayState {
 
     pub(super) fn baseline(&mut self, i: usize, luminance: f64) {
         self.trackers[i] = Tracker::baseline(luminance);
-    }
-
-    pub(super) fn rebase(&mut self, from_ms: f64, to_ms: f64) {
-        self.ring.rebase(from_ms, to_ms);
+        self.last_luminance[i] = luminance;
+        self.has_baseline = true;
     }
 
     pub(super) fn trim(&mut self, now_ms: f64) {
@@ -196,12 +206,14 @@ impl OverlayState {
         let channel = match &self.rules {
             Some((_, channel)) => *channel,
             None => Channel {
-                change: FlashOverlay::DEFAULT.luminance_change,
+                change: self.tracker_change,
                 inclusive: true,
                 darker_limit: FlashOverlay::DEFAULT.darker_limit,
             },
         };
         self.trackers[i] = self.trackers[i].step(luminance, &channel).0;
+        self.last_luminance[i] = luminance;
+        self.has_baseline = true;
     }
 
     /// Records the frame's overlay outcome; pushes its transition when committed.

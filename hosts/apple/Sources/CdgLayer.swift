@@ -50,6 +50,7 @@ struct CdgKey: Equatable {
 
 /// A loaded .cdg file: the core's decoder over its packs.
 final class CdgStream {
+    let id = UUID()
     let name: String
     fileprivate let handle: OpaquePointer
 
@@ -93,7 +94,7 @@ final class CdgLayer {
     let texture: MTLTexture
     private let staging: [MTLBuffer]
     private var free: [Bool]
-    private var shown: ObjectIdentifier?
+    private var shown: UUID?
     private var shownKey = CdgKey(nil)
     private var dirty = true
     private var lastApplied: UInt64 = 0
@@ -111,13 +112,24 @@ final class CdgLayer {
         free = [true, true]
     }
 
+    /// Forgets the shown stream so the next loaded stream always uploads fresh pixels.
+    func clear() {
+        shown = nil
+        dirty = true
+        lastApplied = 0
+    }
+
     /// Advances `stream` to media time `ms` (nil holds its position) and, when the window
     /// changed, copies it into the texture in `command`. Returns the packs applied. An advance
     /// to the time already shown applies nothing, so a held position copies nothing.
     @discardableResult
     func update(_ stream: CdgStream, key: CdgKey, ms: Double?, _ command: MTLCommandBuffer) -> UInt64 {
-        let id = ObjectIdentifier(stream)
-        if shown != id || shownKey != key { shown = id; shownKey = key; dirty = true }
+        if shown != stream.id || shownKey != key {
+            if shown != stream.id { lastApplied = 0 }
+            shown = stream.id
+            shownKey = key
+            dirty = true
+        }
         var advanced = false
         if let ms, ms.isFinite {
             advanced = oscillux_cdg_advance_to_time(stream.handle, max(ms, 0) / 1000) == OSCILLUX_OK

@@ -85,7 +85,7 @@ float rpBand(RpLight L, float j) {
 // The studio seen along d (directions only: the backdrop is far away).
 vec3 rpEnv(vec3 d, RpLight L) {
     float e = d.y;
-    float ax = atan(d.x, max(d.z, 0.05));
+    float ax = atan2_(d.x, max(d.z, 0.05));
     vec3 col = vec3(0.003, 0.003, 0.004) * smoothstep(-0.05, 0.2, e);
     // the two gel pools on the backdrop, kept apart so they never mix to grey
     vec2 gA = vec2(ax + L.gx, e - 0.2);
@@ -151,13 +151,13 @@ float rpSplash(vec3 p, vec3 c, float a) {
         float tc = a / 0.3;
         float rc = (0.08 + 0.3 * tc) * sc + 0.45 * max(q.y, 0.0);
         float hc = 0.15 * sc * sin(3.14159 * tc);
-        float rim = hc * (0.72 + 0.28 * cos(atan(q.z, q.x) * 13.0));
+        float rim = hc * (0.72 + 0.28 * cos(atan2_(q.z, q.x) * 13.0));
         d = max(abs(rq - rc) - 0.011 * (1.0 - 0.5 * tc), max(q.y - rim, -q.y - 0.02));
     }
     if (a > 0.17 && a < 0.62) {
         // droplets flung from the crown's points, one per scallop
         const float SECTOR = 0.48332194;   // 2 pi / 13
-        float la = mod(atan(q.z, q.x) + 0.5 * SECTOR, SECTOR) - 0.5 * SECTOR;
+        float la = mod(atan2_(q.z, q.x) + 0.5 * SECTOR, SECTOR) - 0.5 * SECTOR;
         float ts = a - 0.17;
         vec3 dq = vec3(rq * cos(la) - (0.23 * sc + 0.55 * ts), q.y - (0.14 * sc + 0.7 * ts - 3.0 * ts * ts), rq * sin(la));
         d = min(d, length(dq) - 0.011 * sc);

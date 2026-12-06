@@ -392,7 +392,7 @@ vec3 orStickAt(vec2 p, vec2 stretch, float wAdd, float mirror, OrCam cam, OrSt S
     vec2 tn = de / max(length(de), 1e-6);
     float across = dot(dv, vec2(-tn.y, tn.x));
     // a guess that has not settled onto the stroke shows nothing
-    float settled = smoothstep(4.0, 2.5, abs(dot(dv, tn)) / (hwMax + 3.0 * S.pix));
+    float settled = (1.0 - smoothstep(2.5, 4.0, abs(dot(dv, tn)) / (hwMax + 3.0 * S.pix)));
     // the trail behind the head, one turn long
     float sm = mod(s, OR_TAU);
     float dth = mod(orStickHead(S, j) - sm, OR_TAU);
@@ -459,8 +459,8 @@ float orHaze(vec3 ro, vec3 rd, vec3 L, float tMax) {
 
 // diffuse plus a broad wet sheen, times the light distance (l unnormalised)
 float orLamb(vec3 n, vec3 v, vec3 l) {
-    vec3 ln = normalize(l);
-    float sp = pow(max(dot(normalize(ln + v), n), 0.0), 24.0);
+    vec3 ln = safeNorm(l);
+    float sp = safePow(max(dot(safeNorm(ln + v), n), 0.0), 24.0);
     return (max(dot(n, ln), 0.0) + 6.0 * sp) * length(l);
 }
 
@@ -630,7 +630,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         }
         float rough = 0.8 + 0.4 * vnoise(gp.xz * 9.0);
         vec3 fl0 = refl * fres + lit * rough * (1.0 - 0.6 * puddle);
-        col = mix(col, fl0, smoothstep(-0.002, -0.03, rd.y)) * exp(-tg * 0.035);
+        col = mix(col, fl0, (1.0 - smoothstep(-0.03, -0.002, rd.y))) * exp(-tg * 0.035);
     }
 
     // ---- the painted orb and the sparks ----

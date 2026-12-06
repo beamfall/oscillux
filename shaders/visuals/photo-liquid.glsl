@@ -51,7 +51,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     // soft central bloom lifts the subject
     col += photo * exp(-rr * rr * 1.4) * bloomAmt * 0.16;
 
-    col *= 0.32 + 0.68 * smoothstep(1.65, 0.50, rr);
+    col *= 0.32 + 0.68 * (1.0 - smoothstep(0.50, 1.65, rr));
     col = feedbackTrail(col, uv, min(u.trailDecay, 0.55), 0.003, 0.0015);
     return col; // LINEAR HDR — post chain tonemaps
 }

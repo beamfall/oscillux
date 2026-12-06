@@ -125,7 +125,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
 
     // treble clerestory light shafts
     float shaft = smoothstep(0.2, 1.0, pos.y)
-                * pow(saturate(fbm(vec2(pos.x * 2.0, pos.z * 0.5))), 2.0)
+                * sq(saturate(fbm(vec2(pos.x * 2.0, pos.z * 0.5))))
                 * u.treble * 0.8;
     col += palRoleTreble(0.3, u) * shaft * exp(-tt * 0.16);
 

@@ -327,7 +327,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float px = 2.0 / (u.resolution.y * NK_SC);
     float bodyD = 1.0, ghostD = 1.0;
     // her light on the bricks fades out before the edge of the box she is read in
-    float near = smoothstep(1.0, 0.75, abs(p.x)) * smoothstep(-0.4, -0.25, p.y) * smoothstep(2.3, 2.1, p.y);
+    float near = (1.0 - smoothstep(0.75, 1.0, abs(p.x))) * smoothstep(-0.4, -0.25, p.y) * (1.0 - smoothstep(2.1, 2.3, p.y));
     if (p.y > -0.4 && p.y < 2.3 && abs(p.x) < 1.0) {
         bodyD = nkBody(p, P);
         ghostD = nkBody(p, Q);
@@ -342,7 +342,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         g.x += 0.5 * mod(row, 2.0);
         vec2 f = fract(g);
         vec2 cell = floor(g);
-        float mortar = smoothstep(0.0, 0.07, f.x) * smoothstep(1.0, 0.93, f.x) * smoothstep(0.0, 0.12, f.y) * smoothstep(1.0, 0.88, f.y);
+        float mortar = smoothstep(0.0, 0.07, f.x) * (1.0 - smoothstep(0.93, 1.0, f.x)) * smoothstep(0.0, 0.12, f.y) * (1.0 - smoothstep(0.88, 1.0, f.y));
         float tone = 0.6 + 0.4 * hash21(cell) + 0.15 * (vnoise(sp * 40.0) - 0.5);
         float wall = mix(0.25, tone, mortar);
         vec3 spill = pink * exp(-max(bodyD, 0.0) * NK_SC * 5.0) * 0.5 * strike * litGain * near
@@ -364,7 +364,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 r = vec2(sp.x + 0.004 * sin(sp.y * 90.0 + u.time), 2.0 * NK_BAR - sp.y);
         vec2 rp = (r - NK_FOOT) / NK_SC;
         float rb = 1.0;
-        float rnear = smoothstep(1.0, 0.75, abs(rp.x)) * smoothstep(-0.4, -0.25, rp.y) * smoothstep(2.3, 2.1, rp.y);
+        float rnear = (1.0 - smoothstep(0.75, 1.0, abs(rp.x))) * smoothstep(-0.4, -0.25, rp.y) * (1.0 - smoothstep(2.1, 2.3, rp.y));
         if (rp.y > -0.4 && rp.y < 2.3 && abs(rp.x) < 1.0) rb = nkBody(rp, P);
         float rm;
         float rl = nkLips((r - NK_LIPS) / NK_LS, pk, rm) * NK_LS;

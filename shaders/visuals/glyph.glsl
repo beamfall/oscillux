@@ -45,7 +45,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         float rr = 0.12 + fk * 0.065 + 0.010 * sin(u.time * 0.3 + fk) + bandv * 0.028;
         float drift = (mod(fk, 2.0) < 0.5 ? 1.0 : -1.0) * u.time * 0.010;
         float cell = fract((ang + drift) * (density + fk * 2.0) + fk * 0.23);
-        float dash = smoothstep(0.04, 0.16, cell) * smoothstep(0.74, 0.58, cell);
+        float dash = smoothstep(0.04, 0.16, cell) * (1.0 - smoothstep(0.58, 0.74, cell));
         float line = glyphLine(r - rr, 0.0035 + bandv * 0.0025) * dash;
         vec3 c = palVisual(ang + fk * 0.08 + hue + 0.12 * bandv, u);
         glow += c * line * (0.55 + 0.10 * bandv);

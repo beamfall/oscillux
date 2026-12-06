@@ -50,7 +50,7 @@ vec3 spPal(float t, VisualUniforms u) {
 vec2 spColumn(VisualUniforms u, float c) {
     float bin = spBin(c);
     float b = saturate(mix(u.level * (1.0 - 0.25 * bin / 63.0), band(u, int(bin)), 0.05) * (1.0 + bin * 0.014));
-    return vec2(1.24 + 0.12 * pow(b, 0.8), b);
+    return vec2(1.24 + 0.12 * safePow(b, 0.8), b);
 
 
 

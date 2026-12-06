@@ -93,7 +93,7 @@ export function presentPixel(x, { version = 2, levels = 255, dither = 0, grain =
   // code of an end, that end (as the pass does, against GPU encode error at 1.0).
   return e.map(v => {
     const q = v * levels;
-    if (q < 1 / 1024 || q > levels - 1 / 1024) return q < 1 ? 0 : levels;
+    if (q < 1 / 1024 || q > levels - 1 / 1024) return q < 0.5 * levels ? 0 : levels;
     const r = q < 1 || q > levels - 1 ? n.rect : n.dither;
     return Math.min(Math.max(Math.floor(q + 0.5 + dither * r), 0), levels);
   });

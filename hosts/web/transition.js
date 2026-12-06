@@ -83,8 +83,10 @@ export class TransitionScheduler {
       }
       duration = clamp(c.durationBeats * beat, MIN_DURATION_SECONDS, MAX_DURATION_SECONDS);
     }
+    const end = start + duration;
+    if (!(Number.isFinite(earliest) && Number.isFinite(start) && Number.isFinite(end) && end > start)) return false;
     this.scheduled = true;
-    this.request_ = request; this.earliest = earliest; this.start = start; this.end = start + duration;
+    this.request_ = request; this.earliest = earliest; this.start = start; this.end = end;
     this.quantise = applied;
     this.anchor = null;
     this.statusAt(request, 0, out);
@@ -107,7 +109,7 @@ export class TransitionScheduler {
       const beat = beatPeriod(c, clock);
       const bar = (beat === null ? 60 / FALLBACK_TEMPO_BPM : beat) * c.beatsPerBar;
       if (t - this.anchor >= c.autoAdvanceBars * bar) {
-        this.request(clock, QUANTISE_BAR, bar, out);
+        if (!this.request(clock, QUANTISE_BAR, bar, out)) return false;
         this.statusAt(t, 1, out);
         return true;
       }

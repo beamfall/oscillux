@@ -43,7 +43,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     float cb = IMG(photoCover(fract(base - cdir), u.resolution, IMGSIZE)).b;
     vec3 photo = max(vec3(cr, cg, cb), vec3(0.0));
 
-    float lens = smoothstep(0.98, 0.25, r);
+    float lens = (1.0 - smoothstep(0.25, 0.98, r));
     // dim untouched photo behind the glass keeps the subject present
     vec3 back = max(IMG(photoCover(clamp(uv, 0.0, 1.0), u.resolution, IMGSIZE)).rgb, vec3(0.0));
     vec3 col = back * 0.11 * (1.0 - lens);

@@ -15,6 +15,8 @@ export const VIVID_VIBRANCE = 1.2;
 // [0, TOUR_COUNT)); the hosts pass the manifest palette index so each visual
 // starts somewhere different.
 export function paletteTour(time, offset) {
-  const z = (((time / TOUR_SECONDS + offset) % TOUR_COUNT) + TOUR_COUNT) % TOUR_COUNT;
+  const a = (time / TOUR_SECONDS) % TOUR_COUNT;
+  const b = offset % TOUR_COUNT;
+  const z = (((a + b) % TOUR_COUNT) + TOUR_COUNT) % TOUR_COUNT;
   return [-1, 0, z, 0];
 }

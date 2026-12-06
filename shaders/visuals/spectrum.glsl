@@ -45,7 +45,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         float gx = wx * 0.82 + 0.5;
         float gz = wz * 0.36;
         float grid = max(aaLineCyclic(gx, 0.0032), aaLineCyclic(gz, 0.0022));
-        float fade = smoothstep(0.02, 0.20, ft) * exp(-ft * 3.4) * smoothstep(0.86, 0.16, abs(suv.x - 0.5));
+        float fade = smoothstep(0.02, 0.20, ft) * exp(-ft * 3.4) * (1.0 - smoothstep(0.16, 0.86, abs(suv.x - 0.5)));
         vec3 fog = palVisual(0.56, u);
         fog = mix(vec3(luma(fog) * 0.62), fog, 0.42);
         glow += mix(fog, palVisual(suv.x, u), 0.45) * grid * fade * (0.16 + 0.12 * u.mid);

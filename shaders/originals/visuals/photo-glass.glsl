@@ -121,8 +121,8 @@ float pglCylOut(vec3 o, vec3 d, vec4 tw, out vec3 n) {
 // Studio surround seen in reflections: two tall softboxes, a top panel.
 vec3 pglEnv(vec3 d, PglPal P) {
     float az = atan2_(d.x, -d.z);
-    float strip = exp(-pow((az - 0.95) * 7.0, 2.0)) + 0.7 * exp(-pow((az + 1.25) * 6.0, 2.0));
-    strip *= smoothstep(-0.15, 0.1, d.y) * smoothstep(0.9, 0.4, d.y);
+    float strip = exp(-sq((az - 0.95) * 7.0)) + 0.7 * exp(-sq((az + 1.25) * 6.0));
+    strip *= smoothstep(-0.15, 0.1, d.y) * (1.0 - smoothstep(0.4, 0.9, d.y));
     float top = smoothstep(0.75, 0.95, d.y);
     vec3 col = vec3(1.0, 0.97, 0.92) * strip * 2.6 + P.fogTop * top * 0.7;
     return col + P.d * 0.012;
@@ -174,13 +174,13 @@ vec3 pglCaustic(vec2 fp, VisualUniforms u, float density, float hAmt, int nx, ve
             float across = fp.x - tw.x;
             if (along < tw.z) continue;
             float wdt = tw.z * abs(1.0 - along / (f * tw.z)) + 0.015;
-            float fade = smoothstep(tw.z, tw.z * 1.6, along) * smoothstep(2.4, 0.9, along)
-                       * smoothstep(0.45, 0.2, wdt) * min(tw.w, 2.0);
+            float fade = smoothstep(tw.z, tw.z * 1.6, along) * (1.0 - smoothstep(0.9, 2.4, along))
+                       * (1.0 - smoothstep(0.2, 0.45, wdt)) * min(tw.w, 2.0);
             float gain = min(tw.z / wdt, 5.0) * fade;
             // the glass splits the line into a fringe of colour at its edges
-            vec3 line = vec3(exp(-pow((across - 0.25 * wdt) / wdt, 2.0)),
-                             exp(-pow(across / wdt, 2.0)),
-                             exp(-pow((across + 0.25 * wdt) / wdt, 2.0)));
+            vec3 line = vec3(exp(-sq((across - 0.25 * wdt) / wdt)),
+                             exp(-sq(across / wdt)),
+                             exp(-sq((across + 0.25 * wdt) / wdt)));
             acc += line * gain;
         }
     }
@@ -300,7 +300,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
                 float cph = fract(u.beatPhase + hk);
                 float climb = cph * twHit.w;
                 // it fades in at the foot and out at the top, so the wrap never pops
-                float pulse = exp(-pow((hp.y - climb) * 5.0, 2.0)) * sin(3.14159 * cph) * 0.05;
+                float pulse = exp(-sq((hp.y - climb) * 5.0)) * sin(3.14159 * cph) * 0.05;
                 // rings fade out before they crowd below a few pixels apart
                 ring *= 1.0 - smoothstep(0.02, 0.045, px);
                 vec3 ringC = mix(hue, rimC, 0.25) * 1.2;
@@ -369,7 +369,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // haze in front of the screen and a glow at its foot
     col += P.fogLow * 0.03 * exp(-abs(p.y + 0.35) * 3.0);
-    col *= 0.45 + 0.55 * smoothstep(1.95, 0.55, length(p * vec2(0.8, 1.0)));
+    col *= 0.45 + 0.55 * (1.0 - smoothstep(0.55, 1.95, length(p * vec2(0.8, 1.0))));
     return col;   // linear HDR; the host tonemaps
 }
 

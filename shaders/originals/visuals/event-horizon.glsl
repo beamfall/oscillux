@@ -297,7 +297,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         if (hz > 0.002) {
             vec3 td = vec3(-pos.z, 0.0, pos.x) / max(rxz, 1e-3);
             float side = 1.0 + 0.9 * dot(td, -normalize(v));
-            col += trans * hazeCol * hz * pow(EH_ISCO / max(rxz, 2.0), 2.0) * side * dt * 0.014;
+            col += trans * hazeCol * hz * sq(EH_ISCO / max(rxz, 2.0)) * side * dt * 0.014;
         }
         pos = np;
         v = nv;

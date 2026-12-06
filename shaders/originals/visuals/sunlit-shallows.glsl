@@ -56,7 +56,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // motes: tiny, slow, only where a shaft lights them
     vec2 mq = vec2(x, y) * 60.0 + vec2(t * 0.8, t * 0.3);
-    float mote = step(0.985, hash21(floor(mq))) * smoothstep(0.5, 0.0, length(fract(mq) - 0.5));
+    float mote = step(0.985, hash21(floor(mq))) * (1.0 - smoothstep(0.0, 0.5, length(fract(mq) - 0.5)));
     col += sun * mote * shafts * reach * 0.15;
 
     // the sand floor and its caustics

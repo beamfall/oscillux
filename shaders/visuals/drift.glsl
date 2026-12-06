@@ -71,7 +71,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         float line = aaLine(lane, width);
         float halo = exp(-abs(lane) * mix(90.0, 40.0, fl * 0.5)) * 0.35;
 
-        float window = smoothstep(1.35, 0.25, abs(q.x) * 0.7);
+        float window = (1.0 - smoothstep(0.25, 1.35, abs(q.x) * 0.7));
 
         float energy = bandAt(u, fract(fi / 18.0 + 0.04 * sin(u.time * 0.13 + fi)));
         vec3 lineCol = palVisual(fract(fi / 18.0 + 0.30 * fl + 0.12 * u.spectralCentroid

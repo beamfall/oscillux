@@ -210,9 +210,9 @@ vec4 gyDashLocal(vec2 q, vec4 sp) {
 // Studio reflection for the metal: a cool softbox overhead, a warm bounce
 // from the core's side and near black elsewhere.
 vec3 gyEnv(vec3 rf, vec3 warm, vec3 cool) {
-    float box = smoothstep(0.35, 0.75, rf.y) * smoothstep(0.95, 0.3, abs(rf.x));
+    float box = smoothstep(0.35, 0.75, rf.y) * (1.0 - smoothstep(0.3, 0.95, abs(rf.x)));
     float strip = smoothstep(0.86, 0.98, rf.x) * 0.6;
-    return cool * (box * 0.55 + strip) + warm * 0.25 * smoothstep(0.2, -0.8, rf.z);
+    return cool * (box * 0.55 + strip) + warm * 0.25 * (1.0 - smoothstep(-0.8, 0.2, rf.z));
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
@@ -339,7 +339,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             vec4 l = gyDashLocal(pos.xy, sp);
             float depth = saturate((pos.z - 0.02) / 0.6);
             float face = smoothstep(0.7, 0.95, nor.z);
-            float ins = smoothstep(0.012, 0.0, max(abs(l.x) - GY_TH * 0.45, abs(l.y) - l.z * 0.72));
+            float ins = (1.0 - smoothstep(0.0, 0.012, max(abs(l.x) - GY_TH * 0.45, abs(l.y) - l.z * 0.72)));
             float nd = gyDashes(l.w, sp.z);
             float jd = mod(floor((atan2_(pos.y, pos.x) - gyRingRot(l.w, sp.y)) * nd / 6.2831853), nd);
             float jh = hash21(vec2(jd, l.w));
@@ -360,9 +360,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             col += (gyEnv(rf, warm, film) * (0.22 + 0.25 * face) + ec * spec * 0.5) * mix(1.0, lathe, grz * face);
             col += vec3(0.9, 0.93, 1.0) * spec * 0.35 * face * lathe;
             float lz = max(gyDepth(l.w, jd, nd, u) - pos.z, 0.0);   // below the dash top
-            float lip = side * smoothstep(0.035, 0.0, lz);
+            float lip = side * (1.0 - smoothstep(0.0, 0.035, lz));
             col += ec * lip * (0.2 + 0.35 * depth + 0.08 * wv);
-            col += ec * side * smoothstep(0.3, 0.0, lz) * (0.015 + 0.05 * depth);
+            col += ec * side * (1.0 - smoothstep(0.0, 0.3, lz)) * (0.015 + 0.05 * depth);
             col += lcore * mix(0.55, 1.0, side);
             col += warm * face * (1.0 - ins) * lv * 0.015;
             // contact shadow at the base

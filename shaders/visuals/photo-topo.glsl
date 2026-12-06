@@ -71,7 +71,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     vec3 skyPhoto = max(IMG(photoCover(clamp(vec2(uv.x, 0.10 + uv.y * 0.35), 0.0, 1.0), u.resolution, IMGSIZE)).rgb, vec3(0.0));
     col += skyPhoto * sky * (0.14 + 0.08 * u.level);
 
-    col *= 0.40 + 0.60 * smoothstep(1.75, 0.50, length(p));
+    col *= 0.40 + 0.60 * (1.0 - smoothstep(0.50, 1.75, length(p)));
     col = feedbackTrail(col, uv, min(u.trailDecay, 0.62), 0.003, 0.001);
     return col; // LINEAR HDR — post chain tonemaps
 }

@@ -60,7 +60,7 @@ vec3 swBody(vec2 uv, float p, VisualUniforms u) {
     vec2 d = dir * disp / sa;
 
     // the wake: a turbulent shimmer just behind the shell
-    float wake = exp(-max(-x, 0.0) * 0.35) * smoothstep(0.5, -1.5, x) * amp;
+    float wake = exp(-max(-x, 0.0) * 0.35) * (1.0 - smoothstep(-1.5, 0.5, x)) * amp;
     vec2 sh = vec2(0.0);
     if (!lowQ && wake > 0.01) {
         vec2 hq = v * 9.0 + vec2(sd * 5.0, sd * 3.0) - dir * 4.0 * p;
@@ -76,7 +76,7 @@ vec3 swBody(vec2 uv, float p, VisualUniforms u) {
         if (lowQ) f = FROM(swMirror(uf));
         else f = vec3(FROM(swMirror(uf + ca)).r, FROM(swMirror(uf)).g, FROM(swMirror(uf - ca)).b);
         // the air just ahead of the shell is compressed and a touch darker
-        f *= 1.0 - 0.22 * exp(-pow((x - 1.6) / 1.2, 2.0)) * amp;
+        f *= 1.0 - 0.22 * exp(-sq((x - 1.6) / 1.2)) * amp;
         col = f;
     }
     if (m < 1.0) {
@@ -98,7 +98,7 @@ vec3 swBody(vec2 uv, float p, VisualUniforms u) {
             }
             tc *= 0.25;
         }
-        tc *= 1.0 - 0.18 * exp(-pow((x + 1.8) / 1.4, 2.0)) * amp;   // rarefied air behind
+        tc *= 1.0 - 0.18 * exp(-sq((x + 1.8) / 1.4)) * amp;   // rarefied air behind
         col = mix(tc, col, m);
     }
 
@@ -114,21 +114,21 @@ vec3 swBody(vec2 uv, float p, VisualUniforms u) {
     comp = swTame(mix(comp, pk, 0.55));
     float fade = 1.0 - 0.45 * t;
     float lip = exp(-abs(r - Rf + 0.25 * W) / (1.2 * px + 0.004 * (1.0 - t) + 0.002));
-    float halo = exp(-pow(x / 0.9, 2.0));
-    float fringe = exp(-pow((x + 1.1) / 0.4, 2.0));
+    float halo = exp(-sq(x / 0.9));
+    float fringe = exp(-sq((x + 1.1) / 0.4));
     // caustic: the lens gathers the frames' own light into a bright band inside the lip
-    float caus = exp(-pow((x + 0.45) / 0.3, 2.0));
+    float caus = exp(-sq((x + 0.45) / 0.3));
     float cl = luma(col);
     vec3 light = pc * (lip * 0.6 + halo * 0.08) * (0.7 + 0.3 * smoothstep(0.0, 0.4, cl))
                + comp * fringe * 0.11 + col * caus * 0.45;
-    light += mix(pc, comp, 0.5) * exp(-pow((r - Re) / We, 2.0)) * 0.07 * echo;
+    light += mix(pc, comp, 0.5) * exp(-sq((r - Re) / We)) * 0.07 * echo;
     col += light * amp * fade * beat;
     // the charge: a ring of light converges on the point and a core gathers
     float ci = clamp(p / T0, 0.0, 1.0);
     float Rc = 0.45 * (1.0 - ci) * (1.0 - ci);
     float conv = exp(-abs(r - Rc) / (1.2 * px + 0.006 * (1.0 - ci))) * pinch * (1.0 - ci);
     col += pc * conv * 0.55 * beat;
-    float core = exp(-r * r / (0.0003 + 0.0015 * pinch)) * (pinch + 0.6 * exp(-pow((p - T0) / 0.04, 2.0))) * win;
+    float core = exp(-r * r / (0.0003 + 0.0015 * pinch)) * (pinch + 0.6 * exp(-sq((p - T0) / 0.04))) * win;
     col += mix(pc, comp, 0.25) * core * 0.9 * beat;
     return col;
 }

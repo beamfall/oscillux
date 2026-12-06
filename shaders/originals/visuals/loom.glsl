@@ -384,7 +384,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float x01 = ds / max(rad, 1e-3);
     float rim = smoothstep(0.6, 1.0, x01);
     float tips = exp(-min(hs, 1.0 - hs) * 10.0);
-    float bob = exp(-x01 * x01 * 3.0) * smoothstep(0.18, 0.3, hs) * smoothstep(0.82, 0.7, hs);
+    float bob = exp(-x01 * x01 * 3.0) * smoothstep(0.18, 0.3, hs) * (1.0 - smoothstep(0.7, 0.82, hs));
     vec3 hull = vec3(0.01, 0.008, 0.02) + shCol * (0.3 * (1.0 - x01) + 1.6 * rim)
               + mix(shCol, vec3(1.3), 0.35) * (tips * 2.6 + bob * 2.2);
     col = mix(col, hull * shPow, body);

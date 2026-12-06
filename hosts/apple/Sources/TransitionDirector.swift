@@ -90,8 +90,10 @@ struct TransitionScheduler {
             }
             duration = Self.clamp(config.durationBeats * beat, Self.minDurationSeconds, Self.maxDurationSeconds)
         }
+        let end = start + duration
+        guard earliest.isFinite && start.isFinite && end.isFinite && end > start else { return false }
         scheduled = true
-        self.request = request; self.earliest = earliest; self.start = start; end = start + duration
+        self.request = request; self.earliest = earliest; self.start = start; self.end = end
         self.quantise = applied
         anchor = nil
         statusAt(request, 0, &out)
@@ -112,7 +114,7 @@ struct TransitionScheduler {
             if anchor == nil { anchor = scheduled ? end : t }
             let bar = (beatPeriod(clock) ?? 60 / Self.fallbackTempoBpm) * Double(config.beatsPerBar)
             if t - anchor! >= Double(config.autoAdvanceBars) * bar {
-                _ = request(clock, Self.quantiseBar, bar, &out)
+                guard request(clock, Self.quantiseBar, bar, &out) else { return false }
                 statusAt(t, 1, &out)
                 return true
             }

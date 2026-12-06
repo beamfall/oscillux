@@ -193,7 +193,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec3 v = -rd;
         float ndv = saturate(dot(nrm, v));
         float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-        vec3 hv = normalize(ld + v);
+        vec3 hv = safeNorm(ld + v);
         float ndh = saturate(dot(nrm, hv));
         float dif = 0.35 + 0.65 * saturate(dot(nrm, ld) * 0.5 + 0.5);
         if (hfront > 0.5) {
@@ -256,7 +256,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     if (detail > 0.5) shaft = 0.6 * shaft + 0.4 * vnoise(vec2(p.x * 3.7 - p.y * 2.0 - t * 0.07, 3.0));
     vec3 fog = pcPal(P, 0.7 + hue);
     col += mix(vec3(luma(fog) * 0.62), fog, 0.5) * shaft * shaft * 0.06 * smoothstep(-0.5, 1.2, p.y);
-    col *= 0.3 + 0.7 * smoothstep(1.95, 0.55, length(p * vec2(0.85, 1.0)));
+    col *= 0.3 + 0.7 * (1.0 - smoothstep(0.55, 1.95, length(p * vec2(0.85, 1.0))));
     return pcOffRed(max(col, vec3(0.0)));   // linear HDR; the host tonemaps
 }
 

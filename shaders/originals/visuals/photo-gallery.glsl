@@ -146,7 +146,7 @@ float pgShafts(vec3 ro, vec3 rd, float tHit, float density, float drift, float t
             float above = p.y - cd.y;
             float wdt = 0.35 + 0.22 * max(3.0 - above, 0.0);
             float cone = exp(-pgSq((p.x - cd.x) / wdt) * 2.0);
-            s += cone * smoothstep(-0.6, 0.5, above) * smoothstep(4.0, 0.5, above) * (0.6 + 0.4 / (1.0 + fr));
+            s += cone * smoothstep(-0.6, 0.5, above) * (1.0 - smoothstep(0.5, 4.0, above)) * (0.6 + 0.4 / (1.0 + fr));
         }
     }
     return s;
@@ -167,7 +167,7 @@ vec3 pgBokeh(vec2 p, float camX, VisualUniforms u, int layers, PgPal P) {
         vec2 f = q - cell - 0.5 - (h - 0.5) * 0.4;
         float rad = 0.22 + 0.16 * h.y;
         float d = length(f) / rad;
-        float disc = smoothstep(1.0, 0.8, d) * (0.45 + 0.55 * smoothstep(0.5, 0.95, d));
+        float disc = (1.0 - smoothstep(0.8, 1.0, d)) * (0.45 + 0.55 * smoothstep(0.5, 0.95, d));
         float b = bandAt(u, fract(h.y * 5.3));
         vec3 bc = h.y > 0.55 ? P.accent : pgPal(P, h.x * 7.1 + 0.3);
         acc += bc * disc * (0.03 + 0.02 * b) / (1.0 + fl * 0.6);
@@ -263,7 +263,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float zl = s == 0 ? 1.35 : s == 1 ? 4.1 : 7.6;
             float w = 0.025 + pxA;
             float line = exp(-pgSq((fp.z - zl) / w)) * (0.025 / w);
-            float dash = 0.35 + 0.65 * smoothstep(0.2, 0.0, abs(fract(fp.x * 0.25 + float(s) * 0.33) - 0.5) - 0.3);
+            float dash = 0.35 + 0.65 * (1.0 - smoothstep(0.0, 0.2, abs(fract(fp.x * 0.25 + float(s) * 0.33) - 0.5) - 0.3));
             float pulse = exp(-pgSq(fp.x - ro.x - 1.5 - 16.0 * bp) * 0.6) * (1.0 - bp) * 0.4;
             float lit = dash * (0.3 + 0.1 * u.level + 0.12 * bandAt(u, 0.1 + 0.3 * float(s))) + 0.5 * pulse;
             col += accent * line * lit * exp(-tFloor * 0.04) * 2.2;
@@ -284,7 +284,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     col += pgBokeh(p, ro.x, u, detail > 0.5 ? 3 : 1, P);
     // a faint glow high in the hall
     col += fogC * 0.025 * smoothstep(0.0, 0.6, p.y + 0.2);
-    col *= 0.45 + 0.55 * smoothstep(1.9, 0.5, length(p * vec2(0.8, 1.0)));
+    col *= 0.45 + 0.55 * (1.0 - smoothstep(0.5, 1.9, length(p * vec2(0.8, 1.0))));
     return col;   // linear HDR; the host tonemaps
 }
 

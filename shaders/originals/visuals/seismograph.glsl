@@ -109,7 +109,7 @@ vec3 sgSky(vec3 rd, VisualUniforms u) {
 vec3 sgSkyTraces(vec3 rd, VisualUniforms u, float tm, float pixel, float quake) {
     float hz = length(rd.xz);
     float e = rd.y / max(hz, 1e-3);
-    float a = atan(rd.x, max(rd.z, 1e-3));
+    float a = atan2_(rd.x, max(rd.z, 1e-3));
     vec3 c = vec3(0.0);
     vec3 cyan = sgPalStill(0.985, u);
     for (int i = 0; i < 4; i++) {

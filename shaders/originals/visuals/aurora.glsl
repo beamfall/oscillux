@@ -162,7 +162,7 @@ vec3 auAurora(vec3 ro, vec3 rd, VisualUniforms u, float flow, int n, float dithe
     vec3 cMid = auPalStill(0.47, u);
     vec3 cTop = auPalStill(0.02, u);
     float bp = saturate(u.beatPhase);
-    float front = 1.15 * pow(bp, 0.7);
+    float front = 1.15 * safePow(bp, 0.7);
     float bAmp = 0.15 * smoothstep(0.0, 0.2, bp) * (1.0 - bp);
     for (int i = 0; i < 56; i++) {
         if (i >= n) break;

@@ -45,11 +45,11 @@ const float OSC_CDG_MARGIN = 1.03;
 const float OSC_CDG_LIGHT = 0.17913;
 
 vec3 oscCdgLinear(vec3 c) {
-  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+  return mix(c / 12.92, pow((max(c, vec3(0.04045)) + 0.055) / 1.055, vec3(2.4)), greaterThanEqual(c, vec3(0.04045)));
 }
 
 vec3 oscCdgEncode(vec3 c) {
-  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+  return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, greaterThanEqual(c, vec3(0.0031308)));
 }
 
 float oscCdgLuminance(vec3 srgb) {

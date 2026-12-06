@@ -104,14 +104,14 @@ vec3 ppEnv(vec3 r, float turn, vec3 top, vec3 floorA, vec3 floorB) {
     float s1 = (q.x + 0.62) * 9.0;
     float s2 = (q.x - 0.70) * 12.0;
     float s3 = (q.y - 0.68) * 10.0;
-    float tall = smoothstep(1.6, 0.6, abs(q.y));
-    float wide = smoothstep(1.8, 0.8, abs(q.x));
+    float tall = (1.0 - smoothstep(0.6, 1.6, abs(q.y)));
+    float wide = (1.0 - smoothstep(0.8, 1.8, abs(q.x)));
     vec3 c = vec3(1.0, 0.95, 0.88) * exp(-s1 * s1) * tall * 3.2
            + vec3(0.82, 0.90, 1.0) * exp(-s2 * s2) * tall * 2.6
            + vec3(1.0, 0.97, 0.93) * exp(-s3 * s3 * 2.0) * wide * 1.4;
     c *= vec3(1.0, 1.0, 1.0) * 0.8;
     c += top * 0.05 * smoothstep(-0.2, 1.2, q.y);
-    c += mix(floorA, floorB, saturate(0.5 + 0.5 * q.x)) * smoothstep(-0.2, -1.0, q.y) * 0.55;
+    c += mix(floorA, floorB, saturate(0.5 + 0.5 * q.x)) * (1.0 - smoothstep(-1.0, -0.2, q.y)) * 0.55;
     return c;
 }
 
@@ -294,7 +294,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             // fades along the prism and a bright caustic band that slides
             // outward with every beat
             float rr = bR - irisR;
-            float band = exp(-pow((rr - 6.5 * fract(t * 0.05)) * 1.6, 2.0)) * 0.08;
+            float band = exp(-sq((rr - 6.5 * fract(t * 0.05)) * 1.6)) * 0.08;
             vec3 pipe = PPAL(hk + 0.5);
             col += pipe * pipe * glow * (exp(-rr * 1.1) * (0.12 + 0.08 * u.level + 0.04 * bnd + 0.05 * chase)
                                        + band * (0.2 + 0.2 * chase) * (1.0 - 0.5 * abs(bS)));
@@ -377,7 +377,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
                + vec3(0.4, 0.1, 1.0) * 0.45 * exp(-(sx + 0.9) * (sx + 0.9) * 4.0);
     col += shock * sw * (tBall > 0.0 && (bestT > 1e8 || tBall < bestT) ? 0.0 : 0.9);
 
-    col *= 0.30 + 0.70 * smoothstep(2.3, 0.5, length(p));
+    col *= 0.30 + 0.70 * (1.0 - smoothstep(0.5, 2.3, length(p)));
     return col; // LINEAR HDR — post chain tonemaps
 }
 

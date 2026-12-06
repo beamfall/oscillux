@@ -105,10 +105,10 @@ vec3 vtGlass(float wz, float wy, float sy, float fine, VtGlassSet gs) {
     bg = bg * bg / max(max(bg.r, max(bg.g, bg.b)), 0.05) * 1.15;
     float lead = smoothstep(0.5, 0.5 - 0.12 / max(fine, 0.2) * 0.4, max(abs(f.x), abs(f.y)) * 1.0);
     // rose: eight petals around a bright heart
-    float a = atan(q.y, q.x + 1e-5);
+    float a = atan2_(q.y, q.x + 1e-5);
     float pet = cos(a * 4.0);
     vec3 rose = mix(gs.red, gs.warm, step(0.0, pet));
-    rose = mix(rose, gs.warm * 1.4 + 0.25, smoothstep(0.075, 0.06, md));
+    rose = mix(rose, gs.warm * 1.4 + 0.25, (1.0 - smoothstep(0.06, 0.075, md)));
     float rl = smoothstep(0.0, 0.08 * fine, abs(pet) * md * 4.0)          // petal seams
              * smoothstep(0.0, 0.012 / fine, abs(md - 0.075))
              * smoothstep(0.0, 0.014 / fine, abs(md - 0.23));            // medallion ring
@@ -196,7 +196,7 @@ vec3 vtPattern(int pid, float z, float vs, float vc, float side, float bay, floa
         // drift rather than jump on every kick
         float lvl = saturate(0.42 + 0.003 * eq) * vc;
         float fill = 1.0 - smoothstep(lvl - fw, lvl + fw, vs);
-        float seg = smoothstep(0.10, 0.16, fract(vs * 3.0)) * smoothstep(1.0, 0.94, fract(vs * 3.0));
+        float seg = smoothstep(0.10, 0.16, fract(vs * 3.0)) * (1.0 - smoothstep(0.94, 1.0, fract(vs * 3.0)));
         float cap = vtLine(vs - lvl - 0.08, 0.04, fw);
         // alternate bays take the two colours (mixing complements would grey them)
         vec3 c = mod(bay, 2.0) < 1.0 ? cA : cB;
@@ -239,7 +239,7 @@ vec3 vtShade(vec3 pos, vec3 n, vec4 r, float orn, vec3 rd, float fw,
 
     // the cross-section unrolled: up the wall, then over the vault to the crown
     float arcR = 0.5 * (r.x + rise);
-    float vs = pos.y < sy ? pos.y + 1.0 : sy + 1.0 + atan(aq.y, max(aq.x, 1e-3)) * arcR;
+    float vs = pos.y < sy ? pos.y + 1.0 : sy + 1.0 + atan2_(aq.y, max(aq.x, 1e-3)) * arcR;
     float vc = sy + 1.0 + 1.5707963 * arcR;
     if (onFloor > 0.5) vs = -(r.x - abs(pos.x));
 
@@ -257,7 +257,7 @@ vec3 vtShade(vec3 pos, vec3 n, vec4 r, float orn, vec3 rd, float fw,
     float onCol = onFloor < 0.5 && pos.y < sy && cdist < 0.21 + 0.07 * orn ? 1.0 : 0.0;
     float flute = 1.0;
     if (onCol > 0.5) {
-        float ang = atan(bz, r.x - abs(pos.x) + 1e-4);
+        float ang = atan2_(bz, r.x - abs(pos.x) + 1e-4);
         flute = abs(cos(ang * 9.0));
         stone *= 0.55 + 0.6 * flute;
     }

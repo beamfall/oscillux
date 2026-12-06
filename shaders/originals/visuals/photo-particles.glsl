@@ -96,8 +96,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // the dissolve follows the 32-beat cycle: deepest on the two bursts
     float cyc = mod(u.beatCount + saturate(u.beatPhase), 32.0);
-    float burst = max(smoothstep(8.0, 0.0, abs(cyc - 10.0)), smoothstep(6.0, 0.0, abs(cyc - 29.5)));
-    burst = max(burst, smoothstep(4.0, 0.0, abs(cyc + 2.5)));
+    float burst = max((1.0 - smoothstep(0.0, 8.0, abs(cyc - 10.0))), (1.0 - smoothstep(0.0, 6.0, abs(cyc - 29.5))));
+    burst = max(burst, (1.0 - smoothstep(0.0, 4.0, abs(cyc + 2.5))));
     float diss = (0.38 + 0.08 * burst) * (0.55 + 0.45 * scatter);
     float drift = 0.03 * t;
     // the colour wheel turns a little every beat and leans further in a rush
@@ -145,7 +145,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float shimmer = bandAt(u, hb);
     // a pulse runs out across the wall on every beat, swinging the hue
     float bph = saturate(u.beatPhase);
-    float pulse = exp(-pow((length(bo) - 2.4 * bph) / 0.18, 2.0)) * (1.0 - bph);
+    float pulse = exp(-sq((length(bo) - 2.4 * bph) / 0.18)) * (1.0 - bph);
     // the bead grades its pixel through the palette wheel: dark pixels sink to
     // the deep end, bright ones climb into the lead colours
     vec3 tintB = PKPAL(hueOff + 0.20 + 0.62 * lum + 0.10 * hb + 0.06 * pulse);
@@ -223,7 +223,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // near the camera the particle falls out of focus into a soft disc
         float soft = mix(0.25, 0.95, smoothstep(0.55, 1.0, z));
         float m = smoothstep(rad, rad * (1.0 - soft), dist);
-        float fade = smoothstep(0.0, 0.08, z) * smoothstep(1.0, 0.86, z) * (1.0 - 0.55 * smoothstep(0.6, 1.0, z));
+        float fade = smoothstep(0.0, 0.08, z) * (1.0 - smoothstep(0.86, 1.0, z)) * (1.0 - 0.55 * smoothstep(0.6, 1.0, z));
 
         vec3 src = ppPhoto(co, aspect, u);
         src *= src * 1.5;

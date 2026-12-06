@@ -43,7 +43,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         vec3 lit = photo * fold * (0.30 + 0.42 * b + 0.30 * sweep + 0.12 * u.level);
         // spectral rim on the panel edges
         float seamGlow = (1.0 - smoothstep(0.0, 0.14, sfr))
-                       + (1.0 - smoothstep(1.0, 0.86, sfr));
+                       + (1.0 - (1.0 - smoothstep(0.86, 1.0, sfr)));
         lit += palVisual(xs + u.spectralCentroid * 0.10, u)
              * seamGlow * (0.05 + 0.32 * b + 0.22 * sweep);
 
@@ -53,7 +53,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         } else {
             frontCol = lit;
             // narrow seam gap lets the back layer peek through
-            float gap = smoothstep(0.985, 0.94, sfr) * smoothstep(0.015, 0.06, sfr);
+            float gap = (1.0 - smoothstep(0.94, 0.985, sfr)) * smoothstep(0.015, 0.06, sfr);
             frontAlpha = mix(1.0, gap, depthAmt * 0.9);
         }
     }
@@ -61,7 +61,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
 
     // gentle top light + floor falloff, cinematic vignette
     col *= 0.85 + 0.30 * (1.0 - smoothstep(-0.9, 1.1, p.y)); // light falls from the rod above
-    col *= 0.32 + 0.68 * smoothstep(1.70, 0.55, length(p));
+    col *= 0.32 + 0.68 * (1.0 - smoothstep(0.55, 1.70, length(p)));
     col = feedbackTrail(col, uv, min(u.trailDecay, 0.50), 0.0015, 0.0008);
     return col; // LINEAR HDR — post chain tonemaps
 }

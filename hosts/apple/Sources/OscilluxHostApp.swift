@@ -63,6 +63,8 @@ final class HostModel: ObservableObject {
     let pinnedQuality: Int?
     /// Where -capture writes the window after the last of -frames, or nil.
     let capturePath: String?
+    /// Incremented on every audio/mic/close request so stale async completions are ignored.
+    private var audioLoadGen = 0
 
     init() {
         let defaults = UserDefaults.standard
@@ -73,7 +75,8 @@ final class HostModel: ObservableObject {
         capturePath = nil
         #endif
         let size = (defaults.string(forKey: "size") ?? "").split(separator: "x").compactMap { Int($0) }
-        fixedSize = size.count == 2 ? CGSize(width: size[0], height: size[1]) : nil
+        fixedSize = size.count == 2 && size[0] > 0 && size[1] > 0 && size[0] <= 8192 && size[1] <= 8192
+            ? CGSize(width: size[0], height: size[1]) : nil
         vivid = defaults.string(forKey: "colour") != "manifest"
         transition = defaults.string(forKey: "transition") ?? "auto"
         let quality = defaults.string(forKey: "quality")
@@ -109,6 +112,8 @@ final class HostModel: ObservableObject {
     /// `sidecar`, a .cdg of the same name beside it loads as its lyrics.
     func openAudio(_ url: URL, sidecar: Bool = true) {
         if Self.isZip(url) { return openKaraoke(url) }
+        audioLoadGen += 1
+        let gen = audioLoadGen
         loadingAudio = url.lastPathComponent
         DispatchQueue.global(qos: .userInitiated).async {
             // a picked file outside the app's container is readable only inside its security scope
@@ -116,13 +121,18 @@ final class HostModel: ObservableObject {
             let result = Result { try AudioTrack(url: url) }
             if scoped { url.stopAccessingSecurityScopedResource() }
             DispatchQueue.main.async { [self] in
+                guard gen == audioLoadGen else { return }
                 loadingAudio = nil
                 switch result {
                 case .success(let track):
                     play(track)
                     let cdg = url.deletingPathExtension().appendingPathExtension("cdg")
                     if sidecar {
-                        if FileManager.default.fileExists(atPath: cdg.path) { openLyrics(cdg) } else { lyrics = nil }
+                        if FileManager.default.fileExists(atPath: cdg.path) {
+                            if !openLyrics(cdg) { lyrics = nil }
+                        } else {
+                            lyrics = nil
+                        }
                     }
                 case .failure(let e):
                     error = "\(url.lastPathComponent): \(e.localizedDescription)"
@@ -135,6 +145,8 @@ final class HostModel: ObservableObject {
     /// temporary file deleted once decoded, as the audio and its .cdg as the lyrics. Nothing
     /// shown changes unless both open.
     func openKaraoke(_ url: URL) {
+        audioLoadGen += 1
+        let gen = audioLoadGen
         loadingAudio = url.lastPathComponent
         DispatchQueue.global(qos: .userInitiated).async {
             let scoped = url.startAccessingSecurityScopedResource()
@@ -145,6 +157,7 @@ final class HostModel: ObservableObject {
                 return (try k.withAudioFile { try AudioTrack(url: $0, name: k.audioName) }, lyrics)
             }
             DispatchQueue.main.async { [self] in
+                guard gen == audioLoadGen else { return }
                 loadingAudio = nil
                 switch result {
                 case .success(let (track, cdg)):
@@ -163,8 +176,37 @@ final class HostModel: ObservableObject {
         if let zip = urls.first(where: Self.isZip) { openKaraoke(zip); return true }
         let cdg = urls.first { $0.pathExtension.lowercased() == "cdg" }
         let song = urls.first { $0 != cdg && (UTType(filenameExtension: $0.pathExtension)?.conforms(to: .audio) ?? false) }
+        if let song, let cdg {
+            audioLoadGen += 1
+            let gen = audioLoadGen
+            loadingAudio = song.lastPathComponent
+            DispatchQueue.global(qos: .userInitiated).async {
+                let songScoped = song.startAccessingSecurityScopedResource()
+                let cdgScoped = cdg.startAccessingSecurityScopedResource()
+                let result = Result { () -> (AudioTrack, CdgStream) in
+                    defer {
+                        if songScoped { song.stopAccessingSecurityScopedResource() }
+                        if cdgScoped { cdg.stopAccessingSecurityScopedResource() }
+                    }
+                    let stream = try CdgStream(url: cdg)
+                    return (try AudioTrack(url: song), stream)
+                }
+                DispatchQueue.main.async { [self] in
+                    guard gen == audioLoadGen else { return }
+                    loadingAudio = nil
+                    switch result {
+                    case .success(let (track, stream)):
+                        play(track)
+                        lyrics = stream
+                    case .failure(let e):
+                        error = "\(song.lastPathComponent): \(e.localizedDescription)"
+                    }
+                }
+            }
+            return true
+        }
         if let cdg { openLyrics(cdg) }
-        if let song { openAudio(song, sidecar: cdg == nil) }
+        if let song { openAudio(song, sidecar: true) }
         return cdg != nil || song != nil
     }
 
@@ -181,8 +223,12 @@ final class HostModel: ObservableObject {
     /// Asks for the record permission, then replaces the file or synthetic source with the
     /// microphone.
     func openMic() {
+        audioLoadGen += 1
+        let gen = audioLoadGen
+        loadingAudio = nil
         AVAudioApplication.requestRecordPermission { granted in
             DispatchQueue.main.async { [self] in
+                guard gen == audioLoadGen else { return }
                 guard granted else {
                     error = "Microphone access is off: allow it in Settings to react to the room"
                     return
@@ -200,6 +246,8 @@ final class HostModel: ObservableObject {
 
     /// Back to the synthetic source.
     func closeAudio() {
+        audioLoadGen += 1
+        loadingAudio = nil
         audio?.pause()
         audio = nil
         mic = nil
@@ -208,14 +256,17 @@ final class HostModel: ObservableObject {
 
     /// Loads `url` as the lyrics (an MP3+G .zip opens as karaoke); a refused stream keeps the
     /// ones shown.
-    func openLyrics(_ url: URL) {
-        if Self.isZip(url) { return openKaraoke(url) }
+    @discardableResult
+    func openLyrics(_ url: URL) -> Bool {
+        if Self.isZip(url) { openKaraoke(url); return true }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             lyrics = try CdgStream(url: url)
+            return true
         } catch {
             self.error = error.localizedDescription
+            return false
         }
     }
 
@@ -276,7 +327,10 @@ final class HostModel: ObservableObject {
     /// Drops the intensity when the type has none of it, and keeps the visual when it still
     /// matches the filters, otherwise switches to the first that does.
     private func refilter() {
-        if !any(type, intensity) { intensity = ""; return }
+        if !any(type, intensity) {
+            if !intensity.isEmpty { intensity = "" }
+            return
+        }
         let visuals = listed
         if !visuals.contains(where: { $0.id == selection }), let first = visuals.first { selection = first.id }
     }
@@ -435,6 +489,14 @@ final class RendererHolder: NSObject {
         renderer?.photonTime = link.targetTimestamp
         view?.draw()
     }
+    func stop() {
+        link?.invalidate()
+        link = nil
+        timer?.invalidate()
+        timer = nil
+        view?.delegate = nil
+        renderer = nil
+    }
 }
 
 #if os(macOS)
@@ -443,6 +505,7 @@ struct MetalView: NSViewRepresentable {
     func makeCoordinator() -> RendererHolder { RendererHolder() }
     func makeNSView(context: Context) -> MTKView { makeView(model, context.coordinator) }
     func updateNSView(_ view: MTKView, context: Context) {}
+    static func dismantleNSView(_ view: MTKView, coordinator: RendererHolder) { coordinator.stop() }
 }
 #else
 struct MetalView: UIViewRepresentable {
@@ -450,6 +513,7 @@ struct MetalView: UIViewRepresentable {
     func makeCoordinator() -> RendererHolder { RendererHolder() }
     func makeUIView(context: Context) -> MTKView { makeView(model, context.coordinator) }
     func updateUIView(_ view: MTKView, context: Context) {}
+    static func dismantleUIView(_ view: MTKView, coordinator: RendererHolder) { coordinator.stop() }
 }
 #endif
 

@@ -389,7 +389,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float eC = flBand8(sC, bw0, bw1);
     float heat = heat0 + 0.04 * eC + 0.03 * packet + kf * kinkAmp * 2.0;
     // the coil cools toward its anchors, where the lead-in wires sink the heat
-    heat *= 0.55 + 0.45 * smoothstep(0.0, 0.06, sC) * smoothstep(1.0, 0.94, sC);
+    heat *= 0.55 + 0.45 * smoothstep(0.0, 0.06, sC) * (1.0 - smoothstep(0.94, 1.0, sC));
     vec3 E = flHeat(heat, tint) * glowAmt;
     float fogS = exp(-best.y * 0.03);
 

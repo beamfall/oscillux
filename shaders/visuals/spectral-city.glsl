@@ -36,7 +36,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         // read as saturated red
         vec3 rc = palVisual(fract(lane * 0.04 + z * 0.02), u);
         rc.g = max(rc.g, 0.6 * rc.r - rc.b);
-        col += rc * grid * road * 0.26 * smoothstep(13.0, 1.2, z);
+        col += rc * grid * road * 0.26 * (1.0 - smoothstep(1.2, 13.0, z));
     }
 
     // Towers sit on a 72-cell grid with half-width <= 0.014 (~1 cell),

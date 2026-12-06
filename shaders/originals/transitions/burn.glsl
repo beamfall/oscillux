@@ -100,7 +100,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
     vec3 hot = mix(pc, vec3(mx), 0.35);
     col += hot * core * 1.4 * flick * beat;
     col += pc * speck * 0.45 * n2 * beat;
-    float up = smoothstep(0.3, -0.6, dv.y);            // fronts facing up burn taller
+    float up = (1.0 - smoothstep(-0.6, 0.3, dv.y));            // fronts facing up burn taller
     float fn = vnoise(a * vec2(15.0, 4.5) + vec2(sd * 9.0, 7.0 * p));
     float fv = (fn - 0.42) * 3.0 + 0.35 * (n3 - 0.5) - sp / (0.01 + 0.05 * up);
     float flame = smoothstep(0.0, 0.12, fv) * smoothstep(-2.0 * px, 2.0 * px, s) * win;   // crisp tongues

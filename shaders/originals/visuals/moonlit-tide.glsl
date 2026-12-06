@@ -38,7 +38,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 d = vec2(x, y) - mp;
     float r = length(d);
     float veil = fbm(vec2(x * 1.6 + u.time * 0.02, y * 4.0));
-    float disc = smoothstep(0.052, 0.046, r);
+    float disc = (1.0 - smoothstep(0.046, 0.052, r));
     float halo = exp(-r * 7.0) * (0.22 + 0.12 * breath) + exp(-r * 2.2) * 0.05;
     col += moonC * (disc * 0.9 * (1.0 - 0.35 * veil) + halo);
     col = mix(col, haze * 0.16, smoothstep(0.45, 0.8, veil) * 0.45 * smoothstep(horizon, horizon + 0.25, y));
@@ -65,11 +65,11 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         water += moonC * glint * (0.10 + 0.08 * breath) * (0.6 + 0.4 * sparkle);
         water += haze * 0.07 * exp(-depth * 6.0);   // horizon mist
         // a hair of blur at the horizon line
-        col = mix(water, col, smoothstep(0.006, 0.0, horizon - y));
+        col = mix(water, col, (1.0 - smoothstep(0.0, 0.006, horizon - y)));
     }
 
     // the middle band, where lyrics sit, stays the quietest part of the frame
-    float lyric = smoothstep(0.16, 0.0, abs(uv.y - 0.55) - 0.22) * smoothstep(0.55, 0.2, abs(uv.x - 0.5));
+    float lyric = (1.0 - smoothstep(0.0, 0.16, abs(uv.y - 0.55) - 0.22)) * (1.0 - smoothstep(0.2, 0.55, abs(uv.x - 0.5)));
     col *= 1.0 - 0.25 * lyric;
     return col; // LINEAR HDR — post chain tonemaps
 }

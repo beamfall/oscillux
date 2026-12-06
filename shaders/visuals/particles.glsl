@@ -98,7 +98,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
                              ? mix(0.014, 0.026, energy)        // mid: medium
                              : mix(0.003, 0.012, energy));      // treble: pin-sparks
         float pSize = sizeBase * (1.0 + h4 * 0.4);
-        float visibilityFade = smoothstep(0.003, 0.010, pSize) * smoothstep(1.4, 0.9, length(pos));
+        float visibilityFade = smoothstep(0.003, 0.010, pSize) * (1.0 - smoothstep(0.9, 1.4, length(pos)));
 
         // ---- Gaussian glow at pixel p ----
         vec2  delta   = p - pos;

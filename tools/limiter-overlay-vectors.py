@@ -120,9 +120,11 @@ def concurrent(flags, config):
 
 def run(config, frames, mode):
     n = config["columns"] * config["rows"]
-    general = overlay_t = None
+    general = overlay_t = last_lum = None
+    tracker_change = DEFAULT_OVERLAY["luminanceChange"]
     ring, oring = [], []
     previous, discontinuity = None, False
+    seg_origin, seg_base, credited = 0.0, 0.0, 0.0
     rules, mask = None, [False] * n
     reports = []
     for f in frames:
@@ -132,6 +134,9 @@ def run(config, frames, mode):
             assert DARKER_LIMIT <= rules["darkerLimit"] <= 1
             assert 0 <= rules["maxFlashHz"] <= config["maxFlashHz"]
             assert 0 <= rules["maxArea"] <= config["maxFieldArea"]
+            if last_lum is not None and rules["luminanceChange"] != tracker_change:
+                overlay_t = [Tracker(v) for v in last_lum]
+            tracker_change = rules["luminanceChange"]
             mask = mask_of(f["setOverlay"]["regions"], config["columns"], config["rows"])
         if f.get("clearOverlay"):
             rules, mask = None, [False] * n
@@ -143,18 +148,22 @@ def run(config, frames, mode):
         if previous is None:
             general = [Tracker(v) for v in lum]
             overlay_t = [Tracker(v) for v in lum]
+            last_lum = list(lum)
             previous = now
+            seg_origin, seg_base, credited = now, 0.0, 0.0
             reports.append(entry(now, True, False, 0, 0, False, rules, False, 0, cells, 0,
                                  False))
             continue
         if discontinuity or now - previous > MAX_CREDITED_GAP_MS:
-            ring = [now - (previous - t) for t in ring]
-            oring = [now - (previous - t) for t in oring]
+            seg_base = credited
+            seg_origin = now
+        else:
+            credited = seg_base + (now - seg_origin)
         discontinuity, previous = False, now
-        ring = [t for t in ring if now - t < WINDOW_MS]
-        oring = [t for t in oring if now - t < WINDOW_MS]
-        channel = rules or DEFAULT_OVERLAY
-        change, darker = channel["luminanceChange"], channel["darkerLimit"]
+        ring = [t for t in ring if credited - t < WINDOW_MS]
+        oring = [t for t in oring if credited - t < WINDOW_MS]
+        change = rules["luminanceChange"] if rules else tracker_change
+        darker = rules["darkerLimit"] if rules else DEFAULT_OVERLAY["darkerLimit"]
         new_general = [t.copy() for t in general]
         new_overlay = [t.copy() for t in overlay_t]
         flags = [t.step(v, LUMINANCE_CHANGE, DARKER_LIMIT) for t, v in zip(new_general, lum)]
@@ -167,10 +176,11 @@ def run(config, frames, mode):
             and (not o or len(oring) + 1 <= 2 * rules["maxFlashHz"]))
         if admitted:
             general, overlay_t = new_general, new_overlay
+            last_lum = list(lum)
             if g:
-                ring.append(now)
+                ring.append(credited)
             if o:
-                oring.append(now)
+                oring.append(credited)
         exceeds = len(ring) > 2 * config["maxFlashHz"]
         oexceeds = bool(rules) and len(oring) > 2 * rules["maxFlashHz"]
         reports.append(entry(now, admitted, g, sum(flags), len(ring) / 2, exceeds, rules, o,

@@ -210,7 +210,7 @@ vec4 wvSkyline(vec3 rd, float oy, float t, vec3 cWarm, float pix) {
     float e = rd.y / max(length(rd.xz), 1e-3);
     float az = atan2_(rd.x, rd.z);
     float e0 = -oy / WV_SHORE;
-    float city = smoothstep(1.25, 0.7, abs(az + 0.1));
+    float city = (1.0 - smoothstep(0.7, 1.25, abs(az + 0.1)));
     float bx = az * 48.0;
     float bi = floor(bx);
     float hb = hash11(bi * 1.37 + 4.0);

@@ -351,7 +351,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
                    * (1.0 - crest) * 0.18 * (1.0 - smoothstep(10.0, 60.0, tSea));
         }
         float foam = (capMask * blot * (0.35 + 0.65 * holes) + streak) * (1.0 - smoothstep(60.0, 200.0, tSea)) * (0.5 + 0.5 * smoothstep(3.0, 12.0, tSea));
-        vec3 foamCol = palVisual(0.5, u) * 0.18 + sunCol * 0.45 * (0.25 + pow(sd, 2.0));
+        vec3 foamCol = palVisual(0.5, u) * 0.18 + sunCol * 0.45 * (0.25 + sq(sd));
         col = mix(col, foamCol, foam * 0.55);
 
         // spray: fine wind-blown droplets torn off the crest tips, backlit by the sun
@@ -374,7 +374,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         col *= pow(max(lm, 1e-4) / max(luma(col), 1e-4), 0.85);
         // the sun's glints stay sparkling on top: each covers a pixel or two, too
         // little area to flash the frame
-        col += sunCol * pow(gl, 1200.0) * 30.0 * (0.4 + 0.6 * path) * (1.0 + 2.0 * u.treble);
+        col += sunCol * safePow(gl, 1200.0) * 30.0 * (0.4 + 0.6 * path) * (1.0 + 2.0 * u.treble);
     } else {
         tHit = tFar;
         col = ogSky(rd, ro, sunDir, u, cloudOct);

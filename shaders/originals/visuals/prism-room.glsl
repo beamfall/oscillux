@@ -243,7 +243,7 @@ vec3 prWallLight(vec3 p, int k, float w, PrScene sc, VisualUniforms u) {
     // vertical corner filaments
     float dv = PR_HS - abs(s);
     col += sc.cornerC * (exp(-dv * dv / (w * w)) * 0.45 + exp(-dv * 6.0) * 0.03) * sc.edgeGlow *
-           (0.2 + 0.8 * smoothstep(3.4, 1.0, p.y));
+           (0.2 + 0.8 * (1.0 - smoothstep(1.0, 3.4, p.y)));
     // a soft wash of chasing hue along the foot of the wall
     float hs = s * 0.08 + float(k) * 0.33 + sc.chase;
     col += prDeep(palVisual(fract(hs), u)) * exp(-p.y * 4.0) * 0.035;
@@ -271,7 +271,7 @@ vec3 prWallLight(vec3 p, int k, float w, PrScene sc, VisualUniforms u) {
         // a tall rainbow patch with a hot centre line, so the mirrors
         // multiply it into a kaleidoscope of spectra
         float dy = (p.y - PR_BEAMY) / (0.2 + 0.04 * length(p.xz));
-        float edgeT = smoothstep(0.0, 0.08, ft) * smoothstep(1.0, 0.92, ft);
+        float edgeT = smoothstep(0.0, 0.08, ft) * (1.0 - smoothstep(0.92, 1.0, ft));
         col += prSpectrum(ft) * (exp(-dy * dy) * 0.9 + exp(-dy * dy * 30.0) * 1.2) * edgeT * sc.fanE;
     }
     return col;
@@ -297,7 +297,7 @@ vec3 prFloorLight(vec3 p, float w, PrScene sc, VisualUniforms u) {
     // the fan's trace across the floor: a rainbow wedge that the mirrors
     // repeat into a star
     if (ft >= 0.0) {
-        float eT = smoothstep(0.0, 0.1, ft) * smoothstep(1.0, 0.9, ft);
+        float eT = smoothstep(0.0, 0.1, ft) * (1.0 - smoothstep(0.9, 1.0, ft));
         col += prSpectrum(ft) * sc.fanE * eT * 0.16 * smoothstep(0.4, 1.2, r) * exp(-r * 0.25);
     }
     return col;
@@ -469,7 +469,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     sc.fanDir = vec2(inc.x * cos(dev) - inc.y * sin(dev), inc.x * sin(dev) + inc.y * cos(dev));
     sc.fanE = (0.8 + 0.1 * u.level) * (1.0 + 0.15 * rush);
     float bp = saturate(u.beatPhase);
-    sc.ringR = 0.5 + 3.2 * pow(bp, 0.6);
+    sc.ringR = 0.5 + 3.2 * safePow(bp, 0.6);
     sc.ringA = smoothstep(0.0, 0.3, bp) * (1.0 - bp) * 0.05;
 
 

@@ -168,6 +168,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         ?? TransitionScheduler.quantiseBar)
     private var blendP = 0.0
     private var shown = false
+    private var requestDue = false
     private var clock = 0.0
     private var timedBoth = false
     private var level: Int
@@ -267,7 +268,7 @@ final class Renderer: NSObject, MTKViewDelegate {
                 NSLog("cdg: the lyric pass did not build, lyrics stay hidden (\(error))")
             }
         }
-        if let path = UserDefaults.standard.string(forKey: "beat-trace"), model.stopAt != .max {
+        if let path = UserDefaults.standard.string(forKey: "beat-trace"), model.stopAt > 0, model.stopAt != .max {
             beatTracePath = path
             beatTrace.reserveCapacity(model.stopAt)
         }
@@ -281,7 +282,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
-        guard let command = queue.makeCommandBuffer() else { return }
+        guard view.drawableSize.width > 0, view.drawableSize.height > 0, let command = queue.makeCommandBuffer() else { return }
         syncSelection(command)
         if picked != model.transition { prepareNextTransition() }
         startPending(command)
@@ -296,8 +297,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         if let done = lastRender, done.status == .completed || done.status == .error {
             if done.status == .completed {
                 let ms = (done.gpuEndTime - done.gpuStartTime) * 1000
-                if !timedBoth { gpuMs = gpuMs.map { $0 + 0.1 * (ms - $0) } ?? ms }
-                if model.pinnedQuality == nil { governor.record(ms) }
+                if ms > 0 && ms < 250 {
+                    if !timedBoth { gpuMs = gpuMs.map { $0 + 0.1 * (ms - $0) } ?? ms }
+                    if model.pinnedQuality == nil { governor.record(ms) }
+                }
             }
             lastRender = nil
             timedBoth = false
@@ -306,7 +309,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         let scale = Renderer.ladder[level].scale
         let w = max(1, Int((view.drawableSize.width * scale).rounded()))
         let h = max(1, Int((view.drawableSize.height * scale).rounded()))
-        guard view.drawableSize.width > 0, view.drawableSize.height > 0, let cur else { return }
+        guard let cur else { return }
         // a size change ends a switch: both layers would lose their history anyway
         if let o = out, o.targets.isEmpty || o.targets[0].width != w || o.targets[0].height != h { endSwitch() }
         for layer in [cur, out].compactMap({ $0 }) {
@@ -328,6 +331,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         let run = !model.paused && cur.frame < model.stopAt
         if run {
             sampleAudio(now)
+            if requestDue {
+                requestDue = false
+                requestSwitch()
+            }
             step(cur, command, w, h)
             if let out, out.stride > 0, progress % out.stride == 0 { step(out, command, w, h) }
             if out != nil { progress += 1 }
@@ -338,18 +345,20 @@ final class Renderer: NSObject, MTKViewDelegate {
         // and lyrics loaded meanwhile show at it
         if let stream = model.lyrics, let lyrics {
             lyrics.update(stream, key: model.cdgKey, ms: model.mic != nil ? nil : model.audio?.lastMediaMs ?? synthetic?.mediaMs, command)
+        } else {
+            lyrics?.clear()
         }
         if !run, cur.frame >= model.stopAt, let path = beatTracePath {
             beatTracePath = nil
             writeBeatTrace(path)
         }
-        if out != nil {
+        if out != nil && !requestDue {
             blendP = director.frame(clock)
             // pre-roll: until it shows, the incoming visual keeps up with
             // presentation time from the request, feedback included, so it has
             // run for the pre-roll at least when it first shows
             var n = 0
-            while run && !shown && n < 4 && Double(cur.frame) * Renderer.dt < clock - director.status.requestSeconds {
+            while run && !shown && n < 4 && cur.frame < model.stopAt && Double(cur.frame) * Renderer.dt < clock - director.status.requestSeconds {
                 step(cur, command, w, h)
                 n += 1
             }
@@ -388,7 +397,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             #endif
         }
         command.commit()
-        if out != nil {
+        if out != nil && !requestDue {
             if blendP > 0 { shown = true }
             // the last blended frame, at p = 1, has been drawn
             if director.status.state == TransitionScheduler.stateDone { endSwitch() }
@@ -517,7 +526,9 @@ final class Renderer: NSObject, MTKViewDelegate {
             active = nextTransition().flatMap { pipelines[Renderer.transitionKey($0.id)] }
             seed = Float((Double(switches) * 0.618034).truncatingRemainder(dividingBy: 1))
             switches += 1
-            requestSwitch()
+            blendP = 0
+            shown = false
+            requestDue = true
         }
         prepareNextTransition()
         start(layer)
@@ -560,6 +571,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         mix = nil
         director.reset()
         blendP = 0
+        shown = false
+        requestDue = false
     }
 
     /// Encodes the switch's transition from the outgoing frame to the incoming
@@ -613,13 +626,14 @@ final class Renderer: NSObject, MTKViewDelegate {
     private func presentTarget(_ view: MTKView) -> (pass: MTLRenderPassDescriptor, drawable: MTLDrawable?)? {
         #if os(macOS)
         if model.capturePath != nil {
-            let w = Int(view.drawableSize.width), h = Int(view.drawableSize.height)
+            let w = max(1, Int(view.drawableSize.width)), h = max(1, Int(view.drawableSize.height))
             if captureTarget?.width != w || captureTarget?.height != h {
                 let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: view.colorPixelFormat, width: w, height: h, mipmapped: false)
                 desc.usage = [.renderTarget]
                 desc.storageMode = .private
                 captureTarget = device.makeTexture(descriptor: desc)
             }
+            guard let captureTarget else { return nil }
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = captureTarget
             pass.colorAttachments[0].loadAction = .clear

@@ -252,7 +252,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     n = normalize(mix(n, normalize(vec3(-dn * 0.8, 1.0)), inDrop));
     col *= 1.0 - inDrop * 0.85 * smoothstep(0.72, 0.97, dq);
     vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
-    float fres = 0.05 + 0.95 * pow(1.0 - n.z, 2.0);
+    float fres = 0.05 + 0.95 * sq(1.0 - n.z);
     col += loRig(r.xy, u) * (0.12 + fres);
     // Pin specular glints where the shiver catches the key light.
     float nh = saturate(dot(n, normalize(vec3(-0.35, 0.45, 1.0))));

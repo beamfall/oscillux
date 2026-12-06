@@ -148,8 +148,15 @@ impl OverlayConfig {
 
     /// Refuses a value outside its documented range.
     pub fn validate(&self) -> Result<(), OverlayError> {
-        let positive = |v: f64| v.is_finite() && v > 0.0;
-        if !positive(self.viewport_width) || !positive(self.viewport_height) {
+        let positive_f32 = |v: f64| {
+            let f = v as f32;
+            v.is_finite() && v > 0.0 && f.is_finite() && f > 0.0
+        };
+        if !positive_f32(self.viewport_width)
+            || !positive_f32(self.viewport_height)
+            || !((self.viewport_width / self.viewport_height) as f32).is_finite()
+            || ((self.viewport_width / self.viewport_height) as f32) <= 0.0
+        {
             return Err(OverlayError::Viewport);
         }
         if !(1.0..=21.0).contains(&self.contrast_ratio) {
@@ -158,7 +165,10 @@ impl OverlayConfig {
         if !unit(self.intensity) {
             return Err(OverlayError::Intensity);
         }
-        if !(positive(self.frame_interval_ms) && self.frame_interval_ms <= 1000.0) {
+        if !(self.frame_interval_ms.is_finite()
+            && self.frame_interval_ms > 0.0
+            && self.frame_interval_ms <= 1000.0)
+        {
             return Err(OverlayError::FrameInterval);
         }
         if !unit(self.alpha) {
@@ -172,12 +182,12 @@ impl OverlayConfig {
 
     /// Relative luminance the background of a light-text region stays at or below.
     pub fn luminance_ceiling(&self) -> f64 {
-        1.05 / self.contrast_ratio - 0.05 - CONTRAST_MARGIN
+        (1.05 / self.contrast_ratio - 0.05 - CONTRAST_MARGIN).clamp(0.0, 1.0)
     }
 
     /// Relative luminance the background of a dark-text region stays at or above.
     pub fn luminance_floor(&self) -> f64 {
-        0.05 * self.contrast_ratio - 0.05 + CONTRAST_MARGIN
+        (0.05 * self.contrast_ratio - 0.05 + CONTRAST_MARGIN).clamp(0.0, 1.0)
     }
 
     /// The presentation intensity visuals read (`presentation1.x`): the host's, halved under
@@ -193,14 +203,15 @@ impl OverlayConfig {
     /// `base` tightened for reduced motion: at most [`REDUCED_MOTION_MAX_FLASH_HZ`] general
     /// flashes, [`REDUCED_MOTION_MAX_RED_FLASHES`] red flashes and
     /// [`REDUCED_MOTION_MAX_FIELD_AREA`] of a field. Without reduced motion, `base` unchanged.
-    /// Never loosens a value.
+    /// Never loosens a value or hides a NaN in `base`.
     pub fn flash_config(&self, base: FlashConfig) -> FlashConfig {
         if !self.reduced_motion {
             return base;
         }
+        let tighten = |v: f64, limit: f64| if v.is_nan() { v } else { v.min(limit) };
         FlashConfig {
-            max_flash_hz: base.max_flash_hz.min(REDUCED_MOTION_MAX_FLASH_HZ),
-            max_field_area: base.max_field_area.min(REDUCED_MOTION_MAX_FIELD_AREA),
+            max_flash_hz: tighten(base.max_flash_hz, REDUCED_MOTION_MAX_FLASH_HZ),
+            max_field_area: tighten(base.max_field_area, REDUCED_MOTION_MAX_FIELD_AREA),
             max_red_flashes: base.max_red_flashes.min(REDUCED_MOTION_MAX_RED_FLASHES),
             ..base
         }
@@ -223,7 +234,7 @@ impl OverlayRegion {
     pub fn validate(&self) -> Result<(), OverlayError> {
         let finite = [self.x, self.y, self.width, self.height]
             .iter()
-            .all(|v| v.is_finite());
+            .all(|&v| v.is_finite() && (v as f32).is_finite());
         if !finite || self.width < 0.0 || self.height < 0.0 {
             return Err(OverlayError::RegionRect);
         }
@@ -241,20 +252,44 @@ impl OverlayRegion {
     }
 
     /// Whether this region overlaps grid cell `(column, row)` of a `columns` by `rows` grid,
-    /// counting its feather as part of it. Every pixel the present pass treats lies in a cell
-    /// this reports.
+    /// counting its feather as part of it (landscape / unit aspect). Every pixel the present
+    /// pass treats on landscape viewports lies in a cell this reports; use
+    /// [`OverlayRegion::covers_cell_for_aspect`] when the display may be portrait (`aspect < 1`).
     pub fn covers_cell(&self, column: u32, row: u32, columns: u32, rows: u32) -> bool {
+        self.covers_cell_for_aspect(column, row, columns, rows, 1.0)
+    }
+
+    /// Like [`OverlayRegion::covers_cell`], widening the horizontal feather by `1 / aspect` when
+    /// `aspect < 1` so portrait displays cover every pixel the present pass feathers.
+    pub fn covers_cell_for_aspect(
+        &self,
+        column: u32,
+        row: u32,
+        columns: u32,
+        rows: u32,
+        aspect: f64,
+    ) -> bool {
+        if columns == 0 || rows == 0 || column >= columns || row >= rows {
+            return false;
+        }
+        let cols = f64::from(columns);
+        let row_count = f64::from(rows);
         let (c0, c1) = (
-            column as f64 / columns as f64,
-            (column + 1) as f64 / columns as f64,
+            f64::from(column) / cols,
+            (u64::from(column) + 1) as f64 / cols,
         );
-        let (r0, r1) = (row as f64 / rows as f64, (row + 1) as f64 / rows as f64);
-        // The feather is in viewport heights; a viewport height is at least as wide as the
-        // same fraction of the width for any landscape output, and the grid has no aspect, so
-        // the feather widens both axes by its full value.
-        let f = self.feather;
-        let (x0, x1) = (self.x - f, self.x + self.width + f);
-        let (y0, y1) = (self.y - f, self.y + self.height + f);
+        let (r0, r1) = (
+            f64::from(row) / row_count,
+            (u64::from(row) + 1) as f64 / row_count,
+        );
+        let fy = self.feather;
+        let fx = if aspect.is_finite() && aspect > 0.0 && aspect < 1.0 {
+            self.feather / aspect
+        } else {
+            self.feather
+        };
+        let (x0, x1) = (self.x - fx, self.x + self.width + fx);
+        let (y0, y1) = (self.y - fy, self.y + self.height + fy);
         self.width > 0.0 && self.height > 0.0 && x0 < c1 && x1 > c0 && y0 < r1 && y1 > r0
     }
 }
@@ -397,13 +432,28 @@ pub fn flash_mask(
     rows: u32,
     mask: &mut [bool],
 ) -> Result<(), OverlayError> {
+    flash_mask_for_aspect(regions, columns, rows, 1.0, mask)
+}
+
+/// Like [`flash_mask`], widening horizontal feather coverage by `1 / aspect` when `aspect < 1`
+/// for portrait displays.
+pub fn flash_mask_for_aspect(
+    regions: &[OverlayRegion],
+    columns: u32,
+    rows: u32,
+    aspect: f64,
+    mask: &mut [bool],
+) -> Result<(), OverlayError> {
     if regions.len() > MAX_OVERLAY_REGIONS {
         return Err(OverlayError::RegionCount);
     }
     for region in regions {
         region.validate()?;
     }
-    if columns == 0 || rows == 0 || mask.len() != (columns * rows) as usize {
+    let total = columns
+        .checked_mul(rows)
+        .and_then(|n| usize::try_from(n).ok());
+    if columns == 0 || rows == 0 || total != Some(mask.len()) {
         return Err(OverlayError::Capacity);
     }
     for row in 0..rows {
@@ -411,7 +461,7 @@ pub fn flash_mask(
             mask[(row * columns + column) as usize] = regions.iter().any(|r| {
                 r.mode & MODE_DAMP_FLASH != 0
                     && r.strength > 0.0
-                    && r.covers_cell(column, row, columns, rows)
+                    && r.covers_cell_for_aspect(column, row, columns, rows, aspect)
             });
         }
     }
@@ -500,5 +550,62 @@ mod tests {
         flash_mask(&[bar], 4, 4, &mut mask).unwrap();
         assert_eq!(mask.iter().filter(|&&m| m).count(), 4);
         assert!(mask[12..].iter().all(|&m| m));
+    }
+
+    #[test]
+    fn extreme_contrast_viewport_overflow_and_portrait_feather_are_safe() {
+        let max_c = OverlayConfig {
+            contrast_ratio: 21.0,
+            ..OverlayConfig::DEFAULT
+        };
+        assert_eq!(max_c.validate(), Ok(()));
+        assert_eq!(max_c.luminance_ceiling(), 0.0);
+        assert_eq!(max_c.luminance_floor(), 1.0);
+
+        let tiny_h = OverlayConfig {
+            viewport_width: 1.0,
+            viewport_height: 1e-50,
+            ..OverlayConfig::DEFAULT
+        };
+        assert_eq!(tiny_h.validate(), Err(OverlayError::Viewport));
+        let huge_w = OverlayConfig {
+            viewport_width: 1e40,
+            viewport_height: 1.0,
+            ..OverlayConfig::DEFAULT
+        };
+        assert_eq!(huge_w.validate(), Err(OverlayError::Viewport));
+
+        // Checked u32 multiplication refuses 65536 * 65536 instead of wrapping to 0.
+        assert_eq!(
+            flash_mask(&[], 65_536, 65_536, &mut []),
+            Err(OverlayError::Capacity)
+        );
+
+        // Portrait feather covers column 0 when feather / aspect reaches into [0, 0.25).
+        let right = OverlayRegion {
+            x: 0.5,
+            y: 0.0,
+            width: 0.5,
+            height: 1.0,
+            feather: 0.25,
+            strength: 1.0,
+            mode: MODE_DAMP_FLASH,
+            ..OverlayRegion::default()
+        };
+        assert!(!right.covers_cell(0, 0, 4, 4));
+        assert!(right.covers_cell_for_aspect(0, 0, 4, 4, 0.5625));
+        assert!(!right.covers_cell(0, 0, 0, 4));
+        assert!(!right.covers_cell(u32::MAX, 0, 4, 4));
+
+        // NaN in FlashConfig is preserved rather than masked under reduced motion.
+        let rm = OverlayConfig {
+            reduced_motion: true,
+            ..OverlayConfig::DEFAULT
+        };
+        let bad_flash = FlashConfig {
+            max_flash_hz: f64::NAN,
+            ..FlashConfig::DEFAULT
+        };
+        assert!(rm.flash_config(bad_flash).max_flash_hz.is_nan());
     }
 }

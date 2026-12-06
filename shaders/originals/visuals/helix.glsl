@@ -234,7 +234,7 @@ vec3 hxDraw(vec2 p, vec3 ro, vec3 rt, vec3 cu, vec3 fw, vec4 look, vec2 o, float
             vec3 rc = ft < 0.5 ? mix(c0, c1, ft * 2.0) : mix(c1, c2, ft * 2.0 - 1.0);
             float e = (0.35 + 0.5 * lev + 0.6 * lv * lv + 1.5 * ig + 1.0 * wave) * dots * gap;
             // far turns keep only their backbones; rungs beside the camera fade out
-            float detailFade = smoothstep(26.0, 9.0, zs) * smoothstep(1.8, 4.0, zs);
+            float detailFade = (1.0 - smoothstep(9.0, 26.0, zs)) * smoothstep(1.8, 4.0, zs);
             col += rc * hxGlow(sR.x, w, fl) * e * dimW * detailFade;
 
             // glowing beads where rungs meet the backbones

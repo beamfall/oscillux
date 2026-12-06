@@ -84,7 +84,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     col += palVisual(t + 0.15, u) * exp(-abs(r - ringR) * 30.0) * glow * (0.08 + 0.04 * b + 0.06 * sw);
 
     // cinematic vignette, frame stays full
-    col *= 0.30 + 0.70 * smoothstep(1.60, 0.45, r);
+    col *= 0.30 + 0.70 * (1.0 - smoothstep(0.45, 1.60, r));
     col = feedbackTrail(col, uv, min(u.trailDecay, 0.55), 0.002 + 0.002 * sw, 0.001);
     return col; // LINEAR HDR — post chain tonemaps
 }

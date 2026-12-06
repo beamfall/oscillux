@@ -526,7 +526,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float e = 0.006, dm;
         vec2 n = normalize(vec2(dfBody(p + vec2(e, 0.0), P, dm) - d, dfBody(p + vec2(0.0, e), P, dm) - d) + vec2(0.0, 1e-5));
         // a thin band, a few pixels wide however far away the dancer is
-        float rim = pow(saturate(1.0 + d / (2.5 * px)), 2.0);
+        float rim = sq(saturate(1.0 + d / (2.5 * px)));
         float lightL = pow(saturate(dot(n, vec2(-0.85, 0.53))), 1.5);
         float lightR = pow(saturate(dot(n, vec2(0.85, 0.53))), 1.5);
         float bounce = saturate(-n.y);

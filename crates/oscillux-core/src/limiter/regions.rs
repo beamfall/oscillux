@@ -8,7 +8,7 @@
 
 use super::overlay::{FlashOverlay, FlashOverlayError, FlashOverlayReport, OverlayState};
 use super::{MAX_CREDITED_GAP_MS, WINDOW_MS};
-use crate::overlay::{flash_mask, OverlayRegion};
+use crate::overlay::{flash_mask_for_aspect, OverlayRegion};
 
 /// Most regions along either grid axis.
 pub const MAX_GRID: u32 = 16;
@@ -549,15 +549,6 @@ impl Ring {
         }
     }
 
-    /// Moves every transition from the timeline ending at `from_ms` to the one ending at
-    /// `to_ms`, keeping its age.
-    pub(super) fn rebase(&mut self, from_ms: f64, to_ms: f64) {
-        for i in 0..self.len {
-            let t = &mut self.times[(self.start + i) % RING_CAPACITY];
-            *t = to_ms - (from_ms - *t);
-        }
-    }
-
     /// Appends a transition, dropping the oldest when full.
     pub(super) fn push(&mut self, now_ms: f64) {
         if self.len == RING_CAPACITY {
@@ -598,6 +589,12 @@ pub struct FlashAnalyzer {
     general_ring: Ring,
     red_ring: Ring,
     previous_time: Option<f64>,
+    /// Caller timestamp at the start of the current continuous segment.
+    segment_origin_ms: f64,
+    /// Credited internal time at the start of the current continuous segment.
+    segment_credited_base: f64,
+    /// Credited internal time of the latest processed frame.
+    credited_ms: f64,
     /// The next frame starts a new timeline: set by reset.
     discontinuity: bool,
     /// Stricter rules for overlay cells (OSC-OVERLAY); inert until set.
@@ -661,6 +658,9 @@ impl FlashAnalyzer {
             general_ring: Ring::EMPTY,
             red_ring: Ring::EMPTY,
             previous_time: None,
+            segment_origin_ms: 0.0,
+            segment_credited_base: 0.0,
+            credited_ms: 0.0,
             discontinuity: false,
             overlay: OverlayState::EMPTY,
         })
@@ -746,7 +746,10 @@ impl FlashAnalyzer {
                 }
             }
             self.previous_time = Some(time_ms);
-            self.overlay.finish(time_ms, false, true);
+            self.segment_origin_ms = time_ms;
+            self.segment_credited_base = 0.0;
+            self.credited_ms = 0.0;
+            self.overlay.finish(0.0, false, true);
             return Ok(FlashReport {
                 time_ms,
                 admitted: true,
@@ -754,15 +757,17 @@ impl FlashAnalyzer {
             });
         };
         if self.discontinuity || time_ms - previous > MAX_CREDITED_GAP_MS {
-            self.general_ring.rebase(previous, time_ms);
-            self.red_ring.rebase(previous, time_ms);
-            self.overlay.rebase(previous, time_ms);
+            self.segment_credited_base = self.credited_ms;
+            self.segment_origin_ms = time_ms;
+        } else {
+            self.credited_ms = self.segment_credited_base + (time_ms - self.segment_origin_ms);
         }
         self.discontinuity = false;
         self.previous_time = Some(time_ms);
-        self.general_ring.trim(time_ms);
-        self.red_ring.trim(time_ms);
-        self.overlay.trim(time_ms);
+        let now = self.credited_ms;
+        self.general_ring.trim(now);
+        self.red_ring.trim(now);
+        self.overlay.trim(now);
 
         let mut general_flags: Flags = [false; MAX_REGIONS];
         let mut red_flags: Flags = [false; MAX_REGIONS];
@@ -797,13 +802,13 @@ impl FlashAnalyzer {
                 }
             }
             if general_transition {
-                self.general_ring.push(time_ms);
+                self.general_ring.push(now);
             }
             if red_transition {
-                self.red_ring.push(time_ms);
+                self.red_ring.push(now);
             }
         }
-        self.overlay.finish(time_ms, overlay_transition, admitted);
+        self.overlay.finish(now, overlay_transition, admitted);
         let general = self.general_ring.len as f64;
         let red = self.red_ring.len as f64;
         Ok(FlashReport {
@@ -832,10 +837,14 @@ impl FlashAnalyzer {
         overlay.validate(&self.config)?;
         let cells = (self.config.columns * self.config.rows) as usize;
         let mut mask = [false; MAX_REGIONS];
-        flash_mask(
+        // A 10-degree field spans width/height in inverse proportion to the display aspect,
+        // so portrait fields (field_height < field_width) widen horizontal feather coverage.
+        let aspect = (self.config.field_height / self.config.field_width).min(1.0);
+        flash_mask_for_aspect(
             regions,
             self.config.columns,
             self.config.rows,
+            aspect,
             &mut mask[..cells],
         )
         .map_err(FlashOverlayError::Regions)?;
@@ -937,5 +946,70 @@ mod tests {
         let t = Tracker::baseline(0.0);
         assert!(!t.step(0.0625, &RED).1);
         assert!(t.step(0.0625 + 1.0 / 1024.0, &RED).1);
+    }
+
+    #[test]
+    fn discontinuity_to_large_timestamp_preserves_window_ages() {
+        let cfg = FlashConfig {
+            columns: 1,
+            rows: 1,
+            max_flash_hz: 1.0,
+            ..FlashConfig::DEFAULT
+        };
+        let mut a = FlashAnalyzer::new(cfg).unwrap();
+        let dark = [RegionSample {
+            luminance: 0.0,
+            red: 0.0,
+        }];
+        let bright = [RegionSample {
+            luminance: 1.0,
+            red: 0.0,
+        }];
+        assert!(a.admit(0.0, &dark).unwrap().admitted);
+        assert!(a.admit(10.0, &bright).unwrap().admitted);
+        assert!(a.admit(20.0, &dark).unwrap().admitted);
+        // 2 transitions (1 flash) already in window; jump to 2^63 must not evict them.
+        assert!(a.admit(220.0, &dark).unwrap().admitted);
+        assert!(a.admit(420.0, &dark).unwrap().admitted);
+        assert!(a.admit(530.0, &dark).unwrap().admitted);
+        let r = a.admit(9_223_372_036_854_775_808.0, &bright).unwrap();
+        assert!(!r.admitted);
+    }
+
+    #[test]
+    fn set_overlay_with_tighter_luminance_change_rebaselines_trackers() {
+        let cfg = FlashConfig {
+            columns: 1,
+            rows: 1,
+            ..FlashConfig::DEFAULT
+        };
+        let mut a = FlashAnalyzer::new(cfg).unwrap();
+        let s = |luminance: f64| {
+            [RegionSample {
+                luminance,
+                red: 0.0,
+            }]
+        };
+        a.admit(0.0, &s(0.50)).unwrap();
+        a.admit(16.0, &s(0.52)).unwrap();
+        let ov = FlashOverlay {
+            luminance_change: 0.01,
+            max_flash_hz: 0.0,
+            ..FlashOverlay::DEFAULT
+        };
+        let reg = [OverlayRegion {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+            strength: 1.0,
+            mode: crate::overlay::MODE_DAMP_FLASH,
+            ..OverlayRegion::default()
+        }];
+        a.set_overlay(&ov, &reg).unwrap();
+        // A static frame must not trigger a spurious transition under the tighter threshold.
+        let r = a.admit(32.0, &s(0.52)).unwrap();
+        assert!(r.admitted);
+        assert!(!a.overlay_report().transition);
     }
 }

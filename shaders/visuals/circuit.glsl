@@ -25,7 +25,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     vec3 c = palRoleTrace(h + 0.15 * u.spectralCentroid, u);
     c = accentize(c, u.accent, 0.12);
 
-    float vign = smoothstep(1.45, 0.25, length(p));
+    float vign = (1.0 - smoothstep(0.25, 1.45, length(p)));
     vec3 glow = c * (trace * (0.18 + pulse * bright + bandv * 0.55) + node * (0.15 + bandv * 0.9 + u.onset * 0.8)) * vign;
 
     // Diagonal bus lanes for a more premium circuit-board read.

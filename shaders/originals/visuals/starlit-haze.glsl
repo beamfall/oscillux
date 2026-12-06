@@ -44,7 +44,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float r = length(fract(g) - off);
             float tw = 0.6 + 0.4 * sin(u.time * (0.4 + h * 0.8) + h * 40.0);
             vec3 sc3 = mix(vec3(0.8, 0.85, 1.0), glowC, 0.3);
-            col += sc3 * smoothstep(0.35, 0.0, r) * tw * (l == 0 ? 0.18 : 0.07);
+            col += sc3 * (1.0 - smoothstep(0.0, 0.35, r)) * tw * (l == 0 ? 0.18 : 0.07);
         }
     }
 

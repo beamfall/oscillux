@@ -79,14 +79,14 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
     float sheet = clamp(d / (0.8 * px) + 0.5, 0.0, 1.0);
     if (sheet > 0.0) {
         vec3 f = FROM(uv);
-        float ch = smoothstep(0.035, 0.0, d) * win;           // charring just ahead of the edge
+        float ch = (1.0 - smoothstep(0.0, 0.035, d)) * win;           // charring just ahead of the edge
         f *= 1.0 - 0.55 * ch;
         f += pc * luma(f) * 0.6 * ch;
         col = mix(col, f, sheet);
     }
     // the ember rim on both sides of the edge
     float ember = (exp(-abs(d) / 0.0016) + 0.35 * exp(-abs(d) / 0.006)) * win;
-    vec3 emc = mix(pc, comp, 0.25 * smoothstep(0.0, -0.01, d));
+    vec3 emc = mix(pc, comp, 0.25 * (1.0 - smoothstep(-0.01, 0.0, d)));
     col += emc * ember * (0.22 + 0.26 * beat) * (0.6 + 0.4 * sheet);
 
     // dust layers: fine motes (depth-sorted), then large near ones
@@ -126,7 +126,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
                 vec2 pos = cc + pdDrift(cc, age, w, sd, par) + jit;
                 vec2 dv = s - pos;
                 float k = 1.0;
-                float size = L == 0 ? (0.1 + 0.38 * pow(fract(h1 * 7.31), 2.0)) * smoothstep(0.0, 0.06, lt) : 0.2 + 0.12 * h2.x;
+                float size = L == 0 ? (0.1 + 0.38 * sq(fract(h1 * 7.31))) * smoothstep(0.0, 0.06, lt) : 0.2 + 0.12 * h2.x;
                 size *= 1.0 - lt * lt;
                 float rad = size * lcs;
                 float dq = length(dv);
@@ -145,7 +145,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
                 float rimL = smoothstep(0.55, 1.0, length(nl)) * k;     // lit edge of the sphere
                 vec3 c = base * (0.45 + 0.75 * dif) + pc * (0.05 + 0.25 * rimL * dif) * (0.3 + 1.5 * luma(base));
                 c += mix(pc, comp, 0.3 * h2.x) * hot * (0.25 + 0.45 * dif) * (0.7 + 0.3 * beat);
-                c += mix(pc, comp, h2.y) * (0.35 * glint * beat + 0.15 * pow(max(n.z, 0.0), 2.0) * dif * k);
+                c += mix(pc, comp, h2.y) * (0.35 * glint * beat + 0.15 * sq(max(n.z, 0.0)) * dif * k);
                 c *= 1.0 - 0.35 * lt;                         // cooling, receding
                 if (L == 1) {                                 // near bokeh: fades in, softly glowing
                     c = c * 0.7 + mix(pc, comp, 0.3 * h2.y) * (0.1 + 0.4 * luma(base));

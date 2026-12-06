@@ -122,7 +122,7 @@ float presentUnit(uint h) { return float(h >> 8u) * (1.0 / 16777216.0); }
 // otherwise round down to the code below white.
 float presentDither(float v, float levels, float tri, float rect) {
     float q = v * levels;
-    if (q < 1.0 / 1024.0 || q > levels - 1.0 / 1024.0) return q < 1.0 ? 0.0 : 1.0;
+    if (q < 1.0 / 1024.0 || q > levels - 1.0 / 1024.0) return q < 0.5 * levels ? 0.0 : 1.0;
     float r = q < 1.0 || q > levels - 1.0 ? rect : tri;
     return clamp(floor(q + 0.5 + pu.post0.w * r), 0.0, levels) / levels;
 }
@@ -244,10 +244,10 @@ void main() {
     vec3 s = grain > 0.0 ? presentContrast(c, flo, cap) : visual;
 #endif
 
-    // Exact piecewise sRGB encode.
+    // Exact piecewise sRGB encode (boolean select and clamped pow base avoid pow(0.0, ...) NaN).
     vec3 lo3 = s * 12.92;
-    vec3 hi3 = 1.055 * pow(s, vec3(1.0 / 2.4)) - 0.055;
-    vec3 e = mix(hi3, lo3, vec3(lessThanEqual(s, vec3(0.0031308))));
+    vec3 hi3 = 1.055 * pow(max(s, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055;
+    vec3 e = mix(hi3, lo3, lessThanEqual(s, vec3(0.0031308)));
     // On a fixed-point output, light-text pixels round down and dark-text pixels up, so the
     // stored value never crosses the bound. Other pixels take triangular dither of post0.w codes
     // (0 leaves the target's rounding): within one code of either end the noise is rectangular,
@@ -255,7 +255,7 @@ void main() {
     float levels = pu.overlay0.w;
     if (levels > 0.0) {
         if (light) e = floor(e * levels) / levels;
-        else if (dark) e = ceil(e * levels) / levels;
+        else if (dark) e = min(ceil(e * levels) / levels, 1.0);
         else if (pu.post0.w > 0.0) {
             float tri = presentUnit(hd.x) + presentUnit(hd.y) - 1.0, rect = presentUnit(hd.x) - 0.5;
             e = vec3(presentDither(e.r, levels, tri, rect), presentDither(e.g, levels, tri, rect),

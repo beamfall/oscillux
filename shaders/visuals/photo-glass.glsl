@@ -74,6 +74,6 @@ vec3 visual(vec2 uv, VisualUniforms u) {
 
     // below-floor darkening keeps the mirror moody
     col *= 1.0 - 0.45 * (1.0 - smoothstep(floorY - 0.55, floorY, p.y));
-    col *= 0.42 + 0.58 * smoothstep(1.70, 0.55, length(p));
+    col *= 0.42 + 0.58 * (1.0 - smoothstep(0.55, 1.70, length(p)));
     return col; // LINEAR HDR — post chain tonemaps
 }

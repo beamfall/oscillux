@@ -141,7 +141,7 @@ SfEv sfEventAt(float z) {
     E.len = E.type < 0.5 ? 260.0 : E.type < 1.5 ? 300.0 : E.type < 2.5 ? 300.0 : E.type < 3.5 ? 240.0 : E.type < 4.5 ? 260.0 : 280.0;
     E.zs = k < 0.5 ? 380.0 : (k + 0.12 + 0.6 * E.h) * SF_ESLOT;
     E.e = (z - E.zs) / E.len;
-    E.fade = smoothstep(0.0, 0.12, E.e) * smoothstep(1.0, 0.88, E.e);
+    E.fade = smoothstep(0.0, 0.12, E.e) * (1.0 - smoothstep(0.88, 1.0, E.e));
     float za = E.zs + (E.type < 1.5 ? 250.0 : 160.0);
     vec3 lane = sfPath(za);
     E.pos = E.type < 0.5 ? vec3(E.side * 4.5, 1.3, 0.0)
@@ -419,7 +419,7 @@ vec3 sfNebula(vec2 s, vec3 ro, float rush, SfPal P, VisualUniforms u, float deta
     // builds and bursts let the warm emission spread through the gas
     float hot = smoothstep(0.45, 0.68, wq.y + 0.25 * gas + 0.14 * rush + 0.06 * u.bassImpact);
     vec3 c = mix(cool, warm * warm * 0.9, hot);
-    c += teal * 0.25 * smoothstep(0.5, 0.0, abs(hot - 0.5) * 2.0) * (1.0 - hot);
+    c += teal * 0.25 * (1.0 - smoothstep(0.0, 0.5, abs(hot - 0.5) * 2.0)) * (1.0 - hot);
     // hot cores where the gas is densest
     float core = pow(saturate((gas - 0.55) * 3.0), 3.0);
     c += mix(vec3(1.2, 0.85, 0.6), sfPeak(P, 0.4 + wq.x * 0.2, u), 0.4) * core * 0.6;
@@ -477,7 +477,7 @@ float sfPlanet(float k, vec3 ro, vec3 rd, vec3 sunDir, float pxa, SfPal P, Visua
         vec3 surf = mix(mix(c1, w1, warmth), mix(c2, w2, warmth), bands) * 0.85;
         // a storm eye on some worlds
         vec2 se = vec2(lat - 0.25, lon - 0.3);
-        surf = mix(surf, w1 * 1.1, smoothstep(0.08, 0.0, length(se * vec2(2.0, 1.0))) * step(0.5, look.w));
+        surf = mix(surf, w1 * 1.1, (1.0 - smoothstep(0.0, 0.08, length(se * vec2(2.0, 1.0)))) * step(0.5, look.w));
         float ndl = dot(n, sunDir);
         float dif = saturate(ndl);
         float wrapL = saturate(ndl * 0.5 + 0.5);
@@ -490,7 +490,7 @@ float sfPlanet(float k, vec3 ro, vec3 rd, vec3 sunDir, float pxa, SfPal P, Visua
         col = surf * SF_SUN * (1.6 * dif * rsh) + sfFog(P, 0.6, u) * 0.01;
         col += surf * sfPal(P, 0.6) * 0.02 * (1.0 - dif) * look.x;
         // atmosphere: a scattering rim that wraps onto the lit side
-        float fr = pow(1.0 - saturate(dot(n, -rd)), 2.0);
+        float fr = sq(1.0 - saturate(dot(n, -rd)));
         col += atm * fr * (0.06 + 2.6 * wrapL * wrapL * wrapL);
         col += SF_SUN * pow(saturate(dot(reflect(rd, n), sunDir)), 40.0) * 0.2 * rsh;
         // terminator glow
@@ -744,8 +744,8 @@ vec3 sfShadeSkiff(vec3 q, vec3 nq, vec3 n, vec3 rd, vec3 sunDir, float spin, flo
         c = alb * SF_SUN * (2.2 * dif) + alb * fill * 0.45 + SF_SUN * (pow(sp, 70.0) * 1.4 + pow(sp, 12.0) * 0.08);
         c += sfPal(P, 0.55 + 0.35 * fre) * fre * 0.18;
         float vein = pow(saturate(1.0 - abs(sin(q.z * 3.2 + 1.6 * sin(q.x * 2.4)))), 18.0) * smoothstep(0.0, 0.25, q.y);
-        float seam = smoothstep(0.05, 0.0, abs(q.y + 0.02 * q.z)) * step(abs(q.x), 1.3);
-        float eye = smoothstep(2.4, 3.1, q.z) * smoothstep(0.22, 0.0, abs(q.y + 0.12)) * smoothstep(0.5, 0.2, abs(q.x));
+        float seam = (1.0 - smoothstep(0.0, 0.05, abs(q.y + 0.02 * q.z))) * step(abs(q.x), 1.3);
+        float eye = smoothstep(2.4, 3.1, q.z) * (1.0 - smoothstep(0.0, 0.22, abs(q.y + 0.12))) * (1.0 - smoothstep(0.2, 0.5, abs(q.x)));
         c += glow * (vein * 0.25 * (0.5 + bassL) + seam * 0.9 + eye * 2.2);
     }
     return c;
@@ -773,7 +773,7 @@ vec3 sfShadeWreck(vec3 q, vec3 nq, vec3 n, vec3 rd, vec3 sunDir, SfPal P, Visual
     float edge = pow(1.0 - ndv, 4.0);
     c += SF_SUN * edge * saturate(ndl + 0.3) * 0.6 + sfRim(P, 0.7, u) * edge * saturate(-ndl) * 0.2;
     float wz = q.z * 1.5;
-    float win = side * smoothstep(0.09, 0.05, abs(q.y - 0.3)) * smoothstep(0.35, 0.3, abs(fract(wz) - 0.5)) *
+    float win = side * (1.0 - smoothstep(0.05, 0.09, abs(q.y - 0.3))) * (1.0 - smoothstep(0.3, 0.35, abs(fract(wz) - 0.5))) *
                 step(0.55, hash31(vec3(floor(wz), sign(q.x), 5.0))) * step(q.z, 1.2);
     c += vec3(1.0, 0.62, 0.3) * win * 1.4 * (0.8 + 0.2 * sin(mod(u.time, 600.0) * 7.0 + floor(wz)));
     return c;
@@ -831,7 +831,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float whr = 1.0;
         float whA = 0.0;
         if (evType > 2.5 && evType < 3.5) {
-            float open = smoothstep(0.0, 0.3, E.e) * smoothstep(1.0, 0.7, E.e);
+            float open = smoothstep(0.0, 0.3, E.e) * (1.0 - smoothstep(0.7, 1.0, E.e));
             vec2 whC = vec2(E.side * (0.07 + 0.1 * E.h2), -0.06 + 0.12 * fract(E.h2 * 7.3));
             whR = 0.055 * open;
             vec2 wd = s - whC;
@@ -875,8 +875,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
         // the star: a hot core, a warm halo and an anamorphic streak
         float sd = saturate(dot(rd, sunDir));
-        col += vec3(3.0, 2.6, 2.2) * pow(sd, 1400.0) * 3.0;
-        col += SF_SUN * pow(sd, 60.0) * 0.45 * (1.0 - 0.6 * dust);
+        col += vec3(3.0, 2.6, 2.2) * safePow(sd, 1400.0) * 3.0;
+        col += SF_SUN * safePow(sd, 60.0) * 0.45 * (1.0 - 0.6 * dust);
         col += SF_SUN * pow(sd, 8.0) * 0.04;
         float sz = dot(sunDir, fw);
         if (sz > 0.05) {
@@ -963,7 +963,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             X = cos(yw) * X - sin(yw) * f;
             f = f2;
             vec3 Y = cross(f, X);
-            float bank = E.side * 0.5 * smoothstep(0.2, 0.5, E.e) * smoothstep(0.95, 0.6, E.e);
+            float bank = E.side * 0.5 * smoothstep(0.2, 0.5, E.e) * (1.0 - smoothstep(0.6, 0.95, E.e));
             float cb = cos(bank);
             float sb = sin(bank);
             Bm = mat3(cb * X + sb * Y, cb * Y - sb * X, f);

@@ -91,7 +91,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
 
         // Brightness envelope: fade in from singularity, fade out past edge
         float bright = smoothstep(0.0, 0.30, depth)
-                     * smoothstep(1.0, 0.72, depth)
+                     * (1.0 - smoothstep(0.72, 1.0, depth))
                      * (0.65 + h3 * 0.35) * (0.85 + specBend * 0.15 + swell * 0.08);
 
         // Core falloff along the streak: quartic, so the bright core has a crisp edge and the
@@ -153,7 +153,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
             float t   = max(dot(p, dir), 0.0);
             float dd  = length(p - dir * t);
             float filament = 0.0003 / max(dd * dd * 400.0 + dd, 0.0006);
-            filament *= smoothstep(0.8, 0.1, t) * swell * saturate(u.flux + 0.3) * 0.8;
+            filament *= (1.0 - smoothstep(0.1, 0.8, t)) * swell * saturate(u.flux + 0.3) * 0.8;
             col += mix(palNeon(ha + 0.15), vec3(0.8, 0.85, 1.0), 0.4) * filament;
         }
     }

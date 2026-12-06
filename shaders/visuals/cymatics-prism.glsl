@@ -52,9 +52,9 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     float outer = ring(r, 0.66 + push * 0.045, 0.004);
     col += prismCol(a01 + 0.33, u) * aperture * 2.0;
     col += prismCol(a01, u) * outer * (0.55 + 0.5 * u.bass + swell * 0.9);
-    float beam = exp(-abs(p.y) * 42.0) * smoothstep(0.92, 0.10, abs(p.x)) * (0.04 + 0.12 * u.bass + swell * 0.22);
+    float beam = exp(-abs(p.y) * 42.0) * (1.0 - smoothstep(0.10, 0.92, abs(p.x))) * (0.04 + 0.12 * u.bass + swell * 0.22);
     col += prismCol(a01 + 0.08, u) * beam;
-    col *= smoothstep(1.25, 0.42, r);
+    col *= (1.0 - smoothstep(0.42, 1.25, r));
     col = feedbackTrail(col, uv, min(u.trailDecay, 0.86), 0.0025 + 0.003 * push, 0.003);
     return col; // LINEAR HDR — post chain tonemaps
 }

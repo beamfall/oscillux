@@ -183,8 +183,8 @@ final class SyntheticSource {
     private var sampler: ReactionSampler
     private var fed = 0
     private(set) var steps = 0
-    /// The media time of the last sampled step within the loop, ms.
-    var mediaMs: Double { (Double(steps - 1) * 1000 / 60).truncatingRemainder(dividingBy: SyntheticSource.loopMs) }
+    /// The media time of the last sampled step within the loop, ms, or nil before the first step.
+    var mediaMs: Double? { steps > 0 ? (Double(steps - 1) * 1000 / 60).truncatingRemainder(dividingBy: SyntheticSource.loopMs) : nil }
 
     init() throws {
         (analyzer, sampler) = try SyntheticSource.preroll(pcm)

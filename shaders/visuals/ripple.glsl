@@ -87,7 +87,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         ageFade *= smoothstep(0.0, 0.08, phase);
 
         // Beat heat stays on the newborn ring near the centre (small area).
-        float birthAge  = smoothstep(0.22, 0.0, phase);
+        float birthAge  = (1.0 - smoothstep(0.0, 0.22, phase));
         float heat      = birthAge * swell;
 
         float brightness = (lineMask + halo) * ageFade * sustain * (1.0 + heat * 0.5);

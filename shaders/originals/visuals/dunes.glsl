@@ -197,7 +197,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec3 lit = sand * sunCol * dif * sh * 1.6 + sandShade * shadeCol * 0.38 * (0.85 + 0.1 * rpl * rf)
                  + sand * sunCol * 0.025 * (1.0 - dif * sh) * (0.6 + 0.4 * n.y);
         // glossy sheen: the backlit sand mirrors the sun
-        vec3 hv = normalize(sunDir - rd);
+        vec3 hv = safeNorm(sunDir - rd);
         float spec = pow(saturate(dot(n, hv)), 36.0);
         lit += sunCol * spec * (0.25 + 0.5 * sh) * 0.8 * exp(-t * 0.008);
 
@@ -239,7 +239,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // blown sand glowing in the low sun, streaked by the wind
     float sw = 0.3 + 1.2 * vnoise(vec2(p.x * 7.0 - tm * 2.5, p.y * 4.0 + tm * 0.5));
     col += dnPalStill(0.62, u) * vec3(1.3, 0.8, 0.5) * spray * sw * (0.12 + 0.06 * u.level + 0.04 * u.bass)
-         * (0.4 + 1.2 * pow(saturate(dot(rd, sunDir)), 2.0));
+         * (0.4 + 1.2 * sq(saturate(dot(rd, sunDir))));
     // the low sun's glare spills softly over the dunes
     col += dnPalStill(0.6, u) * pow(saturate(dot(rd, sunDir)), 40.0) * (0.2 + 0.03 * u.level);
     return col; // LINEAR HDR — post chain tonemaps

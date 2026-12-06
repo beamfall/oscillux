@@ -37,7 +37,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // smoke: warped wisps rising and thinning
     vec2 sq = vec2(x * 2.0, y * 1.5 - rise * 3.0);
     float smoke = fbm(sq + 0.8 * vec2(fbm(sq + 1.7), fbm(sq + 5.2)));
-    float wisp = smoothstep(0.55, 0.8, smoke) * smoothstep(0.85, 0.15, y) * smoothstep(bed, bed + 0.12, y);
+    float wisp = smoothstep(0.55, 0.8, smoke) * (1.0 - smoothstep(0.15, 0.85, y)) * smoothstep(bed, bed + 0.12, y);
     col += mix(cool, warm, 0.5) * wisp * 0.025;
 
     // sparks: a few small points rising on a lazy zigzag, fading with height

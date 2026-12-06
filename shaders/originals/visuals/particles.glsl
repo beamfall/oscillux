@@ -52,7 +52,7 @@ vec4 ptHash41(float p) {
 float ptBokeh(float d, float r, float sharp) {
     float aa = 0.12 * r;
     float body = 1.0 - smoothstep(r - aa, r + aa, d);
-    float rim = exp(-pow((d - r * 0.84) / max(r * 0.13, 1e-4), 2.0)) * body;
+    float rim = exp(-sq((d - r * 0.84) / max(r * 0.13, 1e-4))) * body;
     float hot = exp(-d * d / max(r * r * 0.08, 1e-8));
     float halo = exp(-d * d / max(r * r * 2.5, 1e-8)) * 0.12;
     return body * (0.5 + 0.3 * sharp) + rim * 0.4 * (1.0 - sharp) + hot * sharp * 5.0 + halo;
@@ -127,7 +127,7 @@ vec3 ptShell(vec3 ro, vec3 rd, vec3 fw, vec4 geo, vec4 mot, vec4 lens, vec3 c0, 
             vec3 pc = mix(c0, c1, smoothstep(0.1, 0.9, hy));
             pc = mix(pc, vec3(2.4, 2.1, 1.8) * luma(pc) + pc, hotP * 0.6);
             // the beat's ignition front sweeping up the column
-            float wv = exp(-pow((py - wave.x) * 3.2, 2.0)) * wave.y;
+            float wv = exp(-sq((py - wave.x) * 3.2)) * wave.y;
             pc = mix(pc, cHot, saturate(wv * 0.4));
             float gain = lens.z * edge * (0.6 + 0.8 * h.w) * sz * sz / (rw * rw) * (1.0 + 0.5 * wv);
             // the tail fades behind the head
@@ -230,7 +230,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         if (!onFloor || tca < tf) {
             float rise = vnoise(vec2(yat * 2.6 - flow * 2.0, dax * 3.0 + 1.7));
             float lit = (0.9 + 0.25 * u.level + 0.08 * eb) * span * (0.55 + 0.9 * rise)
-                      * (1.0 + 0.6 * wave.y * exp(-pow((yat - wave.x) * 2.5, 2.0)));
+                      * (1.0 + 0.6 * wave.y * exp(-sq((yat - wave.x) * 2.5)));
             col += peakWhite(coreCol, 0.25) * exp(-dax * dax * 45.0) * 0.22 * lit;
             col += coreCol * (exp(-dax * dax * 8.0) * 0.12 + exp(-dax * dax * 1.0) * 0.03) * lit;
         }
@@ -244,7 +244,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float fr = length(fpos.xz);
         float eb = bandAt(u, 0.06);
         vec3 pool = coreCol * (0.8 + 0.2 * u.level + 0.08 * eb) / (fr * fr * 1.5 + 0.25)
-                  + palVisual(0.45, u) * 0.3 / (pow(fr - 1.2 * burst, 2.0) * 3.0 + 0.4);
+                  + palVisual(0.45, u) * 0.3 / (sq(fr - 1.2 * burst) * 3.0 + 0.4);
         float spec = 0.7 + 0.3 * vnoise(fpos.xz * 3.3);
         vec3 flo = pool * 0.03 * spec * exp(-tf * 0.06) * pulse + refl * fres * 2.4
                   + palVisual(0.6, u) * 0.006 * exp(-rrd.y * 9.0) * fres * 2.0;
