@@ -115,9 +115,10 @@ visual its own values; the originals take the defaults.
 | `vignette` | 0 to 1 | 0 | edge darkening strength |
 | `grain` | 0 to 0.25 | 0 | film-grain amplitude (`post0.z`; 0 under reduced motion) |
 
-The present pass's bloom prefilter still uses a fixed threshold of 1 and the pass has no
-vignette, so `bloomThreshold` and `vignette` are for hosts with their own post chain until the
-pass reads them. `bundle-hosts.mjs` copies `post` into each bundled visual.
+The present pass implements `vignette` via `post1.y` (linear-light radial edge attenuation
+before temporal damping and contrast) and `bloom.glsl` accepts per-visual `bloomThreshold` via
+`BloomBlock.bloom0.z` (`presentBloom` / `presentPostFromVisual` in `tools/shader/present.mjs`).
+`bundle-hosts.mjs` copies `post` into each bundled visual.
 
 The catalog fields are data a host lists a visual with, passed through to the release legs'
 `catalog.json` and reaching no shader. `name`, `blurb`, `tier`, `input`, `overlay` and `calm` come
@@ -300,13 +301,15 @@ the library's xorshift-multiply mixer) of (pixel, frame seed). Within one code o
 the dither is rectangular, and within 1/1024 code it snaps to the end, so pure black and white
 stay exact.
 
-The 368-byte block ends in `post0` (bloom, aberration, grain, dither in codes) and `post1.x` (the
-frame seed). Bloom reads the scene at texture 4, and the pass reads it only when `post0.x > 0`.
-`shaders/present/bloom.glsl` builds that texture in three stages: a prefilter (soft threshold 1,
-knee 0.5, Karis-weighted 13-tap) into L0 at half size, four 13-tap downsamples to L4, then four
-9-tap tent upsamples additively blended back into L0. `PRESENT_BLOOM_GRAPH` in `tools/shader/present.mjs` gives the
-graph. Reduced motion turns grain off and uploads `trailDecay` 0. Hosts leave bloom, aberration and
-grain at 0 for now.
+The 368-byte block ends in `post0` (bloom, aberration, grain, dither in codes) and `post1`
+(`post1.x` frame seed, `post1.y` radial vignette strength in `[0, 1]`).
+Bloom reads the scene at texture 4, and the pass reads it only when `post0.x > 0`.
+`shaders/present/bloom.glsl` builds that texture in three stages: a prefilter (configurable
+soft threshold via `BloomBlock.bloom0.z`, default 1, knee 0.5, Karis-weighted 13-tap) into L0 at
+half size, four 13-tap downsamples to L4, then four 9-tap tent upsamples additively blended back
+into L0. `PRESENT_BLOOM_GRAPH`, `presentBloom`, and `presentPostFromVisual` in
+`tools/shader/present.mjs` expose the graph and visual `post` packing. Reduced motion turns
+grain off and uploads `trailDecay` 0. Hosts leave default host-test bloom, aberration and grain at 0 for now.
 
 `tools/shader/present-model.mjs` is a standard-library model of the colour path.
 `make present-v2-check` (in `make gate`) runs `test-present-v2.mjs` on the model and the shader
