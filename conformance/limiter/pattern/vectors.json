@@ -1,0 +1,142 @@
+{
+  "description": "Spatial-pattern photosensitivity conformance vectors (tools/shader/limiter-pattern.mjs).",
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "name": "uniform-white",
+      "width": 480,
+      "height": 270,
+      "generator": "solid",
+      "params": { "r": 255, "g": 255, "b": 255 },
+      "expect": {
+        "exceeds": false,
+        "maxAreaMax": 0,
+        "expectedOrientation": "none"
+      }
+    },
+    {
+      "name": "smooth-gradient",
+      "width": 480,
+      "height": 270,
+      "generator": "gradient-x",
+      "params": {},
+      "expect": {
+        "exceeds": false,
+        "maxAreaMax": 0,
+        "expectedOrientation": "none"
+      }
+    },
+    {
+      "name": "few-stripes-3-pairs",
+      "width": 480,
+      "height": 270,
+      "generator": "vertical-stripes",
+      "params": { "halfPeriod": 4, "pairs": 3, "hi": 255, "lo": 0, "bg": 0 },
+      "expect": {
+        "exceeds": false,
+        "maxAreaMax": 0,
+        "expectedOrientation": "none"
+      }
+    },
+    {
+      "name": "low-contrast-stripes",
+      "width": 480,
+      "height": 270,
+      "generator": "vertical-stripes",
+      "params": { "halfPeriod": 4, "hi": 145, "lo": 110, "bg": 110 },
+      "expect": {
+        "exceeds": false,
+        "maxAreaMax": 0,
+        "expectedOrientation": "none"
+      }
+    },
+    {
+      "name": "vertical-grating-exceeds",
+      "width": 480,
+      "height": 270,
+      "generator": "vertical-stripes",
+      "params": { "halfPeriod": 4, "hi": 255, "lo": 0 },
+      "expect": {
+        "exceeds": true,
+        "maxAreaMin": 0.9,
+        "orientationMin": { "vertical": 0.9 },
+        "expectedOrientation": "vertical"
+      }
+    },
+    {
+      "name": "horizontal-grating-exceeds",
+      "width": 480,
+      "height": 270,
+      "generator": "horizontal-stripes",
+      "params": { "halfPeriod": 4, "hi": 255, "lo": 0 },
+      "expect": {
+        "exceeds": true,
+        "maxAreaMin": 0.9,
+        "orientationMin": { "horizontal": 0.9 },
+        "expectedOrientation": "horizontal"
+      }
+    },
+    {
+      "name": "diag45-grating-exceeds",
+      "width": 480,
+      "height": 270,
+      "generator": "diag45-stripes",
+      "params": { "step": 6, "hi": 255, "lo": 0 },
+      "expect": {
+        "exceeds": true,
+        "maxAreaMin": 0.8,
+        "orientationMin": { "diag45": 0.8 },
+        "expectedOrientation": "diag45"
+      }
+    },
+    {
+      "name": "diag135-grating-exceeds",
+      "width": 480,
+      "height": 270,
+      "generator": "diag135-stripes",
+      "params": { "step": 6, "hi": 255, "lo": 0 },
+      "expect": {
+        "exceeds": true,
+        "maxAreaMin": 0.8,
+        "orientationMin": { "diag135": 0.8 },
+        "expectedOrientation": "diag135"
+      }
+    },
+    {
+      "name": "checkerboard-exceeds",
+      "width": 480,
+      "height": 270,
+      "generator": "checkerboard",
+      "params": { "cellW": 4, "cellH": 4, "hi": 255, "lo": 0 },
+      "expect": {
+        "exceeds": true,
+        "maxAreaMin": 0.9,
+        "orientationMin": { "vertical": 0.9, "horizontal": 0.9 }
+      }
+    },
+    {
+      "name": "small-area-grating-safe",
+      "width": 480,
+      "height": 270,
+      "generator": "box-vertical-stripes",
+      "params": { "x0": 200, "y0": 110, "boxW": 72, "boxH": 36, "halfPeriod": 3, "hi": 255, "lo": 0, "bg": 0 },
+      "expect": {
+        "exceeds": false,
+        "maxAreaMin": 0.05,
+        "maxAreaMax": 0.25,
+        "expectedOrientation": "vertical"
+      }
+    },
+    {
+      "name": "white-noise-safe",
+      "width": 480,
+      "height": 270,
+      "generator": "white-noise",
+      "params": { "seed": 123456789 },
+      "expect": {
+        "exceeds": false,
+        "maxAreaMax": 0.05
+      }
+    }
+  ]
+}

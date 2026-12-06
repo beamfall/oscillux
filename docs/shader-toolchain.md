@@ -131,7 +131,9 @@ for each param the body does not read, for hosts that list all three. `safety` i
 them: `{maxFlashHz, maxRedFlashHz, maxLuminanceDelta, textSafeZone}`, measured from the shipped
 bodies by `limiter-red-audit.mjs --write-safety` and checked by `make visual-safety-check`. The
 flash rates are in [0, 30], the luminance delta in [0, 1], and `textSafeZone` is `none`,
-`center` or `upper`. Spatial patterns are not measured. The optional top-level
+`center` or `upper`. Spatial-pattern photosensitivity (periodic high-contrast gratings across
+vertical, horizontal, and diagonal axes) is checked separately by `tools/shader/limiter-pattern.mjs`
+and `conformance/limiter/pattern/` and reported via `limiter-red-audit.mjs` (`--max-pattern-frames`). The optional top-level
 `catalogOrder` lists every visual id once, in the order a catalog shows them; without it the
 order is the manifest's. The reference set carries the fields for all 63 visuals: the 61
 imported ones in the order of the imported catalog (its `catalog.json`, then
@@ -337,7 +339,7 @@ adds timing at 1920x1080 and writes contact sheets to `out/present-v2`.
 | Command | Needs | Does |
 |---|---|---|
 | `node tools/shader/emit.mjs <manifest> [--out DIR] [--msl] [--hlsl]` | node; with `--msl` or `--hlsl`, glslangValidator and spirv-cross | writes the shaders and prints their sha256s |
-| `make shader-test` (in `make gate`) | node | example set against `conformance/shader/examples`, the uniform schema checks, manifest and prelude rejection, the pass-list examples and rejections, and a `watch.mjs --once --no-render` run |
+| `make shader-test` (in `make gate`) | node | example set against `conformance/shader/examples`, the uniform schema checks, manifest and prelude rejection, preset v2 / modulation checks, spatial-pattern conformance, the pass-list examples and rejections, and a `watch.mjs --once --no-render` run |
 | `make shader-verify [SHADER_MANIFEST=…]` | pinned glslangValidator and spirv-cross, Xcode; optionally FXC or DXC | validates every `vulkan` shader, compiles every `msl` shader with `xcrun metal`, and checks every `hlsl` shader (below) |
 | `node tools/shader/passes.mjs <pass-list>... [--manifest M]` (in `make gate` through `test-passes.mjs`) | node | validates pass lists; exits 1 on the first invalid one |
 | `make shader-watch [SHADER_MANIFEST=…] [WATCH_ARGS=…]` (dev only, not in `make gate`) | as `shader-render` | `watch.mjs`, below |
