@@ -260,9 +260,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             // ---- label: matte printed paper, turning ----
             vec3 lc = mix(P.a, P.b, 0.1 + 0.25 * sin(tm * 0.11));
             float printRing = smoothstep(0.004 + pix, 0.0, abs(r - 0.29)) + smoothstep(0.003 + pix, 0.0, abs(r - 0.2));
-            float arcs = step(0.5, fract(ang * 1.2732395)) * smoothstep(0.004, 0.0, abs(r - 0.245) - 0.018);
+            float arcs = step(0.5, fract(ang * 1.2732395)) * (1.0 - smoothstep(0.0, 0.004, abs(r - 0.245) - 0.018));
             float blocks = step(0.62, vnoise(vec2(cs.x * 9.0 + cs.y * 3.0, r * 60.0)))
-                         * smoothstep(0.004, 0.0, abs(r - 0.12) - 0.035);
+                         * (1.0 - smoothstep(0.0, 0.004, abs(r - 0.12) - 0.035));
             float diff = 0.25 + 0.75 * saturate(dot(Lk, vec3(0.0, 1.0, 0.0)));
             col = lc * diff * 0.35 * level;
             col += peakWhite(lc, 0.5) * (printRing + arcs * 0.6 + blocks * 0.5) * 0.25 * level;
@@ -295,14 +295,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float expo = mix(900.0, 260.0, blur);
             float warp = 0.15 * (0.035 * cs.y + 0.015 * (cs.x * cs.x - cs.y * cs.y));
             T = normalize(T + vec3(0.0, warp, 0.0));
-            vec3 Hk = normalize(Lk + V);
-            vec3 Ho = normalize(Lo + V);
-            vec3 Hf = normalize(Lf + V);
+            vec3 Hk = safeNorm(Lk + V);
+            vec3 Ho = safeNorm(Lo + V);
+            vec3 Hf = safeNorm(Lf + V);
             // Divide by the half vector's horizontal length: when a light sits straight
             // behind the record its streak would otherwise widen over the whole disc.
             float to = dot(T, Ho) * 0.7 / max(length(Ho.xz), 0.4);
             float ao = exp(-to * to * expo * 0.4);
-            vec3 Hr = normalize(Lr + V);
+            vec3 Hr = safeNorm(Lr + V);
             float tk = dot(T, Hk) * 0.7 / max(length(Hk.xz), 0.4);
             float trr = dot(T, Hr) * 0.7 / max(length(Hr.xz), 0.4);
             float tf = dot(T, Hf) * 0.7 / max(length(Hf.xz), 0.4);
@@ -374,7 +374,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
                 float ca = atan2_(cp.z, cp.x) - spin;
                 float dotsA = fract(ca / 6.2831853 * 90.0) - 0.5;
                 float row = abs(cp.y + 0.03) - 0.008;
-                float dots = smoothstep(0.25, 0.1, abs(dotsA)) * smoothstep(0.004, 0.0, row);
+                float dots = (1.0 - smoothstep(0.1, 0.25, abs(dotsA))) * (1.0 - smoothstep(0.0, 0.004, row));
                 vec3 cn = vec3(cp.x, 0.0, cp.z) / VY_PLATTER;
                 float lit = 0.1 + 0.9 * saturate(dot(cn, Lk));
                 col = vec3(0.03, 0.03, 0.035) * lit + trace * dots * (1.2 + 1.0 * pulse);

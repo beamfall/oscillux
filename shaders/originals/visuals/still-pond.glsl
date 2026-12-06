@@ -68,7 +68,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float r = length(d);
         float disc = smoothstep(rad, rad - 0.006, r);
         // the notch: a thin wedge from the rim to the centre
-        disc *= 1.0 - smoothstep(0.09, 0.05, abs(w)) * smoothstep(0.0, rad * 0.15, r);
+        disc *= 1.0 - (1.0 - smoothstep(0.05, 0.09, abs(w))) * smoothstep(0.0, rad * 0.15, r);
         float vein = 0.9 + 0.1 * sin(w * 9.0);
         vec3 padC = leaf * 0.03 * vein * (0.7 + 0.3 * smoothstep(rad, 0.0, r));
         float face = saturate(dot(d / max(r, 1e-3), normalize(g - c)));

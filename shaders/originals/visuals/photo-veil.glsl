@@ -141,7 +141,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 v = -rd;
     vec3 L = normalize(vec3(-0.85, 0.35, -0.40));     // raking key light from the left
     vec3 Lb = normalize(vec3(0.3, 0.2, 1.0));         // aurora glow from behind
-    vec3 hv = normalize(L + v);
+    vec3 hv = safeNorm(L + v);
     int n = osSteps(5.0, 12.0, detail);
 
     // the photo's key colour from nine fixed taps, weighted toward saturated
@@ -187,7 +187,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec3 g = pvWave(P.xy, dw, s, pkk, amp * 1.2, u);
         vec3 nr = normalize(vec3(g.y, g.z, -1.0));
         float ndv = abs(dot(nr, v));
-        float flank = pow(1.0 - ndv, 2.0);
+        float flank = sq(1.0 - ndv);
         float bnd = mix(lv, bandAt(u, saturate(0.5 + P.x * 0.16)), 0.25);
         // the curtains of light: brightest on fold flanks, rising toward the hem
         float curtain = smoothstep(-3.0, 0.2, -P.y) * 0.6 + 0.4;
@@ -249,7 +249,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             + exp(-abs(hd) * 10.0) * (0.06 + 0.1 * hemB));
 
 
-    col *= 0.45 + 0.55 * smoothstep(2.3, 0.7, length(p));
+    col *= 0.45 + 0.55 * (1.0 - smoothstep(0.7, 2.3, length(p)));
     return col; // LINEAR HDR — post chain tonemaps
 }
 

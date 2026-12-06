@@ -64,6 +64,6 @@ vec3 visual(vec2 uv, VisualUniforms u) {
              * (0.45 + 1.5 * b + 1.6 * lift + 0.6 * u.onset) * fog;
     }
 
-    col *= 0.45 + 0.55 * smoothstep(1.75, 0.55, length(p));
+    col *= 0.45 + 0.55 * (1.0 - smoothstep(0.55, 1.75, length(p)));
     return col; // LINEAR HDR — post chain tonemaps
 }

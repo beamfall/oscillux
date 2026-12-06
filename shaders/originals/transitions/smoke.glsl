@@ -32,7 +32,7 @@ vec2 smWarp(vec2 q, float t) {
 // density of a bank at along-travel offset xb, given the billow value n
 float smShape(float xb, float n) {
     float lump = (n - 0.5) * 0.5;
-    float prof = smoothstep(0.16, -0.1, xb + lump) * smoothstep(-1.0, -0.3, xb + 0.5 * lump);
+    float prof = (1.0 - smoothstep(-0.1, 0.16, xb + lump)) * smoothstep(-1.0, -0.3, xb + 0.5 * lump);
     return (prof * 1.5 - 0.6 + (n - 0.5) * 1.8) * smoothstep(0.0, 0.1, prof);
 }
 
@@ -86,7 +86,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
     float Df = 0.0;
     if (a - Xf > -1.75 && a - Xf < 0.6) {
         float nf = smSoft(vec2(a * 0.6 - 0.25 * Xf, b * 1.4) * 1.6 + vec2(sd * 9.0, 2.0 + 0.4 * t));
-        Df = smoothstep(0.25, -0.35, a - Xf + 0.6 * (nf - 0.5)) * smoothstep(-1.4, -0.4, a - Xf);
+        Df = (1.0 - smoothstep(-0.35, 0.25, a - Xf + 0.6 * (nf - 0.5))) * smoothstep(-1.4, -0.4, a - Xf);
         Df = clamp(Df * (0.25 + 1.1 * nf) - 0.08, 0.0, 1.0) * win;
     }
 
@@ -96,13 +96,13 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
     float nn = 0.0, Dn = 0.0;
     if (abs(a - Xn) < 0.6) {
         nn = smSoft(qn);
-        Dn = smoothstep(0.5, 0.78, nn) * smoothstep(0.45, 0.0, abs(a - Xn) - 0.12) * win;
+        Dn = smoothstep(0.5, 0.78, nn) * (1.0 - smoothstep(0.0, 0.45, abs(a - Xn) - 0.12)) * win;
     }
 
     // the frames behind, bent slightly by the thin smoke
     float thin = D * (1.0 - D) * 4.0;
     vec2 off = (Lg * (D2 - D) * 0.025 + nrm * (n - 0.5) * 0.012 * thin + w * Dn * 0.01) * win / sa;
-    float cut = smoothstep(-0.2, -0.3, xb + 0.3 * (n - 0.5));   // 1 = the new frame
+    float cut = (1.0 - smoothstep(-0.3, -0.2, xb + 0.3 * (n - 0.5)));   // 1 = the new frame
     vec2 st = clamp(uv + off, 0.0, 1.0);
     vec3 bg = vec3(0.0);
     if (cut < 1.0) bg = FROM(st);
@@ -111,7 +111,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
     vec2 sct = clamp(uv - Lg * 0.06 / sa, 0.0, 1.0);
     vec3 scat = mix(FROM(sct), TO(sct), cut);
     // the bank's shadow falls just ahead of it
-    bg *= 1.0 - 0.32 * smoothstep(0.4, 0.0, xb) * smoothstep(-0.5, 0.0, xb) * win;
+    bg *= 1.0 - 0.32 * (1.0 - smoothstep(0.0, 0.4, xb)) * smoothstep(-0.5, 0.0, xb) * win;
 
     // palette key light and its complement
     vec3 pc = suppressGreenCast(palRoleRim(0.3 + 0.4 * sd, u));

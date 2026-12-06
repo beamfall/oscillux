@@ -44,7 +44,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
     vec2 rs = s - S;
     float al = dot(rs, dir), ac = dot(rs, nrm);
     float fc = al + 0.3 * ac * ac + 0.015 * sin(ac * 17.0 + 4.0 * p + sd * 9.0);
-    float rev = smoothstep(0.03, -0.09, fc);
+    float rev = (1.0 - smoothstep(-0.09, 0.03, fc));
     rev = max(rev, smoothstep(0.9, 1.0, p));
     float fg = exp(-abs(fc + 0.03) / 0.05) * env;            // light along the front
     vec2 bend = dir * 0.014 * fg / sa;

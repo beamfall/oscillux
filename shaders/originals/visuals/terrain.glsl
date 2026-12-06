@@ -224,7 +224,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float halo = 0.08 * exp(-abs(dzs) * 2.0);
         float trail = dzs < 0.0 ? exp(dzs * 0.22) : 0.0;
         float sEnv = sin(3.14159265 * sp2);
-        float sAmp = (0.1 + 0.04 * lev) * sEnv * sEnv * smoothstep(70.0, 30.0, t) * smoothstep(3.0, 10.0, t);
+        float sAmp = (0.1 + 0.04 * lev) * sEnv * sEnv * (1.0 - smoothstep(30.0, 70.0, t)) * smoothstep(3.0, 10.0, t);
         vec3 scanCol = cool * 1.6;
         vec3 leadCol = peakWhite(cool, 0.25) * 1.6;
         float g = smoothstep(0.1, 0.75, sc);
@@ -254,7 +254,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             col = (trPalSteady(0.97, u) * 0.05 * (0.4 + 2.0 * fres) + trPalSteady(0.5, u) * sh * (0.02 + 0.25 * fres)) * ao;
             col += ember * glow * lip * (0.02 + 0.5 * g * g);
             // contour lines at fixed heights, lit where the sheet has passed
-            float cont = aaLineCyclic(pos.y * 2.0, 0.05) * smoothstep(45.0, 12.0, t);
+            float cont = aaLineCyclic(pos.y * 2.0, 0.05) * (1.0 - smoothstep(12.0, 45.0, t));
             col += glow * sAmp * (leadCol * lead + scanCol * (halo + trail * (0.03 + cont * 0.9)));
             // a cool level meter pours down each face from its hot top with the
             // band level, cut into segments by fine strata seams, and a bright

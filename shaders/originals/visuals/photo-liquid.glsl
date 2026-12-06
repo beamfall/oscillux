@@ -205,7 +205,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     col *= 1.0 - 0.45 * shadow;
     col += (photo + 0.3) * tint * core * 0.85 * bloomAmt;
     // dark refracted rim inside the meniscus
-    float rimIn = inDrop * smoothstep(0.6, 0.0, hDrop);
+    float rimIn = inDrop * (1.0 - smoothstep(0.0, 0.6, hDrop));
     col *= 1.0 - 0.6 * rimIn;
 
     // ---- neon ink blooming through the melt, bent under the drops ----
@@ -225,8 +225,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 v = vec3(0.0, 0.0, 1.0);
     vec3 l1 = normalize(vec3(-0.45, -0.65, 0.62));
     vec3 l2 = normalize(vec3(0.70, 0.35, 0.60));
-    float s1 = pow(saturate(dot(n, normalize(l1 + v))), 120.0);
-    float s2 = pow(saturate(dot(n, normalize(l2 + v))), 60.0);
+    float s1 = safePow(saturate(dot(n, safeNorm(l1 + v))), 120.0);
+    float s2 = safePow(saturate(dot(n, safeNorm(l2 + v))), 60.0);
     col += vec3(2.6, 2.5, 2.35) * s1 * (0.3 + 0.04 * u.level) * bloomAmt * (0.25 + 0.75 * inDrop);
     col += PQPAL(hueOff + 0.62) * s2 * (0.8 + 0.04 * u.level) * bloomAmt * (0.3 + 0.7 * inDrop);
     // Fresnel: the meniscus reflects a soft, tinted copy of the photo

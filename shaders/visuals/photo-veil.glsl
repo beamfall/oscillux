@@ -35,12 +35,12 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         float shimmer = 0.85 + 0.30 * sin(x * 9.0 + u.time * 2.0 + fi * 2.3) * u.treble;
         col += c * (ribbon * (0.55 + freq * 2.2 + u.onset * 0.8)
                   + body * (0.16 + 0.22 * freq)) * shimmer
-             * smoothstep(1.6, 0.30, abs(x));
+             * (1.0 - smoothstep(0.30, 1.6, abs(x)));
     }
 
     // low mist and a slow breathing vignette
     col += palVisual(0.55, u) * exp(-abs(p.y - 0.75) * 8.0) * (0.06 + 0.12 * u.bass);
-    col *= 0.40 + 0.60 * smoothstep(1.75, 0.50, length(p));
+    col *= 0.40 + 0.60 * (1.0 - smoothstep(0.50, 1.75, length(p)));
     col = feedbackTrail(col, uv, min(u.trailDecay, 0.62), 0.002, 0.003 * u.bassImpact);
     return col; // LINEAR HDR — post chain tonemaps
 }

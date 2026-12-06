@@ -66,7 +66,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     float tickOuter = baseR + 0.20 + bandH * 0.16;
     float h = r - baseR;
     float cell = fract(ang01 * detail * 2.0);
-    float cellMask = smoothstep(0.0, 0.10, cell) * smoothstep(1.0, 0.90, cell);
+    float cellMask = smoothstep(0.0, 0.10, cell) * (1.0 - smoothstep(0.90, 1.0, cell));
     float body = smoothstep(-0.004, 0.004, h) * (1.0 - smoothstep(tickOuter - 0.05, tickOuter, r));
     vec3 tickCol = tunnelPal(ang01 + 0.1 * u.spectralCentroid, u);
     tickCol = accentize(tickCol, u.accent, 0.15);

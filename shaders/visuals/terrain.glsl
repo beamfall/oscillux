@@ -44,7 +44,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
 
         float nearHorizonFade = smoothstep(0.02, 0.20, ft);
         float farFade = exp(-ft * 3.8);
-        float sideFade = smoothstep(0.78, 0.18, abs(uv.x - 0.5));
+        float sideFade = (1.0 - smoothstep(0.18, 0.78, abs(uv.x - 0.5)));
         float floorFade = nearHorizonFade * farFade * sideFade * floorVis;
         vec3 floorCol = mix(palRoleFog(0.56 + hueDrift, u),
                             palVisual(uv.x + hueDrift, u),
@@ -53,7 +53,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
 
         // Very dim reflected ticks directly beneath active columns.
         float tickCell = fract(uv.x * 40.0 * columnFit(u));
-        float tick = smoothstep(0.08, 0.18, tickCell) * smoothstep(0.92, 0.82, tickCell);
+        float tick = smoothstep(0.08, 0.18, tickCell) * (1.0 - smoothstep(0.82, 0.92, tickCell));
         float b = bandAt(u, uv.x);
         float tickY = step(ft, b * 0.26);
         glow += palVisual(uv.x + hueDrift, u) * tick * tickY * floorFade * b * 0.25;
@@ -132,7 +132,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     float river = aaLine(uv.y - riverY, riverW);
     float riverHalo = aaLine(uv.y - riverY, riverW * 4.5) * 0.22;
     float riverWindow = smoothstep(horizon + 0.02, horizon + 0.09, riverY)
-                      * smoothstep(0.96, 0.72, uv.y);
+                      * (1.0 - smoothstep(0.72, 0.96, uv.y));
     vec3 riverCol = mix(palVisual(0.18, u), palVisual(0.044, u), 0.7);
     glow += riverCol * (river + riverHalo) * riverWindow * (2.5 + 2.0 * riverBand + 0.8 * swell);
 

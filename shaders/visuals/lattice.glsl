@@ -15,7 +15,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     const float LIFT   = 0.24;
     vec2 pRing = vec2(p.x, (p.y + LIFT) / SQUASH);
 
-    float rotAngle = u.beatPhase * 0.25 + u.time * 0.04;
+    float rotAngle = beatArc(u) * 0.25 + u.time * 0.04;
     pRing = rot2(rotAngle) * pRing;
 
     // ── polar coordinates ──

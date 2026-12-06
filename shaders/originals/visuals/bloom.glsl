@@ -112,7 +112,7 @@ vec3 blWhorl(vec3 col, vec2 p, float r, float a0, VisualUniforms u, BlLook lk, f
         // the other falls into shade, with a dark crease down the middle
         float side = xn * dot(ex, lk.key);
         float cup = (0.55 + 0.45 * side) * (1.0 - 0.35 * xn * xn) + 0.15;
-        float crease = 1.0 - 0.45 * exp(-xn * xn * 60.0) * smoothstep(0.9, 0.2, yv);
+        float crease = 1.0 - 0.45 * exp(-xn * xn * 60.0) * (1.0 - smoothstep(0.2, 0.9, yv));
         // fanning veins, faded where they would alias
         float vf = q.x / max(q.y, 0.02);
         float vfreq = 34.0 / max(len, 0.1);
@@ -275,7 +275,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float d = blPetal(lp);
 
         // depth of field: soft up close and far away, crisp in between
-        float dof = 0.26 * smoothstep(0.62, 1.0, t) + 0.07 * smoothstep(0.35, 0.0, t);
+        float dof = 0.26 * smoothstep(0.62, 1.0, t) + 0.07 * (1.0 - smoothstep(0.0, 0.35, t));
         float aa = pix * dens / s * 1.5 + dof;
         float a = 1.0 - smoothstep(-aa, aa, d);
         if (a < 0.002) continue;
@@ -321,7 +321,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // veins: a midrib and side veins, sparked by treble
         float inner = 1.0 - smoothstep(-0.12, -0.04, d);
         float vein = exp(-lp.x * lp.x * 900.0) * smoothstep(-0.5, 0.2, lp.y);
-        vein += 0.5 * exp(-pow(abs(fract(lp.y * 4.0 - abs(lp.x) * 3.0) - 0.5), 2.0) * 120.0) *
+        vein += 0.5 * exp(-sq(abs(fract(lp.y * 4.0 - abs(lp.x) * 3.0) - 0.5)) * 120.0) *
                 smoothstep(0.0, 0.2, abs(lp.x));
         pc += mix(body, warm, 0.5) * vein * inner * veins * (0.26 + 0.06 * u.level)
  * illum * 0.3 * (1.0 - saturate(dof * 3.0));

@@ -165,14 +165,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // contact shadow and caustic the lens throws onto the backdrop
     vec2 qs = q - vec2(0.06, 0.10);
     float rs = length(qs);
-    col *= 1.0 - 0.65 * smoothstep(1.45, 0.95, rs);
+    col *= 1.0 - 0.65 * (1.0 - smoothstep(0.95, 1.45, rs));
     // the caustic: a thin dispersed crescent focused just outside the shadow
     vec2 qc = q - vec2(0.10, 0.16);
     float cr = length(qc) - 1.04;
     float cmask = exp(-dot(qc / max(length(qc), 1e-4) - vec2(0.32, 0.95), qc / max(length(qc), 1e-4) - vec2(0.32, 0.95)) * 3.0);
-    vec3 caus = vec3(1.0, 0.25, 0.08) * exp(-pow((cr - 0.035) * 38.0, 2.0))
-              + accent * 1.3 * exp(-pow(cr * 38.0, 2.0))
-              + vec3(0.35, 0.15, 1.0) * exp(-pow((cr + 0.035) * 38.0, 2.0));
+    vec3 caus = vec3(1.0, 0.25, 0.08) * exp(-sq((cr - 0.035) * 38.0))
+              + accent * 1.3 * exp(-sq(cr * 38.0))
+              + vec3(0.35, 0.15, 1.0) * exp(-sq((cr + 0.035) * 38.0));
     col += caus * cmask * (0.42 + 0.06 * u.level + 0.02 * u.level * kick);
 
     float inside = aaFill(r - 1.0);
@@ -273,7 +273,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // softbox reflection on the dome, up and to the left
         vec3 rv = reflect(vec3(0.0, 0.0, -1.0), nS);
         vec2 sb = (rv.xy - vec2(-0.45, -0.50)) * vec2(1.0, 1.7);
-        float box = smoothstep(0.26, 0.16, max(abs(sb.x), abs(sb.y)));
+        float box = (1.0 - smoothstep(0.16, 0.26, max(abs(sb.x), abs(sb.y))));
         lensCol += mix(vec3(1.0), accent, 0.5) * box * 0.14;
 
         // shard glints flare as the facets turn through the key lights
@@ -287,7 +287,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // borders: spectral seams, brighter as each beat's ring passes; the
         // dispersed violet and blue are the accent against the palette pair
         float ringR = saturate(u.beatPhase) * 1.2;
-        float ring = exp(-pow((r - ringR) / 0.10, 2.0)) * (1.0 - saturate(u.beatPhase));
+        float ring = exp(-sq((r - ringR) / 0.10)) * (1.0 - saturate(u.beatPhase));
         float seamL = exp(-edge * 260.0) + 0.45 * fold * exp(-sector2 * 480.0);
         vec3 seamC = mix(PLPAL((h1 < 0.5 ? 0.26 : 0.80) + 0.1 * h2 + hueOff),
                          plSpectrum(fract(0.55 + 0.4 * h2 + 2.0 * hueOff)) * 1.2, 0.5) * 1.5;
@@ -301,7 +301,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float sl = length(so);
             float ph = sin(6.2831853 * (tw * 7.0 + t * (0.25 + 0.3 * tw)));
             float spark = (exp(-sl * 40.0) + exp(-abs(so.x) * 90.0 - abs(so.y) * 9.0)
-                         + exp(-abs(so.y) * 90.0 - abs(so.x) * 9.0)) * smoothstep(0.35, 0.1, sl);
+                         + exp(-abs(so.y) * 90.0 - abs(so.x) * 9.0)) * (1.0 - smoothstep(0.1, 0.35, sl));
             lensCol += peakWhite(PLPAL(hk + 0.5), 0.5) * 2.0 * spark * glints * saturate(ph) * (0.45 + 0.08 * u.level);
         }
 
@@ -343,7 +343,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             vec2 mo = hash22(mid + 2.0);
             float mr = 0.08 + 0.26 * mo.x * mo.x;
             float md = length(mf - 0.5 - (mo - 0.5) * 0.5) / mr;
-            float disc = smoothstep(1.0, 0.85, md) * (0.6 + 0.4 * smoothstep(0.5, 0.95, md));
+            float disc = (1.0 - smoothstep(0.85, 1.0, md)) * (0.6 + 0.4 * smoothstep(0.5, 0.95, md));
             vec3 mcol = PLPAL(hueOff + (mo.y < 0.5 ? 0.26 : 0.80));
             col += mcol * disc * (0.15 + 0.03 * u.level + 0.03 * bandAt(u, 0.3 + 0.7 * mh)) * (0.6 - 0.25 * fL);
         }

@@ -354,7 +354,7 @@ vec3 ciPillars(vec3 ro, vec3 rd, float tEnd, CiK k, float pixk, int n) {
             // data bursts climb the column
             float ph = fract(y * 0.05 - k.tm * (0.08 + 0.06 * pl.w) + pl.w * 7.0);
             float pk = exp(-ph * 4.0) * 0.4;
-            float hf = exp(-max(y - 0.3, 0.0) * 0.1) * smoothstep(0.1, 0.5, y) * smoothstep(2.0, 1.2, sqrt(r2));
+            float hf = exp(-max(y - 0.3, 0.0) * 0.1) * smoothstep(0.1, 0.5, y) * (1.0 - smoothstep(1.2, 2.0, sqrt(r2)));
             vec4 lt = ciPilLight(pl.w, k);
             col += lt.rgb * core * hf * (1.0 + pk * (0.4 + lt.w)) * exp(-tc * 0.014) * smoothstep(2.0, 8.0, tc);
         }

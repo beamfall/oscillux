@@ -73,9 +73,11 @@ vec3 bloomDown(vec2 uv, vec2 t, bool karis) {
 // Soft-knee threshold on the brightest channel: nothing below threshold - knee, all of the
 // excess above threshold + knee, a quadratic between; the colour's ratios are kept.
 vec3 bloomKnee(vec3 c, float threshold, float knee) {
+    if (threshold <= 0.0) return max(c, 0.0);
+    float k = min(knee, threshold);
     float br = max(c.r, max(c.g, c.b));
-    float soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
-    soft = soft * soft / (4.0 * knee + 1e-5);
+    float soft = clamp(br - threshold + k, 0.0, 2.0 * k);
+    soft = soft * soft / (4.0 * k + 1e-5);
     return c * (max(soft, br - threshold) / max(br, 1e-5));
 }
 

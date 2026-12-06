@@ -181,7 +181,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float diffuse = mix(0.55, 1.25, ndl);
     float nh = saturate(dot(n, H));
     float spec = pow(nh, 64.0) * 1.1 + pow(nh, 12.0) * 0.06;
-    float rim = pow(1.0 - saturate(n.z), 2.0);
+    float rim = sq(1.0 - saturate(n.z));
 
     vec3 col = tint * (0.004 + 0.2 * dens + 0.45 * dens * dens * dens) * (1.0 - shadow) * diffuse;
 

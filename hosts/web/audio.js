@@ -240,6 +240,8 @@ class FileSource {
     const playing = !!this.node;
     this.pause();
     this.startMs = 0;
+    this.lastMediaMs = 0;
+    this.writeMs = 0;
     this.rebuild(0);
     if (playing) this.play();
   }
@@ -350,6 +352,7 @@ export class Audio {
     this.paused = false;
     this.interval = 1000 / 60;
     this.lastNow = null;
+    this.openGen = 0;
     this.source = new Synthetic(m);
   }
 
@@ -370,19 +373,26 @@ export class Audio {
   }
 
   async openFile(file) {
+    const gen = ++this.openGen;
     const ctx = this.context();
     await ctx.resume();
     const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+    if (gen !== this.openGen) return false;
     this.use(new FileSource(this.m, ctx, this.clock, buffer, file.name));
+    return true;
   }
 
   async openMic() {
+    const gen = ++this.openGen;
     const ctx = this.context();
     await ctx.resume();
-    this.use(await MicSource.open(this.m, ctx, this.clock));
+    const mic = await MicSource.open(this.m, ctx, this.clock);
+    if (gen !== this.openGen) { mic.free(); return false; }
+    this.use(mic);
+    return true;
   }
 
-  synthetic() { this.use(new Synthetic(this.m)); }
+  synthetic() { ++this.openGen; this.use(new Synthetic(this.m)); }
 
   get live() { return !(this.source instanceof Synthetic); }
 

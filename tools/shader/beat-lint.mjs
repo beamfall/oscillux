@@ -154,8 +154,12 @@ function analyse(x, pulse, signed) {
     if ((signed ? Math.abs(r) : r) > (signed ? Math.abs(best.r) : best.r)) best = { lag, r };
   }
   const bins = Math.round(PER_BEAT), fold = new Array(bins).fill(0), count = new Array(bins).fill(0);
-  for (let t = 0; t < x.length; t++) { const k = t % bins; fold[k] += x[t]; count[k]++; }
-  for (let k = 0; k < bins; k++) fold[k] /= count[k];
+  for (let t = 0; t < x.length; t++) {
+    const k = Math.min(Math.floor(((t % PER_BEAT) / PER_BEAT) * bins), bins - 1);
+    fold[k] += x[t];
+    count[k]++;
+  }
+  for (let k = 0; k < bins; k++) fold[k] = count[k] ? fold[k] / count[k] : 0;
   const swing = Math.max(...fold) - Math.min(...fold);
   return { lag: best.lag, r: +best.r.toFixed(3), swing: +swing.toFixed(5), fold: fold.map(v => +v.toFixed(4)) };
 }
@@ -168,14 +172,14 @@ export function maxFlashesPerSecond(y, fps) {
     const v = y[t];
     if (dir === 0) {
       hi = Math.max(hi, v); lo = Math.min(lo, v);
-      if (hi - lo >= FLASH_STEP) {
+      if (hi - lo >= FLASH_STEP && lo < 0.8) {
         dir = v === hi ? 1 : -1; ext = v;
-        if (lo < 0.8) changes.push(t);
+        changes.push(t);
       }
     } else if (dir * (v - ext) > 0) {
       ext = v;
-    } else if (dir * (ext - v) >= FLASH_STEP) {
-      if (Math.min(ext, v) < 0.8) changes.push(t);
+    } else if (dir * (ext - v) >= FLASH_STEP && Math.min(ext, v) < 0.8) {
+      changes.push(t);
       dir = -dir; ext = v;
     }
   }
@@ -348,7 +352,7 @@ vec3 tm2(vec3 x){x=(x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);return pow(clamp(x,0.,1
 vec3 tmP(vec3 x){const vec3 L=vec3(.2126,.7152,.0722);float l=dot(x,L);if(l<=1e-6)return x*(.03/.14);
 float t=clamp((l*(2.51*l+.03))/(l*(2.43*l+.59)+.14),0.,1.);vec3 c=x*(t/l);float m=max(c.r,max(c.g,c.b));
 if(m>1.)c=vec3(t)+(c-vec3(t))*((1.-t)/(m-t));return clamp(c,0.,1.);}
-vec3 srgb(vec3 s){return mix(1.055*pow(s,vec3(1./2.4))-.055,s*12.92,vec3(lessThanEqual(s,vec3(.0031308))));}
+vec3 srgb(vec3 s){return mix(1.055*pow(max(s,vec3(.0031308)),vec3(1./2.4))-.055,s*12.92,lessThanEqual(s,vec3(.0031308)));}
 void main(){ vec3 c=texture(uT,vUV).rgb; o=vec4(${tonemap === 'present' ? 'srgb(tmP(c))' : 'tm2(c)'},1.); }`));
   } catch (e) {
     // a failed compile with no info log at all is a context being lost before the loss is

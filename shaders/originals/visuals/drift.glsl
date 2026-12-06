@@ -229,10 +229,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         g += drPalSteady(0.3, u) * trans * th * (0.14 + 0.06 * bSw);
         // studio reflection: two softboxes and a floor bounce
         vec3 rd = reflect(vec3(0.0, 0.0, -1.0), n);
-        float box1 = smoothstep(0.12, 0.0, abs(rd.x + 0.38)) * smoothstep(0.1, 0.35, rd.y);
-        float box2 = smoothstep(0.06, 0.0, abs(rd.y - 0.52)) * smoothstep(0.55, 0.2, abs(rd.x - 0.2));
+        float box1 = (1.0 - smoothstep(0.0, 0.12, abs(rd.x + 0.38))) * smoothstep(0.1, 0.35, rd.y);
+        float box2 = (1.0 - smoothstep(0.0, 0.06, abs(rd.y - 0.52))) * (1.0 - smoothstep(0.2, 0.55, abs(rd.x - 0.2)));
         float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
-        vec3 env = vec3(1.0, 0.97, 0.93) * (box1 * 1.6 + box2 * 1.1) + drPalSteady(0.6, u) * 0.4 * smoothstep(0.0, -0.4, rd.y);
+        vec3 env = vec3(1.0, 0.97, 0.93) * (box1 * 1.6 + box2 * 1.1) + drPalSteady(0.6, u) * 0.4 * (1.0 - smoothstep(-0.4, 0.0, rd.y));
         g += env * (0.08 + 0.9 * fres);
         // spectral edges: dispersion fringe right at the silhouette
         float edge = exp(-sd / (px * 2.0 + 0.012));

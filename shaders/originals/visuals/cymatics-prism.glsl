@@ -175,8 +175,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         col += cySpec(C, 0.5 + 0.5 * lat * fan + disp) * exp(-rad * rad * 1.6) * on
              * (0.13 / (0.3 + sn)) * mix(0.3, 1.2, u.param2);
         // the prism's own glint where the beam is split
-        float pg = max(dot(rd, normalize(Lp - ro)), 0.0);
-        col += mix(vec3(1.0), C.c1, 0.4) * pow(pg, 40000.0) * 6.0 * mix(0.4, 1.0, u.param2);
+        float pg = max(dot(rd, safeNorm(Lp - ro)), 0.0);
+        col += mix(vec3(1.0), C.c1, 0.4) * safePow(pg, 40000.0) * 6.0 * mix(0.4, 1.0, u.param2);
     }
 
     // plate: a box [-1,1] x [-THK,0] x [-1,1]
@@ -196,7 +196,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             // the beam's colour and strength over the plate
             float lat = dot(q, Lperp);
             vec3 Lc = cySpec(C, 0.5 + 0.42 * lat * fan + disp) * 2.6;
-            Lc *= 0.55 + 0.45 * smoothstep(1.6, 0.4, abs(lat));
+            Lc *= 0.55 + 0.45 * (1.0 - smoothstep(0.4, 1.6, abs(lat)));
             float r = length(q);
 
             // the plate itself: black anodised, brushed, with the faintest shiver
@@ -244,7 +244,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float rg = CY_CELL * 0.34;
             // a small hop: grains are under a pixel, so a big one shimmers the field
             float hopK = 0.2 * bp * (1.0 - bp);
-            vec3 hv = normalize(Ld - rd);
+            vec3 hv = safeNorm(Ld - rd);
             // low detail keeps only the home cell
             int gr = detail > 0.5 ? 1 : 0;
             for (int j = -1; j <= 1; j++) {

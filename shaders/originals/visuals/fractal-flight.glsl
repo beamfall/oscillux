@@ -308,7 +308,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float crisp = 1.0 - 0.85 * fine;
 
         float dif = saturate(dot(n, L));
-        vec3 hv = normalize(L - rd);
+        vec3 hv = safeNorm(L - rd);
         float spec = pow(saturate(dot(n, hv)), 40.0);
         float ndv = saturate(-dot(n, rd));
         float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);

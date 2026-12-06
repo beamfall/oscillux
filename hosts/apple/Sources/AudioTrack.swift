@@ -110,6 +110,7 @@ final class AudioTrack {
         player.stop()
         startedAt = nil
         startMs = 0
+        lastMediaMs = 0
         sampler.reset()
         seek(0)
         schedule()

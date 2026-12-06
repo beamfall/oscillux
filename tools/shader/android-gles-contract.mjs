@@ -100,7 +100,7 @@ ${renderBase64Chunks(sourcePayload)}
         val palette: Palette, val fragment: String,
     )
 
-    val VERTEX_300: String = ${kotlinString(vertex)}
+    val VERTEX_300: String = ${kotlinLiteral(vertex)}
     val textProbes: List<TextProbe> = listOf(
 ${ANDROID_GLES_TEXT_PROBES.map(renderProbe).join('\n')}
     )
@@ -171,22 +171,25 @@ function validateInputs(entries, vertex, expectedIds) {
   });
 }
 
+function kotlinLiteral(value) {
+  return value.includes('\r') ? kotlinUtf8Bytes(value) : kotlinString(value);
+}
+
 function renderEntry(entry) {
   const fx = entry.postFX;
   return `        Def(
-            id = ${kotlinString(entry.id)}, name = ${kotlinString(entry.name)}, tier = ${kotlinString(entry.tier)},
-            input = ${kotlinString(entry.input)}, overlay = ${entry.overlay}, calm = ${entry.calm},
-            blurb = ${kotlinString(entry.blurb)},
-            params = listOf(${entry.params.map(param => `Param(${kotlinString(param.key)}, ${kotlinString(param.label)}, ${kotlinDouble(param.def)})`).join(', ')}),
+            id = ${kotlinLiteral(entry.id)}, name = ${kotlinLiteral(entry.name)}, tier = ${kotlinLiteral(entry.tier)},
+            input = ${kotlinLiteral(entry.input)}, overlay = ${entry.overlay}, calm = ${entry.calm},
+            blurb = ${kotlinLiteral(entry.blurb)},
+            params = listOf(${entry.params.map(param => `Param(${kotlinLiteral(param.key)}, ${kotlinLiteral(param.label)}, ${kotlinDouble(param.def)})`).join(', ')}),
             postFX = PostFX(${POST_FX_KEYS.map(key => kotlinDouble(fx[key])).join(', ')}),
             imageCapable = ${!!entry.imageCapable}, palette = Palette(${entry.palette.index}, ${kotlinDouble(entry.palette.phase)}),
-            fragment = ${kotlinString(entry.fragment)},
+            fragment = ${kotlinLiteral(entry.fragment)},
         ),`;
 }
 
 function renderProbe(probe) {
-  const value = probe.value.includes('\r') ? kotlinUtf8Bytes(probe.value) : kotlinString(probe.value);
-  return `        TextProbe(${kotlinString(probe.name)}, ${value}),`;
+  return `        TextProbe(${kotlinLiteral(probe.name)}, ${kotlinLiteral(probe.value)}),`;
 }
 
 function kotlinUtf8Bytes(value) {

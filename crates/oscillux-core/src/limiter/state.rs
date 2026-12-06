@@ -43,12 +43,8 @@ impl Window {
         self.len = kept;
     }
 
-    /// Moves every flash from the timeline ending at `from_ms` to the one ending at `to_ms`,
-    /// keeping its age, so a discontinuity credits no elapsed time.
-    fn rebase(&mut self, from_ms: f64, to_ms: f64) {
-        for t in &mut self.times[..self.len] {
-            *t = to_ms - (from_ms - *t);
-        }
+    /// Records a timeline discontinuity without altering stored timestamps or crediting time.
+    fn mark_discontinuity(&mut self) {
         self.discontinuity = true;
     }
 
@@ -97,6 +93,12 @@ pub struct Limiter {
     flashes: Window,
     red_flashes: Window,
     previous_time: Option<f64>,
+    /// Caller timestamp at the start of the current continuous segment.
+    segment_origin_ms: f64,
+    /// Credited internal time at the start of the current continuous segment.
+    segment_credited_base: f64,
+    /// Credited internal time of the latest processed frame.
+    credited_ms: f64,
     /// The next frame starts a new timeline: set by reset.
     discontinuity: bool,
 }
@@ -110,6 +112,9 @@ impl Limiter {
             flashes: Window::EMPTY,
             red_flashes: Window::EMPTY,
             previous_time: None,
+            segment_origin_ms: 0.0,
+            segment_credited_base: 0.0,
+            credited_ms: 0.0,
             discontinuity: false,
         })
     }
@@ -132,18 +137,33 @@ impl Limiter {
     pub fn process(&mut self, frame: Frame) -> Result<Frame, FrameError> {
         let continuous_from = self.previous_time.filter(|_| !self.discontinuity);
         frame.validate(continuous_from)?;
-        if let Some(previous) = self.previous_time {
-            if self.discontinuity || frame.time_ms - previous > MAX_CREDITED_GAP_MS {
-                self.flashes.rebase(previous, frame.time_ms);
-                self.red_flashes.rebase(previous, frame.time_ms);
+        match self.previous_time {
+            None => {
+                self.segment_origin_ms = frame.time_ms;
+                self.segment_credited_base = 0.0;
+                self.credited_ms = 0.0;
+            }
+            Some(previous) => {
+                if self.discontinuity || frame.time_ms - previous > MAX_CREDITED_GAP_MS {
+                    self.segment_credited_base = self.credited_ms;
+                    self.segment_origin_ms = frame.time_ms;
+                    self.flashes.mark_discontinuity();
+                    self.red_flashes.mark_discontinuity();
+                } else {
+                    self.credited_ms =
+                        self.segment_credited_base + (frame.time_ms - self.segment_origin_ms);
+                }
             }
         }
         self.discontinuity = false;
+        let now = self.credited_ms;
+        self.flashes.trim(now);
+        self.red_flashes.trim(now);
         let mut out = frame;
-        if frame.is_flash(&self.policy) && !self.admit_flash(frame.time_ms) {
+        if frame.is_flash(&self.policy) && !self.admit_flash(now) {
             out = attenuate_flash(out);
         }
-        if frame.is_red_flash(&self.policy) && !self.admit_red_flash(frame.time_ms) {
+        if frame.is_red_flash(&self.policy) && !self.admit_red_flash(now) {
             out.red = attenuated_level();
         }
         self.previous_time = Some(frame.time_ms);
@@ -151,7 +171,6 @@ impl Limiter {
     }
 
     fn admit_flash(&mut self, now_ms: f64) -> bool {
-        self.flashes.trim(now_ms);
         let at_rate = (self.flashes.len + 1) as f64 > self.policy.max_flash_hz;
         let strobe = self.policy.strobe_banned && self.flashes.completes_strobe(now_ms);
         if at_rate || strobe {
@@ -162,7 +181,6 @@ impl Limiter {
     }
 
     fn admit_red_flash(&mut self, now_ms: f64) -> bool {
-        self.red_flashes.trim(now_ms);
         if self.red_flashes.len >= self.policy.max_red_flashes as usize {
             return false;
         }
@@ -201,4 +219,68 @@ fn attenuate_flash(mut frame: Frame) -> Frame {
         }
     }
     frame
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flash_at(time_ms: f64) -> Frame {
+        Frame {
+            time_ms,
+            broadband: 0.9,
+            low: 0.9,
+            mid: 0.0,
+            high: 0.0,
+            red: 0.0,
+            area: 1.0,
+        }
+    }
+
+    fn quiet_at(time_ms: f64) -> Frame {
+        Frame {
+            time_ms,
+            broadband: 0.0,
+            low: 0.0,
+            mid: 0.0,
+            high: 0.0,
+            red: 0.0,
+            area: 1.0,
+        }
+    }
+
+    #[test]
+    fn large_discontinuity_jumps_cannot_inflate_flash_ages_or_evict_window() {
+        let mut limiter = Limiter::new(Policy::DEFAULT).unwrap();
+        assert!(limiter.process(flash_at(0.0)).unwrap().broadband >= FLASH_THRESHOLD);
+        assert!(limiter.process(flash_at(1.0)).unwrap().broadband >= FLASH_THRESHOLD);
+        assert!(limiter.process(flash_at(10.0)).unwrap().broadband >= FLASH_THRESHOLD);
+        limiter.process(quiet_at(200.0)).unwrap();
+        limiter.process(quiet_at(400.0)).unwrap();
+        limiter.process(quiet_at(515.0)).unwrap();
+        // A jump to 2^63 must credit 0 ms and keep all 3 flashes in the window.
+        let out = limiter
+            .process(flash_at(9_223_372_036_854_775_808.0))
+            .unwrap();
+        assert!(out.broadband < FLASH_THRESHOLD);
+    }
+
+    #[test]
+    fn expired_flashes_are_trimmed_before_discontinuity() {
+        let mut limiter = Limiter::new(Policy {
+            max_flash_hz: 1.0,
+            ..Policy::DEFAULT
+        })
+        .unwrap();
+        assert!(limiter.process(flash_at(0.0)).unwrap().broadband >= FLASH_THRESHOLD);
+        limiter.process(quiet_at(250.0)).unwrap();
+        limiter.process(quiet_at(500.0)).unwrap();
+        limiter.process(quiet_at(750.0)).unwrap();
+        limiter.process(quiet_at(1000.0)).unwrap();
+        // Flash at t=0 has already expired at t=1000; jumping to 2^64 must not resurrect it.
+        let out = limiter
+            .process(flash_at(18_446_744_073_709_551_616.0))
+            .unwrap();
+        assert!(out.broadband >= FLASH_THRESHOLD);
+    }
 }

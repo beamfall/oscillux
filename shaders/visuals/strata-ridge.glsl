@@ -13,7 +13,7 @@ float ridgeTrace(vec2 xAndId, float react, VisualUniforms u) {
     float x = xAndId.x;
     float id = xAndId.y;
     float env = exp(-((x - 0.5) * 3.1)*((x - 0.5) * 3.1));
-    float edge = smoothstep(0.0, 0.06, x) * smoothstep(1.0, 0.94, x);
+    float edge = smoothstep(0.0, 0.06, x) * (1.0 - smoothstep(0.94, 1.0, x));
     float bandA = mix(0.45, bandAt(u, fract(x * 0.82 + id * 0.043)), react);
     float bandB = mix(0.45, bandAt(u, fract(x * 0.31 + 0.27 + id * 0.061)), react);
     float w = sin(x * 11.0 + id * 1.93 + u.time * 0.55) * 0.42;

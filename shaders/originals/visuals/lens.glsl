@@ -64,7 +64,7 @@ vec3 lnsGalaxies(vec2 s, float foot, VisualUniforms u) {
     vec2 h = hash22(id + 17.0);
     vec2 d = fract(g) - 0.5 - (hash22(id + 3.7) - 0.5) * 0.35;
     // Fade before the cell edge so a wide disc is never clipped square.
-    float win = smoothstep(0.5, 0.3, max(abs(fract(g).x - 0.5), abs(fract(g).y - 0.5)));
+    float win = (1.0 - smoothstep(0.3, 0.5, max(abs(fract(g).x - 0.5), abs(fract(g).y - 0.5))));
     d = rot2(h.y * 6.2831853) * d;
     d.y *= 1.3 + 1.1 * h.x;
     float sz = 0.06 + 0.06 * hash21(id + 9.1);
@@ -108,7 +108,7 @@ vec3 lnsNebula(vec2 s, VisualUniforms u, int oct, float rich, float glow, float 
     // Ionisation front: a thin bright skin where each cloud meets the void.
     float front = cloud * (1.0 - cloud);
     col += cF * front * (0.08 + 1.1 * front) * gain;
-    col += mix(c, vec3(1.0, 0.9, 0.8), 0.25) * pow(smoothstep(0.70, 0.95, n), 2.0) * 1.3 * rich;
+    col += mix(c, vec3(1.0, 0.9, 0.8), 0.25) * sq(smoothstep(0.70, 0.95, n)) * 1.3 * rich;
     // Broad dust: large dark lanes with soft, wispy edges.
     float dust = lnsFbm(s * 1.4 + 1.3 * w + vec2(7.0, 1.0), max(oct - 1, 2));
     col *= 1.0 - 0.96 * smoothstep(0.50, 0.64, dust);
@@ -136,7 +136,7 @@ vec3 lnsSpiked(vec2 s, float foot, float treble, VisualUniforms u) {
     float h = hash21(id + 23.0);
     if (h < 0.86) return vec3(0.0);
     vec2 d = fract(g) - 0.5 - (hash22(id + 8.1) - 0.5) * 0.2;
-    float edge = smoothstep(0.5, 0.36, max(abs(fract(g).x - 0.5), abs(fract(g).y - 0.5)));
+    float edge = (1.0 - smoothstep(0.36, 0.5, max(abs(fract(g).x - 0.5), abs(fract(g).y - 0.5))));
     float w0 = 0.006;
     float w = max(w0, foot * cells * 0.6);
     float amp = w0 / w;
@@ -170,7 +170,7 @@ vec3 lnsDisc(vec2 b, float fr, float tt, float seed, vec3 hot, vec3 warm, float 
     float n = vnoise(q * 6.0 + vec2(seed * 3.1 + k * 1.7, k * 0.9));
     if (hi > 0.5) n = 0.62 * n + 0.38 * vnoise(q * 15.0 + vec2(k * 2.3, seed));
     float laneC = saturate(1.6 - 2.2 * frx * lanes);
-    float gap = mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.22, f) * smoothstep(1.0, 0.78, f), laneC);
+    float gap = mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.22, f) * (1.0 - smoothstep(0.78, 1.0, f)), laneC);
     float streak = mix(0.75, 0.6 + 0.7 * n * n, mix(0.5, 1.0, laneC));
     float dop = 1.0 - 0.45 * b.x / max(rd, 1e-3);
     vec3 c = mix(warm, hot, saturate(1.15 - 1.6 * x));

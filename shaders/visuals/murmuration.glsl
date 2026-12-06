@@ -19,7 +19,7 @@ float flockEnergy(int f, VisualUniforms u) {
 // both ends, so the wrap never jumps; bass scales it, and because the swell is
 // 0 at the hit, bass's own jump on the kick never shows as a step.
 float swell(VisualUniforms u) {
-    float s = sin(3.14159265 * pow(u.beatPhase, 0.7));
+    float s = sin(3.14159265 * safePow(saturate(u.beatPhase), 0.7));
     return s * s * saturate(u.bass * 1.3);
 }
 

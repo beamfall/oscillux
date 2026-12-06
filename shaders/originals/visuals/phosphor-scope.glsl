@@ -45,8 +45,8 @@ float psBox(vec2 q, vec2 b, float r) {
 // vertical strip light to one side, and a faint room.
 vec3 psEnv(vec3 r) {
     vec2 bq = (r.xy - vec2(-0.42, 0.33)) / vec2(0.28, 0.09);
-    float box = smoothstep(1.0, 0.55, max(abs(bq.x), abs(bq.y))) * (0.45 + 0.55 * exp(-dot(bq, bq) * 1.5));
-    float strip = smoothstep(0.007, 0.002, abs(r.x - 0.40)) * smoothstep(0.55, 0.30, abs(r.y + 0.02));
+    float box = (1.0 - smoothstep(0.55, 1.0, max(abs(bq.x), abs(bq.y)))) * (0.45 + 0.55 * exp(-dot(bq, bq) * 1.5));
+    float strip = (1.0 - smoothstep(0.002, 0.007, abs(r.x - 0.40))) * (1.0 - smoothstep(0.30, 0.55, abs(r.y + 0.02)));
     float room = 0.02 * smoothstep(-0.6, 0.6, r.y);
     return vec3(0.70, 0.85, 1.0) * box * 2.2 + vec3(1.0, 0.82, 0.62) * strip * 4.0 + vec3(room);
 }
@@ -226,7 +226,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
                 float mw = (0.85 + 0.15 * glow * inversesqrt(glowStep)) * saturate(fwA - sm) * sqrt(ab2);
                 float kw = 0.05 / (d2 + 0.05);
                 wAcc += kw * kw * mw;
-                float rf = smoothstep(0.05, 0.022, d2);
+                float rf = (1.0 - smoothstep(0.022, 0.05, d2));
                 if (rf < 1.0) {
                     float hk = hw2 / (d2 + hw2);
                     float w = hk * hk * mw * (1.0 - rf);

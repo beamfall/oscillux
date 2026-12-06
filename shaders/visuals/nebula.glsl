@@ -107,7 +107,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     // bright, so they hold still: brightness never follows the beat, the fan drifts slowly, and
     // each beam fades in and out over a 10 s life, staggered so one changes at a time.
     {
-        float ang = atan(p0.y, p0.x);
+        float ang = atan2_(p0.y, p0.x);
         // The beams start at the resting core edge: following the swell, every beam's bright
         // root would step in and out together on each beat, a large area at a fast tempo.
         float rayStart = smoothstep(0.22, 0.40, radius);

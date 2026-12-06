@@ -326,7 +326,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float bp = saturate(u.beatPhase);
     vec2 wc = vec2(0.0, ro.z + 12.0);
     float wAmp = smoothstep(0.0, 0.25, bp) * (1.0 - bp) * (1.0 - bp) * (0.045 + 0.02 * u.level);
-    vec4 wv = vec4(wc, 1.0 + 28.0 * pow(bp, 0.7), wAmp);
+    vec4 wv = vec4(wc, 1.0 + 28.0 * safePow(bp, 0.7), wAmp);
     vec3 ringC = lfSat(palVisual(0.27 + 0.05 * sin(u.time * 0.07), u));
 
     // aisle lamps: two lines of low beads along the open aisle

@@ -44,7 +44,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     col += vec3(1.6, 1.55, 1.45) * dotMask * smoothstep(0.72, 0.95, lum)
          * u.treble * 0.55;
 
-    col *= 0.35 + 0.65 * smoothstep(1.60, 0.45, length(p));
+    col *= 0.35 + 0.65 * (1.0 - smoothstep(0.45, 1.60, length(p)));
     col = feedbackTrail(col, uv, min(u.trailDecay, 0.62), 0.002, 0.003 * u.onset);
     return col; // LINEAR HDR — post chain tonemaps
 }

@@ -70,8 +70,8 @@ vec3 ifOrbView(vec3 ro, vec3 rd, float tmax, vec3 c, vec3 tint, float e,
     float mu = sqrt(max(1.0 - min(x * x, 1.0), 0.0));      // view cosine on the sphere
     float rim = pow(1.0 - mu, 3.0) * disc;
     vec2 sp = vec2(dot(dv, rt), dot(dv, cu)) / IF_ORB_R;
-    float swirl = 0.5 + 0.5 * sin(atan(sp.y, sp.x) * 3.0 + x * 7.0 - t * (1.3 + 0.4 * fi));
-    float inner = disc * (0.25 + 0.75 * swirl * smoothstep(0.95, 0.2, x)) * mu;
+    float swirl = 0.5 + 0.5 * sin(atan2_(sp.y, sp.x) * 3.0 + x * 7.0 - t * (1.3 + 0.4 * fi));
+    float inner = disc * (0.25 + 0.75 * swirl * (1.0 - smoothstep(0.2, 0.95, x))) * mu;
     float fil = exp(-d2 / (r2 * 0.05));
     // anamorphic streak in screen space
     float sy = dot(dv, cu) / max(tc, 0.1);
@@ -89,13 +89,13 @@ vec3 ifSky(vec3 rd, vec3 ringCol, vec3 horCol, vec3 lowCol, float lift, float ro
     float el = rd.y;
     vec3 col = mix(horCol * 0.035, vec3(0.001, 0.001, 0.003), saturate(el * 4.0));
     col += horCol * (exp(-abs(el) * 9.0) * 0.04 + exp(-abs(el) * 30.0) * 0.08);
-    float az = atan(rd.z, rd.x);
+    float az = atan2_(rd.z, rd.x);
     // segmented LED ring high up: crisp bars with a soft halo
     // 96 bars around; each one is a spectrum bin, mirrored, so the ring is
     // an equaliser whose reflection glitters across the ripples
     float ab = az * 15.278875;                             // 96 / 2pi
     float segs = fract(ab);
-    float bar = smoothstep(0.0, 0.12, segs) * smoothstep(1.0, 0.8, segs);
+    float bar = smoothstep(0.0, 0.12, segs) * (1.0 - smoothstep(0.8, 1.0, segs));
     float bi = mod(floor(ab), 48.0);
     float eq = bandAt(u, abs(bi - 23.5) / 24.0);
     float haze = smoothstep(0.01, 0.05, rough);            // the fog layer sees no bars
@@ -104,7 +104,7 @@ vec3 ifSky(vec3 rd, vec3 ringCol, vec3 horCol, vec3 lowCol, float lift, float ro
     col += ringCol * (exp(-x * x) * seg * 4.0 * (0.0045 / (0.0045 + rough)) + exp(-abs(el - 0.36) * 30.0) * 0.12) * (1.0 + lift);
     // a dimmer warm ring low down lights the far water
     float segs2 = fract(az * 9.5493 + 0.5);
-    float bar2 = mix(smoothstep(0.0, 0.1, segs2) * smoothstep(1.0, 0.75, segs2), 0.7, haze);
+    float bar2 = mix(smoothstep(0.0, 0.1, segs2) * (1.0 - smoothstep(0.75, 1.0, segs2)), 0.7, haze);
     float x2 = (el - 0.12) / (0.004 + rough * 0.8);
     col += lowCol * (exp(-x2 * x2) * bar2 * 2.4 * (0.004 / (0.004 + rough * 0.8)) + exp(-abs(el - 0.12) * 40.0) * 0.08)
          * (0.6 + 0.4 * sin(az * 5.0 + 1.0)) * (0.35 + 0.4 * lift);
@@ -250,17 +250,17 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec3 sheen = vec3(0.0);
         for (int i = 0; i < 3; i++) {
             vec3 L = orbs[i] - P;
-            float d2 = dot(L, L);
+            float d2 = max(dot(L, L), 1e-12);
             L *= inversesqrt(d2);
             refl += ifOrbLight(P, R, 30.0, orbs[i], tints[i], en[i]);
-            float nh = saturate(dot(N, normalize(L + V)));
-            sheen += tints[i] * en[i] * (pow(nh, 90.0) * 2.5 + pow(nh, 12.0) * 0.12) / (0.4 + d2);
+            float nh = saturate(dot(N, safeNorm(L + V)));
+            sheen += tints[i] * en[i] * (safePow(nh, 90.0) * 2.5 + safePow(nh, 12.0) * 0.12) / (0.4 + d2);
         }
         col = vec3(0.002, 0.003, 0.006) + refl * F + sheen * (0.3 + 0.7 * F);
 
         // constructive interference: hot zones where the crests align
         float cons = max(sum, 0.0);
-        float hot = pow(cons * 0.6, heat);
+        float hot = safePow(cons * 0.6, heat);
         float shim = 0.75 + 0.25 * sin(sum * 9.0 + wph * 3.0);
         vec3 zone = ifPalStill(fract(0.18 + cons * 0.22 + 0.1 * u.spectralCentroid), u);
         emit += zone * hot * shim * 0.3 * (0.8 + 0.3 * lv);

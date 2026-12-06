@@ -124,7 +124,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         }
 
         // fabric edges fall off into darkness
-        col *= smoothstep(0.0, 0.06, across) * smoothstep(1.0, 0.94, across);
+        col *= smoothstep(0.0, 0.06, across) * (1.0 - smoothstep(0.94, 1.0, across));
     } else {
         // dark sky: faint accent haze at the horizon
         float horizon = exp(-abs(rd.y + 0.02) * 20.0);

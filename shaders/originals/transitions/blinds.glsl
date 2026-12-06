@@ -47,7 +47,7 @@ vec3 blBody(vec2 uv, float p, VisualUniforms u) {
     // backdrop through the gaps: the incoming frame, deeper and backlit
     vec2 ub = 0.5 + (uv - 0.5) * 0.95;
     float gy = fract((a + A) / h);
-    vec3 back = (TO(ub) * 0.3 + rimC * 0.012 * win * beat) * (0.3 + 0.7 * smoothstep(1.0, 0.25, gy));
+    vec3 back = (TO(ub) * 0.3 + rimC * 0.012 * win * beat) * (0.3 + 0.7 * (1.0 - smoothstep(0.25, 1.0, gy)));
 
     vec3 cc[3];
     float cw[3], cz[3];

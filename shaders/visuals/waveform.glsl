@@ -92,14 +92,11 @@ vec3 visual(vec2 uv, VisualUniforms u) {
                              0.0025 + 0.0015 * swell,
                              0.0);
 
-    // The palette's warm end reaches orange-red, which reads as saturated red (linear R > 4 (G + B))
-    // as a thread sweeps across black, and a fading trail drops its green before its red, leaving a
-    // dim red residue that turns the next gold or pink thread over it into a red transition. Lift
-    // green under red, after the trail so the residue is caught too, until linear G + B is at least
-    // 0.65 R: warm threads read gold, and the limiter sees no red to track.
-    vec3 lin = pow(max(col, vec3(0.0)), vec3(2.2));
-    float need = 0.65 * lin.r - lin.g - lin.b;
-    if (need > 0.0) col.g = pow(lin.g + need, 1.0 / 2.2);
+    // Visuals output linear HDR. Lift green directly so linear G + B is at least 0.65 * R:
+    // warm threads read gold and the limiter sees no saturated-red residue.
+    col = max(col, vec3(0.0));
+    float need = 0.65 * col.r - col.g - col.b;
+    if (need > 0.0) col.g += need;
     // Below a few codes the 8-bit frame rounds green to zero before red, so the last of a trail is
     // pure dim red; end trails at black instead.
     col *= smoothstep(0.012, 0.035, max(col.r, max(col.g, col.b)));

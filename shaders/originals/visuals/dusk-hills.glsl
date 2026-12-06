@@ -29,7 +29,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 sp = vec2(mix(-0.5, 0.5, u.param2) * aspect, 0.30);
     float sr = length(vec2(x, y) - sp);
     col += sunC * (exp(-sr * 4.0) * (0.10 + 0.05 * breath) + exp(-sr * 14.0) * 0.12);
-    col += sunC * smoothstep(0.045, 0.040, sr) * 0.8;
+    col += sunC * (1.0 - smoothstep(0.040, 0.045, sr)) * 0.8;
 
     // long clouds high up, lit underneath by the sun
     float cy = (y - 0.82) * 9.0;

@@ -89,7 +89,7 @@ test('present.glsl carries the model\'s tone map, hash, dither and grain', () =>
     '0x9e3779b9u',
     'float(h >> 8u) * (1.0 / 16777216.0)',
     'q < 1.0 || q > levels - 1.0',
-    'if (q < 1.0 / 1024.0 || q > levels - 1.0 / 1024.0) return q < 1.0 ? 0.0 : 1.0;',
+    'if (q < 1.0 / 1024.0 || q > levels - 1.0 / 1024.0) return q < 0.5 * levels ? 0.0 : 1.0;',
     'floor(q + 0.5 + pu.post0.w * r)',
     'pu.post0.z * (1.0 - pu.overlay3.z)',
   ]) assert.ok(src.includes(s), `present.glsl lacks: ${s}`);

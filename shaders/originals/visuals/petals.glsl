@@ -121,7 +121,7 @@ vec3 ptShade(vec4 pe, vec2 q, mat2 R, float face, vec3 base, vec3 mid, vec3 tip,
         float v1 = 1.0 - smoothstep(0.03, 0.11, abs(fract(vc) - 0.5));
         float v2 = 1.0 - smoothstep(0.02, 0.07, abs(fract(vc * 2.0 + 0.5 + 0.3 * x) - 0.5));
         vein = (v1 + 0.5 * v2 * smoothstep(0.4, 0.75, x)) * smoothstep(0.05, 0.3, x)
-             * smoothstep(1.0, 0.75, abs(e)) * detail;
+             * (1.0 - smoothstep(0.75, 1.0, abs(e))) * detail;
         sl.y += 0.08 * detail * sin(fract(vc) * 6.2831853) * x;
         crepe = mix(0.5, vnoise(vec2(e * 18.0 + seed * 7.0, x * 3.0)), detail);
     }
@@ -287,7 +287,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // outer petals deep rose, inner ones coral running to gold
         float hb = 0.00 + 0.05 * fl + drift;
         // the beat's lift reaches this ring as the wave of light passes
-        float puff = waveAmp * exp(-pow((0.6 * lenL - front) * 4.0, 2.0));
+        float puff = waveAmp * exp(-sq((0.6 * lenL - front) * 4.0));
         // this sector's petal and both neighbours can cover the pixel; each
         // petal overlaps the one before it, like the blades of an iris, so the
         // stacking never changes across a sector boundary
@@ -317,7 +317,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             q.y += (0.05 * sin(iw * 2.1 + fl) + 0.08 * puff * (hv2 - 0.5)
                    + shiver * sin(t * 0.4 + iw * 1.3 + fl * 2.0)) * q.x * q.x;
             vec4 pe = ptPetal(q, soft / len, shp, ruf);
-            float wv = waveAmp * exp(-pow((rl - front) * 7.0, 2.0));
+            float wv = waveAmp * exp(-sq((rl - front) * 7.0));
             // soft shadow cast on what lies behind, and the cool rim light
             // bleeding round the silhouette
             float outD = max(pe.w, 0.0) * len;
@@ -379,7 +379,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float z = PT_Z0 - age * (PT_Z0 - 0.25) / float(PT_WAVES);
         float fadeIn = smoothstep(0.0, 0.5, age);
         float fadeOut = smoothstep(1.1, 2.0, z);
-        float defocus = smoothstep(1.5, 0.45, z);   // near petals blur out
+        float defocus = (1.0 - smoothstep(0.45, 1.5, z));   // near petals blur out
         float glowW = (w == 0 ? flare : 1.0) * (0.94 + 0.05 * u.level);
         float sc = PT_Z0 / z;
         // nearer petals slide further with the camera's drift

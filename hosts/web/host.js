@@ -87,12 +87,14 @@ canvas.addEventListener('webglcontextlost', e => e.preventDefault());
 // up. Without them it reads the frame interval with the default configuration.
 // Extension objects die with the context, so build() fetches them again.
 let timer = gl?.getExtension('EXT_disjoint_timer_query_webgl2') ?? null;
+let timerMode = !!timer;
 // The feedback and history targets' format (feedbackFormat).
 let feedback = null;
-const governor = new Governor({
-  ...(timer ? { demoteFactor: 0.9, promoteRefreshFactor: 0.01, promoteTargetFactor: 0.2 } : {}),
-  maxLevel: LADDER.length - 1, initialLevel: pinned ?? LADDER.length - 1,
+const makeGovernor = (hasTimer, initialLevel) => new Governor({
+  ...(hasTimer ? { demoteFactor: 0.9, promoteRefreshFactor: 0.01, promoteTargetFactor: 0.2 } : {}),
+  maxLevel: LADDER.length - 1, initialLevel,
 });
+let governor = makeGovernor(timerMode, pinned ?? LADDER.length - 1);
 
 try {
   if (!gl) throw new Error('WebGL2 is not available');
@@ -121,6 +123,10 @@ function start(bundle, audio) {
   function build() {
     feedback = feedbackFormat();
     timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    if (!!timer !== timerMode) {
+      timerMode = !!timer;
+      governor = makeGovernor(timerMode, pinned ?? governor.level);
+    }
     parallel = gl.getExtension('KHR_parallel_shader_compile');
     gpuQuery = timer && gl.createQuery();
     quad = gl.createBuffer();
@@ -263,7 +269,7 @@ function start(bundle, audio) {
       if (parallel && !wait && !gl.getProgramParameter(e.p, parallel.COMPLETION_STATUS_KHR)) return null;
       e.checked = true;
       if (!gl.getProgramParameter(e.p, gl.LINK_STATUS))
-        e.error = gl.getShaderInfoLog(e.fs) || gl.getProgramInfoLog(e.p);
+        e.error = gl.getShaderInfoLog(e.fs) || gl.getProgramInfoLog(e.p) || 'shader link failed';
       gl.deleteShader(e.fs);
     }
     if (e.error) throw new Error(e.error);
@@ -273,7 +279,7 @@ function start(bundle, audio) {
   function select(id) {
     const v = listed.includes(byId.get(id)) ? byId.get(id) : listed[0];
     $('err').textContent = '';
-    prepare(v);
+    if (!lost && !gl.isContextLost()) prepare(v);
     pending = v;
   }
 
@@ -330,7 +336,7 @@ function start(bundle, audio) {
   function restart() {
     audio.restart();
     if (trace) trace.beats.length = 0;
-    if (cur) begin(cur.visual, cur.prog);
+    if (cur && cur.prog && !lost && !gl.isContextLost()) begin(cur.visual, cur.prog);
   }
 
   // Starts visual v with program p from frame 0. After the first visual this is
@@ -446,9 +452,11 @@ function start(bundle, audio) {
       try {
         layer.prog = program(layer.visual, layer.visual.id, true);
       } catch (e) {
+        layer.prog = null;
         $('err').textContent = `${layer.visual.id}: ${e.message}`;
       }
     }
+    if (cur && !cur.prog) cur = null;
     if (out && !out.prog) finish();
     if (active) active = transitionProgram(activeTransition, true);
     const t = nextTransition();
@@ -464,8 +472,8 @@ function start(bundle, audio) {
   // A size change ends a switch: both layers would lose their history anyway.
   function resize() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
-    const W = fixedSize ? +fixedSize[1] : Math.max(1, Math.round(canvas.clientWidth * dpr));
-    const H = fixedSize ? +fixedSize[2] : Math.max(1, Math.round(canvas.clientHeight * dpr));
+    const W = fixedSize ? Math.max(1, +fixedSize[1]) : Math.max(1, Math.round(canvas.clientWidth * dpr));
+    const H = fixedSize ? Math.max(1, +fixedSize[2]) : Math.max(1, Math.round(canvas.clientHeight * dpr));
     const scale = LADDER[level].scale;
     const rW = Math.max(1, Math.round(W * scale)), rH = Math.max(1, Math.round(H * scale));
     const t = cur.targets;
@@ -498,7 +506,7 @@ function start(bundle, audio) {
     gl.uniform4fv(U('u.motion'), t.motion);
     gl.uniform4f(U('u.palette'), ...(vivid ? paletteTour(tm, v.palette[0]) : t.palette));
     gl.uniform4f(U('u.presentation0'), ...p0);
-    gl.uniform4f(U('u.presentation1'), presentBlock[4], LADDER[level].reduce, 0, 0);
+    gl.uniform4f(U('u.presentation1'), presentBlock[8], LADDER[level].reduce, 0, 0);
     gl.uniform4f(U('u.safeRect'), ...overlay.safeRect);
     for (const k of AUDIO_KEYS) gl.uniform1f(U('u.' + k), au[k]);
     gl.uniform4fv(U('u.spectrum[0]'), au.spectrum);
@@ -558,6 +566,7 @@ function start(bundle, audio) {
     bindQuad();
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, (blended ? mix : a).t);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, (out ?? cur).targets[0].t);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, (blended ? mix : a).t);
     presentBlock.set([vivid ? VIVID_SATURATION : 1, out && !blended ? t * t * (3 - 2 * t) : 1, fbo ? 0 : 1,
       vivid ? VIVID_VIBRANCE : 0]);
     presentBlock.set([0, 0, 0, 1, presentFrame++ % 16777216, 0, 0, 0], 84);
@@ -597,7 +606,7 @@ function start(bundle, audio) {
   function packFrame(now) {
     const interval = lastPresent === null ? 1000 / 60 : Math.min(Math.max(now - lastPresent, 1e-3), 1000);
     lastPresent = now;
-    const config = { ...DEFAULT_CONFIG, viewport_width: canvas.width, viewport_height: canvas.height,
+    const config = { ...DEFAULT_CONFIG, viewport_width: Math.max(1, canvas.width), viewport_height: Math.max(1, canvas.height),
       frame_interval_ms: interval, reduced_motion: overlay.reducedMotion };
     try {
       packOverlay(config, overlay.regions, presentBytes);
@@ -645,8 +654,7 @@ function start(bundle, audio) {
     return p;
   }
 
-  function draw(now) {
-    packFrame(now);
+  function draw() {
     composite(cdg.loaded && presentCdg ? presentCdg : present, null, canvas.width, canvas.height);
     const r = trace?.restores.at(-1);
     if (r && r.restoredAt !== null && r.drawnAt === null) {
@@ -686,11 +694,11 @@ function start(bundle, audio) {
     const stepDue = prevStep === null || due >= STEP_MS - 1.5;
     if (!stepDue && !out) return;
     if (stepDue) {
-      due = Math.max(due - STEP_MS, -STEP_MS);
+      due = prevStep === null ? 0 : Math.max(due - STEP_MS, -STEP_MS);
       if (prevStep !== null) {
         const ms = now - prevStep;
         if (ms < 250) frameMs = frameMs === null ? ms : frameMs + 0.1 * (ms - frameMs);
-        if (pinned === null && !timer) governor.record(ms);
+        if (pinned === null && !timer && cur && !paused && cur.frame < stopAt) governor.record(ms);
       }
       prevStep = now;
     }
@@ -710,6 +718,8 @@ function start(bundle, audio) {
     if (cur) {
       if (!out) level = governor.level;
       resize();
+      // Pack overlay uniforms before stepping visuals so u.presentation1.x is current on frame 0.
+      packFrame(now);
       const run = !paused && cur.frame < stopAt, t = clockMs / 1000;
       const both = out && gpuQuery && !timing && stepDue && run;
       if (both) gl.beginQuery(timer.TIME_ELAPSED_EXT, gpuQuery);
@@ -739,9 +749,9 @@ function start(bundle, audio) {
         // pre-roll: until it shows, the incoming visual keeps up with
         // presentation time from the request, feedback included, so it has
         // run for the pre-roll at least when it first shows
-        for (let n = 0; run && !shown && n < 4 && cur.frame * DT < t - director.status.requestSeconds; n++) step(cur);
+        for (let n = 0; run && !shown && n < 4 && cur.frame < stopAt && cur.frame * DT < t - director.status.requestSeconds; n++) step(cur);
       }
-      draw(now);
+      draw();
       if (both) { gl.endQuery(timer.TIME_ELAPSED_EXT); timing = true; timedBoth = true; }
       if (out && !requestDue) {
         const s = trace?.switches.at(-1);
@@ -776,7 +786,7 @@ function start(bundle, audio) {
     const v = pending ?? cur?.visual;
     if (listed.includes(v)) pick.value = v.id; else select(listed[0].id);
     const t = nextTransition();
-    if (t) prepare(t, transitionKey(t.id));
+    if (t && !lost && !gl.isContextLost()) prepare(t, transitionKey(t.id));
   };
   $('prev').onclick = () => offset(-1);
   $('next').onclick = () => offset(1);
@@ -787,7 +797,7 @@ function start(bundle, audio) {
     if (trans.value === 'auto') url.searchParams.delete('transition'); else url.searchParams.set('transition', trans.value);
     history.replaceState(null, '', url);
     const t = nextTransition();
-    if (t) prepare(t, transitionKey(t.id));
+    if (t && !lost && !gl.isContextLost()) prepare(t, transitionKey(t.id));
   };
   const colourLabel = () => { $('colour').textContent = vivid ? 'Vivid' : 'Manifest'; };
   colourLabel();
@@ -798,31 +808,63 @@ function start(bundle, audio) {
     if (vivid) url.searchParams.delete('colour'); else url.searchParams.set('colour', 'manifest');
     history.replaceState(null, '', url);
   };
+  let imageGen = 0;
   $('img').onchange = async e => {
     const file = e.target.files[0];
     if (!file) return;
-    picture?.close();
-    picture = await createImageBitmap(file);
-    upload(image, picture);
+    const gen = ++imageGen;
+    try {
+      const next = await createImageBitmap(file);
+      if (gen !== imageGen) { next.close(); return; }
+      picture?.close();
+      picture = next;
+      if (!lost && !gl.isContextLost()) upload(image, picture);
+      $('err').textContent = '';
+    } catch (err) {
+      if (gen === imageGen) $('err').textContent = `${file.name}: ${err.message || err}`;
+    }
   };
+  // Generation counters so older async opens/decodes cannot overwrite a newer source or lyrics.
+  let audioGen = 0, lyricsGen = 0;
   // A new source drops the last song's lyrics unless its own come with it (`keep`).
-  const audioSource = (open, name, keep = false) => open.then(() => { $('err').textContent = ''; if (!keep) cdg.clear(); })
-    .catch(e => { $('err').textContent = `${name}: ${e.message || e}`; });
+  const audioSource = (openFn, name, keep = false) => {
+    const aGen = ++audioGen;
+    const lGen = keep ? lyricsGen : ++lyricsGen;
+    return openFn().then(ok => {
+      if (ok === false || aGen !== audioGen) return;
+      $('err').textContent = '';
+      if (!keep && lGen === lyricsGen) cdg.clear();
+    }).catch(e => {
+      if (aGen === audioGen) $('err').textContent = `${name}: ${e.message || e}`;
+    });
+  };
   $('audio').onchange = e => {
     const file = e.target.files[0];
-    if (file) audioSource(audio.openFile(file), file.name);
+    if (file) audioSource(() => audio.openFile(file), file.name);
     e.target.value = '';
   };
   // CD+G lyrics: a .cdg file, alone or dropped together with its song, or an MP3+G .zip
   // holding both (karaoke-zip.js), picked, dropped or given by ?cdg=<url> or ?karaoke=<url>.
   // A zip's lyrics replace the current ones only once its song has opened too.
-  const openLyrics = (bytes, name) => bytes.then(async b => {
-    if (!looksLikeZip(b)) { cdg.load(b, name); $('err').textContent = ''; return; }
-    const k = await openKaraokeZip(b);
-    await audio.openFile(new File([k.audio.bytes], k.audio.name));
-    cdg.load(k.cdg.bytes, k.cdg.name);
-    $('err').textContent = '';
-  }).catch(e => { $('err').textContent = `${name}: ${e.message || e}`; });
+  const openLyrics = (bytes, name) => {
+    const lGen = ++lyricsGen;
+    return bytes.then(async b => {
+      if (lGen !== lyricsGen) return;
+      if (!looksLikeZip(b)) { cdg.load(b, name); $('err').textContent = ''; return; }
+      const aGen = ++audioGen;
+      const k = await openKaraokeZip(b);
+      if (aGen !== audioGen || lGen !== lyricsGen) return;
+      const ok = await audio.openFile(new File([k.audio.bytes], k.audio.name));
+      if (!ok || aGen !== audioGen || lGen !== lyricsGen) return;
+      try {
+        cdg.load(k.cdg.bytes, k.cdg.name);
+      } catch (e) {
+        cdg.clear();
+        throw e;
+      }
+      $('err').textContent = '';
+    }).catch(e => { if (lGen === lyricsGen) $('err').textContent = `${name}: ${e.message || e}`; });
+  };
   const isZip = f => /\.zip$/i.test(f.name) || /zip/.test(f.type);
   const readFile = f => isZip(f) && f.size > ZIP_LIMITS.archive
     ? Promise.reject(new Error(`archive is over ${ZIP_LIMITS.archive >> 20} MiB`)) : f.arrayBuffer();
@@ -839,8 +881,17 @@ function start(bundle, audio) {
     if (karaoke) { openLyrics(readFile(karaoke), karaoke.name); return; }
     const lyrics = files.find(f => /\.cdg$/i.test(f.name));
     const song = files.find(f => f !== lyrics && f.type.startsWith('audio/'));
+    if (song && lyrics) {
+      const aGen = ++audioGen, lGen = ++lyricsGen;
+      Promise.all([audio.openFile(song), lyrics.arrayBuffer()]).then(([ok, b]) => {
+        if (!ok || aGen !== audioGen || lGen !== lyricsGen) return;
+        try { cdg.load(b, lyrics.name); $('err').textContent = ''; }
+        catch (err) { cdg.clear(); $('err').textContent = `${lyrics.name}: ${err.message || err}`; }
+      }).catch(err => { if (aGen === audioGen) $('err').textContent = `${song.name}: ${err.message || err}`; });
+      return;
+    }
     if (lyrics) openLyrics(lyrics.arrayBuffer(), lyrics.name);
-    if (song) audioSource(audio.openFile(song), song.name, !!lyrics);
+    if (song) audioSource(() => audio.openFile(song), song.name);
   });
   for (const param of ['cdg', 'karaoke']) {
     const url = query.get(param);
@@ -851,8 +902,8 @@ function start(bundle, audio) {
       return r.arrayBuffer();
     }), url);
   }
-  $('mic').onclick = () => audioSource(audio.openMic(), 'microphone');
-  $('synth').onclick = () => { audio.synthetic(); cdg.clear(); };
+  $('mic').onclick = () => audioSource(() => audio.openMic(), 'microphone');
+  $('synth').onclick = () => { ++audioGen; ++lyricsGen; audio.synthetic(); cdg.clear(); };
   addEventListener('keydown', e => {
     if (e.target !== document.body) return;
     if (e.key === 'ArrowRight') offset(1);

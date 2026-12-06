@@ -35,7 +35,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
     vec2 d = s - c;
     float r = length(d);
     float rot = dirR * (0.25 + 0.5 * e) + 6.2831853 * sd;
-    float th = atan(d.y, d.x + 1e-7) - rot;
+    float th = atan2_(d.y, d.x + 1e-7) - rot;
     float fi = floor(th / A);
     float phi = th - (fi + 0.5) * A;                       // angle within the facet
     fi = fi - N * floor(fi / N);
@@ -104,7 +104,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
     float aph = min(abs(phf) / (0.5 * A), 1.0);
     col *= 1.0 - 0.22 * mk * aph * aph;
     // the raised kaleidoscope casts a soft shadow on the plain frame beside its rim
-    float sh1 = smoothstep(0.08, 0.0, dB1) * smoothstep(-px, px, dB1);
+    float sh1 = (1.0 - smoothstep(0.0, 0.08, dB1)) * smoothstep(-px, px, dB1);
     float sh3 = smoothstep(-0.08, 0.0, dB3) * smoothstep(px, -px, dB3);
     col *= 1.0 - 0.4 * (front ? sh1 : sh3) * win;
 

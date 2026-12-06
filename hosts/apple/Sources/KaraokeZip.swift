@@ -185,6 +185,29 @@ struct KaraokeZip {
     private static func inflate(_ src: ArraySlice<UInt8>, size: Int, name: String) throws -> [UInt8] {
         guard !src.isEmpty else { throw KaraokeZipError("\(name) is not valid deflate data") }
         var out = [UInt8](repeating: 0, count: size + 1)
+        if size == 0 {
+            let (status, written): (compression_status, Int) = try src.withUnsafeBufferPointer { s in
+                try out.withUnsafeMutableBufferPointer { d in
+                    var stream = compression_stream(dst_ptr: d.baseAddress!, dst_size: d.count,
+                                                    src_ptr: s.baseAddress!, src_size: s.count, state: nil)
+                    guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+                        throw KaraokeZipError("\(name) is not valid deflate data")
+                    }
+                    defer { compression_stream_destroy(&stream) }
+                    stream.src_ptr = s.baseAddress!
+                    stream.src_size = s.count
+                    stream.dst_ptr = d.baseAddress!
+                    stream.dst_size = d.count
+                    let status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                    return (status, d.count - stream.dst_size)
+                }
+            }
+            if status == COMPRESSION_STATUS_ERROR { throw KaraokeZipError("\(name) is not valid deflate data") }
+            if written > 0 || status != COMPRESSION_STATUS_END {
+                throw KaraokeZipError("\(name) inflates past its declared size")
+            }
+            return []
+        }
         let n = src.withUnsafeBufferPointer { s in
             out.withUnsafeMutableBufferPointer { d in
                 compression_decode_buffer(d.baseAddress!, d.count, s.baseAddress!, s.count, nil, COMPRESSION_ZLIB)

@@ -221,7 +221,7 @@ impl Curve {
                     1.0
                 };
                 if self.attack > 0.0 && time < self.attack {
-                    peak * time / self.attack
+                    peak * (time / self.attack)
                 } else if self.release_at > 0.0 && time > self.release_at {
                     peak * (1.0 - (time - self.release_at) / self.release).max(0.0)
                 } else {
@@ -253,7 +253,13 @@ impl Curve {
                 if value < 0.0 {
                     value += span;
                 }
+                if value >= span {
+                    value = 0.0;
+                }
                 value += self.min;
+                if value >= self.max {
+                    value = self.min;
+                }
             } else {
                 // Not `f64::clamp`: validation already ordered the bounds, and its
                 // panic would link float formatting into the wasm build.
@@ -311,4 +317,39 @@ fn js_round6(value: f64) -> Result<f64, CurveError> {
     } else {
         rounded / 1_000_000.0
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrap_stays_strictly_below_max_and_envelope_avoids_intermediate_overflow() {
+        let wrap_curve = Curve {
+            kind: KIND_CONSTANT,
+            flags: VALUE | MIN | MAX | WRAP,
+            value: -1e-17,
+            min: 0.0,
+            max: 1.0,
+            ..Curve::default()
+        };
+        let v = wrap_curve.evaluate(&CurveInput::default()).unwrap();
+        assert!(v >= 0.0 && v < 1.0, "got {v}");
+
+        let env_curve = Curve {
+            kind: KIND_ENVELOPE,
+            unit: UNIT_SECONDS,
+            flags: VALUE,
+            value: 1e200,
+            attack: 1e200,
+            release: 1.0,
+            ..Curve::default()
+        };
+        let input = CurveInput {
+            elapsed_seconds: 0.5e200,
+            ..CurveInput::default()
+        };
+        let ev = env_curve.evaluate(&input).unwrap();
+        assert!((ev - 0.5e200).abs() <= 1e186, "got {ev}");
+    }
 }

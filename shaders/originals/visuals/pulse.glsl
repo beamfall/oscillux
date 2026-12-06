@@ -181,7 +181,7 @@ vec3 puTrace(vec3 ro, vec3 rd, PuField F, int cells, float tMax, float pixA, flo
             if (th > 0.0) {
                 vec3 n = normalize(oc + rd * th);
                 float ndv = saturate(-dot(n, rd));
-                hitCol = e * far * (0.5 + 0.9 * pow(ndv, 2.0)) + e * e * far * 0.06 * pow(ndv, 6.0)
+                hitCol = e * far * (0.5 + 0.9 * sq(ndv)) + e * e * far * 0.06 * pow(ndv, 6.0)
                        + vec3(0.03) * pow(1.0 - ndv, 3.0) * far;
                 tHit = th;
                 break;

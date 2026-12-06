@@ -99,8 +99,8 @@ float mbHeight(vec2 q, MbFig f, float sb[8], float t, float bloomR, float flutte
     // butterfly: two great mirrored wings with eye spots
     // (an upper and a lower wing per side, a plateau with steep edges so the
     // outline catches the light, and an eye spot in each upper wing)
-    float up = exp(-pow((a - 1.05) / 0.55, 2.0));
-    float lo = exp(-pow((a - 2.25) / 0.42, 2.0));
+    float up = exp(-sq((a - 1.05) / 0.55));
+    float lo = exp(-sq((a - 2.25) / 0.42));
     float Rw = R * (0.25 + 1.35 * up + 0.85 * lo);
     float rw = r / max(Rw, 1e-3);
     float wing = 1.0 / (1.0 + rw * rw * rw * rw * rw * rw);
@@ -308,7 +308,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // the bevelled edge catches the keys from another angle
     float rimW = 0.025 * SP + aw;
-    float rim = exp(-pow((dd - rr + 0.03 * SP) / rimW, 2.0)) * disc * res;
+    float rim = exp(-sq((dd - rr + 0.03 * SP) / rimW)) * disc * res;
     vec3 ldir = lp / max(dd, 1e-4);
     vec3 nr = normalize(n + ldir * 0.9);
     vec3 rimC = mbKeys(reflect(rd, nr), L, 160.0) * 2.0;

@@ -119,14 +119,17 @@ final class OverlayState {
 
     private func refresh() {
         let v = viewport
-        guard v.width > 0, v.height > 0 else { regions = []; return }
-        regions = marks.prefix(OverlayState.maxRegions).compactMap { m in
-            guard m.frame.width > 0, m.frame.height > 0 else { return nil }
-            return Region(x: (m.frame.minX - v.minX) / v.width, y: (m.frame.minY - v.minY) / v.height,
-                          width: m.frame.width / v.width, height: m.frame.height / v.height,
-                          cornerRadius: min(max(m.cornerRadius / v.height, 0), 1),
-                          feather: min(max(m.feather / v.height, 0), 1),
-                          strength: min(max(m.strength, 0), 1), mode: m.mode.rawValue)
+        guard v.width > 0, v.height > 0 else {
+            regions = []
+            safeRect = OverlayState.safeRect([])
+            return
+        }
+        regions = marks.lazy.filter { $0.frame.width > 0 && $0.frame.height > 0 }.prefix(OverlayState.maxRegions).map { m in
+            Region(x: (m.frame.minX - v.minX) / v.width, y: (m.frame.minY - v.minY) / v.height,
+                   width: m.frame.width / v.width, height: m.frame.height / v.height,
+                   cornerRadius: min(max(m.cornerRadius / v.height, 0), 1),
+                   feather: min(max(m.feather / v.height, 0), 1),
+                   strength: min(max(m.strength, 0), 1), mode: m.mode.rawValue)
         }
         safeRect = OverlayState.safeRect(regions)
     }

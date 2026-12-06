@@ -122,7 +122,7 @@ vec3 wcRibbon(float d, float th, float slope, float tilt, vec3 sc, float px) {
     vec3 H = vec3(-0.2309, -0.3849, 0.8937);   // normalize(L + view)
     float diff = max(dot(n, L), 0.0);
     float spec = pow(max(dot(n, H), 0.0), 42.0);
-    float rim = pow(1.0 - n.z, 2.0);
+    float rim = sq(1.0 - n.z);
     vec3 c = sc * (0.30 + 1.10 * diff) + mix(vec3(1.0), sc, 0.3) * spec * 3.2 + sc * rim * 1.2;
     return c * inside;
 }

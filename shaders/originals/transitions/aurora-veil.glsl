@@ -101,7 +101,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
     float em = prof * (0.25 + 0.9 * rays + 0.9 * fold * (0.4 + rays)) * pulse;
     vec3 ec = mix(cH, cT, smoothstep(0.02, 0.3, hp));
     float hem = exp(-abs(h) / (1.5 * px + 0.004)) * (0.6 + 0.8 * fold);
-    float fringe = exp(-pow((h + 0.012) / 0.008, 2.0));
+    float fringe = exp(-sq((h + 0.012) / 0.008));
     vec3 light = ec * em * 0.42 + cH * hem * 0.35 + comp * fringe * 0.22 * (0.5 + rays);
 
     // a second curtain further back crosses the sky on the other diagonal and
@@ -120,7 +120,7 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
         float prof2 = (exp(-hp2 / 0.08) * 0.5 + exp(-hp2 / 0.25) * 0.5) * smoothstep(-0.14, 0.1, h2);
         float hem2 = exp(-h2 * h2 / 0.0008) * (0.3 + 0.9 * r2);
         light += mix(cT, cH, 0.3) * (prof2 * (0.2 + 0.8 * r2) * 0.26 + hem2 * 0.09)
-               + comp * exp(-pow((h2 + 0.03) / 0.025, 2.0)) * 0.05;
+               + comp * exp(-sq((h2 + 0.03) / 0.025)) * 0.05;
     }
     col += light * win * beat;
     return col;

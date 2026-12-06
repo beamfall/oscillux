@@ -20,7 +20,7 @@ export function parseCdgKey(text) {
   if (m && +m[1] < 16) return [CDG_KEYS.index, +m[1]];
   const k = /^mask:([0-9a-f]{1,4})$/i.exec(text ?? '');
   if (k) return [CDG_KEYS.mask, parseInt(k[1], 16)];
-  return [CDG_KEYS[text] ?? CDG_KEYS.auto, 0];
+  return [Object.hasOwn(CDG_KEYS, text) ? CDG_KEYS[text] : CDG_KEYS.auto, 0];
 }
 
 /** The auto key's mask for 16 per-index pixel counts of the window's edge ring. */

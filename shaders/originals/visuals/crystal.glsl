@@ -198,7 +198,7 @@ vec3 crEnv(vec3 d, VisualUniforms u, float soft, vec4 lvA, vec4 lvB, vec3 ringL,
         }
     }
     // the floor seen from inside the gem: dark with a coloured bounce
-    col = d.y < -0.05 ? mix(col, cool * 0.04 * (0.5 + crPulse(u)), smoothstep(-0.05, -0.4, d.y)) : col;
+    col = d.y < -0.05 ? mix(col, cool * 0.04 * (0.5 + crPulse(u)), (1.0 - smoothstep(-0.4, -0.05, d.y))) : col;
     return col;
 }
 
@@ -211,7 +211,7 @@ vec3 crGemEnv(vec3 d, VisualUniforms u, vec3 ringL, CrPal P, vec4 lvA, vec3 swee
     vec3 col = vec3(0.001) + crLights(d, u, 0.0, ringL, P, 1.0, sweepL);
     float az = atan2_(d.z, d.x) * 1.9098593;               // 12 panels around
     float fa = fract(az);
-    float pan = smoothstep(0.30, 0.24, abs(fa - 0.5));
+    float pan = (1.0 - smoothstep(0.24, 0.30, abs(fa - 0.5)));
     float band = smoothstep(0.12, 0.2, d.y) * (1.0 - smoothstep(0.75, 0.8, d.y));
     float hi = smoothstep(0.92, 0.95, d.y);                 // the open top
     float pk = floor(az);
@@ -219,7 +219,7 @@ vec3 crGemEnv(vec3 d, VisualUniforms u, vec3 ringL, CrPal P, vec4 lvA, vec3 swee
     vec3 pc = mod(pk, 6.0) < 0.5 ? P.key : vec3(1.0);
     col += pc * (pan * band * 1.5 + hi * 1.1) * (0.7 + 0.5 * u.level);
     // the warm strip low around the stone
-    col += warm * smoothstep(0.08, 0.02, abs(d.y + 0.02)) * (0.05 + 2.5 * lvA.x * lvA.x);
+    col += warm * (1.0 - smoothstep(0.02, 0.08, abs(d.y + 0.02))) * (0.05 + 2.5 * lvA.x * lvA.x);
     return col;
 }
 
@@ -247,7 +247,7 @@ vec3 crCracks(vec3 pos, vec3 dir, float seg, VisualUniforms u, float fracture) {
         float inside = 1.0 - smoothstep(-0.004, 0.0, tri);
         float edge = exp(-abs(tri) * 260.0);
         // a straight inner hairline from the shard's centre
-        float hair = exp(-abs(dot(w, vec2(0.6, 0.8))) * 400.0) * inside * smoothstep(0.0, -0.08, tri);
+        float hair = exp(-abs(dot(w, vec2(0.6, 0.8))) * 400.0) * inside * (1.0 - smoothstep(-0.08, 0.0, tri));
         vec3 film = hsv2rgb(vec3(fract(length(w) * 2.5 + float(k) * 0.3 + 0.1 * u.spectralCentroid), 0.7, 1.0));
         float view = 1.0 / (0.3 + abs(dn));
         col += film * inside * 0.05 * view + peakWhite(film, 0.5) * (edge + hair) * (0.08 + 0.1 * saturate(u.level));
@@ -478,7 +478,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // the floor curves up into the cyclorama: no hard horizon
         if (rd.y > -0.1) {
             vec3 sky = crEnv(rd, u, 0.0, lvA, lvB, ringL, P, sweepL) * 0.5 + crBokeh(p, orbit, u, P);
-            col = mix(sky, col, smoothstep(0.0, -0.1, rd.y));
+            col = mix(sky, col, (1.0 - smoothstep(-0.1, 0.0, rd.y)));
         }
     } else {
         col = crEnv(rd, u, 0.0, lvA, lvB, ringL, P, sweepL) * 0.5 + crBokeh(p, orbit, u, P);

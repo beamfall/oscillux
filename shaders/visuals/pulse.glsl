@@ -110,7 +110,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     {
         // a constant warm halo around the outer rings, fading out past the disc, that leaves the gaps
         // between the inner rings dark
-        float halo = exp(-pow(max(r - outerR + 0.04, 0.0) / 0.14, 2.0))
+        float halo = exp(-sq(max(r - outerR + 0.04, 0.0) / 0.14))
                    * smoothstep(coreR, outerR, r);
         col += vec3(1.00, 0.55, 0.45) * halo * 0.12 * glowAmt;
     }

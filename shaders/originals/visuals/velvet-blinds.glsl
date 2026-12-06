@@ -396,7 +396,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
                 + warm * light * spec * 0.3 * pump;
             // the rims, a few pixels wide: warm from the backlight on the window side and
             // cool from the room on the other
-            float rim = pow(saturate(1.0 + d / (2.5 * px)), 2.0);
+            float rim = sq(saturate(1.0 + d / (2.5 * px)));
             float side = n2.x * -P.facing;
             body += warm * rim * (0.35 + 0.8 * kick) * glow * saturate(0.4 + 0.6 * side + 0.4 * n2.y);
             body += cool * rim * 0.22 * glow * saturate(-side) * (0.6 + 0.4 * u.mid);

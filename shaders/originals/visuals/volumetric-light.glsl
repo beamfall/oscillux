@@ -241,7 +241,7 @@ vec3 vlPillarCol(vec3 hp, vec2 pn, vec3 rd, VLLight lt, vec3 amb) {
     float rim = pow(1.0 - saturate(dot(n, -rd)), 3.0);
     float ao = 0.6 + 0.4 * fl16 * fl16;
     // a carved band near the base and the capital
-    float mold = exp(-pow((hp.y - 0.45) * 9.0, 2.0)) + exp(-pow((hp.y - 6.6) * 7.0, 2.0));
+    float mold = exp(-sq((hp.y - 0.45) * 9.0)) + exp(-sq((hp.y - 6.6) * 7.0));
     // the haze's glow bounces softly onto the side facing the windows
     float bounce = 0.5 + 0.5 * dot(n, vec3(-1.0, 0.0, 0.0));
     return (s * dif * 0.4 + s2 * dif2 * 0.45) * ao + amb * (2.0 + 2.0 * mold) +
@@ -294,7 +294,7 @@ vec3 vlShade(vec3 ro, vec3 rd, float tHit, bool isPillar, vec2 pn, vec4 tPl, flo
         rip *= 0.85 + 0.3 * vnoise(hp.zy * vec2(23.0, 17.0));
         float glare = pow(saturate(-dot(rd, L)), 12.0);
         float lz = hp.z - (floor(hp.z / VL_SP) + 0.5) * VL_SP;
-        float halo = exp(-max(abs(lz) - 0.66, 0.0) * 3.0) * smoothstep(1.2, 2.2, hp.y) * smoothstep(7.4, 5.8, hp.y);
+        float halo = exp(-max(abs(lz) - 0.66, 0.0) * 3.0) * smoothstep(1.2, 2.2, hp.y) * (1.0 - smoothstep(5.8, 7.4, hp.y));
         col = g * (1.5 * rip + 6.0 * glare) + amb * stone * 1.5 + lt.sun * halo * stone * 0.02;
     } else if (tHit == tR) {
         // far wall: the oculi glowing cold, shaded windows below, and the
@@ -311,7 +311,7 @@ vec3 vlShade(vec3 ro, vec3 rd, float tHit, bool isPillar, vec2 pn, vec4 tPl, flo
               oc * (2.0 * rip + 5.0 * glare2) + lt.cool * halo * stone * 0.03 * (1.0 + lt.flare);
     } else if (tHit == tC) {
         // ribbed vault catching a little of the light below
-        float beam = smoothstep(0.3, 0.05, abs(fract(hp.z / VL_SP) - 0.5) * VL_SP);
+        float beam = (1.0 - smoothstep(0.05, 0.3, abs(fract(hp.z / VL_SP) - 0.5) * VL_SP));
         float side = smoothstep(0.0, 4.0, abs(hp.x));
         col = amb * (0.6 + beam) * 1.5 + (lt.sun * 0.012 + lt.cool * 0.01) * beam * side;
     }

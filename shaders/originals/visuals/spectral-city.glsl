@@ -89,7 +89,7 @@ vec3 scSky(vec3 rd, vec3 sun, VisualUniforms u) {
     // stars still out overhead
     vec2 sp = rd.xz / max(h + 0.25, 0.05) * 60.0;
     float st = hash21(floor(sp));
-    col += vec3(0.7, 0.8, 1.0) * step(0.985, st) * smoothstep(0.35, 0.0, length(fract(sp) - 0.5))
+    col += vec3(0.7, 0.8, 1.0) * step(0.985, st) * (1.0 - smoothstep(0.0, 0.35, length(fract(sp) - 0.5)))
          * smoothstep(0.15, 0.5, h) * 0.6;
     return col;
 }
@@ -168,10 +168,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // the low sun glinting off the glass
         col += scPalStill(0.05, u) * pow(max(dot(rr, sun), 0.0), 90.0) * 4.0 * refl * vert;
         // sun-side faces catch a warm wash, the rest an uplight from the city under the clouds
-        col += scPalStill(0.06, u) * 0.025 * pow(saturate(dot(n, sun) + 0.15), 2.0) * vert * (0.4 + 0.6 * fy);
+        col += scPalStill(0.06, u) * 0.025 * sq(saturate(dot(n, sun) + 0.15)) * vert * (0.4 + 0.6 * fy);
         col += mix(scPalStill(0.36, u), scPalStill(0.74, u), ph) * 0.03 * exp(-(pos.y - SC_CLOUD) * 0.06) * vert;
         // mullions and floor lines
-        float mull = max(smoothstep(0.1, 0.0, min(pf.x, 1.0 - pf.x)), smoothstep(0.12, 0.0, min(pf.y, 1.0 - pf.y)));
+        float mull = max((1.0 - smoothstep(0.0, 0.1, min(pf.x, 1.0 - pf.x))), (1.0 - smoothstep(0.0, 0.12, min(pf.y, 1.0 - pf.y))));
         col = mix(col, vec3(0.004, 0.006, 0.014) + skyR * 0.12, mull * nearF * 0.8);
         // a scatter of lit offices
         float lit = step(0.955, ph) * (0.25 + 0.75 * nearF);
@@ -179,8 +179,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // segmented level meters running up the faces, one per band
         float cols = halfFace > 2.6 ? 2.0 : 1.0;
         float cx = cols > 1.5 ? abs(abs(along) - halfFace * 0.45) : abs(along);
-        float housing = smoothstep(0.44, 0.38, cx) * vert;
-        float strip = smoothstep(0.32, 0.24, cx) * vert;
+        float housing = (1.0 - smoothstep(0.38, 0.44, cx)) * vert;
+        float strip = (1.0 - smoothstep(0.24, 0.32, cx)) * vert;
         float y0 = max(SC_CLOUD + 1.0, tw.z - 38.0);
         float fm = (pos.y - y0) / max(tw.z - 1.5 - y0, 1.0);
         float inM = step(0.0, fm) * step(fm, 1.0);
@@ -188,7 +188,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float lvl = saturate(0.3 + 0.25 * u.level + 0.3 * bandAt(u, bi));
         float sidx = floor(fm * 14.0);
         float sf = fract(fm * 14.0);
-        float segm = smoothstep(0.0, 0.12, sf) * smoothstep(1.0, 0.82, sf);
+        float segm = smoothstep(0.0, 0.12, sf) * (1.0 - smoothstep(0.82, 1.0, sf));
         float nLit = floor(lvl * 14.0 + 0.5);
         float on = step(sidx + 0.5, nLit);
         float topSeg = on * step(nLit - 1.5, sidx);
@@ -199,11 +199,11 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         col += sc * strip * inM * ledL;
         col += mix(sc, vec3(1.0), 0.55) * strip * inM * topSeg * segm * 0.8;
         // crown ring, warm against the cold columns, steady
-        float ring = smoothstep(0.35, 0.0, abs(pos.y - tw.z - 2.6)) * step(n.y, 0.5);
+        float ring = (1.0 - smoothstep(0.0, 0.35, abs(pos.y - tw.z - 2.6))) * step(n.y, 0.5);
         col += scPalStill(0.08, u) * ring * (1.5 + 0.05 * u.level);
         // vertical corners catch the low sun
-        float edge = smoothstep(0.12, 0.0, halfFace - abs(along)) * vert;
-        col += scPalStill(0.1, u) * edge * (0.08 + 0.5 * pow(saturate(dot(n, sun) + 0.3), 2.0));
+        float edge = (1.0 - smoothstep(0.0, 0.12, halfFace - abs(along))) * vert;
+        col += scPalStill(0.1, u) * edge * (0.08 + 0.5 * sq(saturate(dot(n, sun) + 0.3)));
         // aviation beacon on the mast tip, a slow gentle off-red blink
         float tipY = tw.z + 3.0 + 0.12 * tw.z;
         float bl = smoothstep(0.6, 1.0, sin(tm * 2.2 + tw.w * 30.0));

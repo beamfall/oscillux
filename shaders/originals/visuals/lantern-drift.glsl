@@ -26,10 +26,10 @@ vec3 ldLayer(vec2 p, float layer, float rise, float density, float aspect, float
     // a rounded paper shell, taller than wide, brightest low where the flame is
     float size = mix(0.07, 0.16, hash21(sd + 4.1)) * (1.0 - 0.25 * layer / 2.0);
     vec2 e = d / vec2(size, size * 1.35);
-    float shell = smoothstep(1.0, 0.55, length(e));
+    float shell = (1.0 - smoothstep(0.55, 1.0, length(e)));
     float flame = exp(-dot(e - vec2(0.0, -0.45), e - vec2(0.0, -0.45)) * 3.0);
     // the halo dies out inside the cell, so no cell edge ever shows
-    float glow = exp(-length(d) / (size * 1.8)) * 0.25 * smoothstep(0.5, 0.2, length(f));
+    float glow = exp(-length(d) / (size * 1.8)) * 0.25 * (1.0 - smoothstep(0.2, 0.5, length(f)));
     // gentle flicker, a few seconds long, never a blink
     float flick = 0.85 + 0.15 * sin(ph * 3.0 + rise * 5.0);
     float depthDim = mix(0.55, 1.0, layer / 2.0);

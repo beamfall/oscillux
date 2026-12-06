@@ -20,7 +20,9 @@ pub const VIVID_VIBRANCE: f64 = 1.2;
 #[must_use]
 pub fn tour(time_seconds: f64, offset: f64) -> [f64; 4] {
     let count = f64::from(TOUR_COUNT);
-    let z = ((time_seconds / f64::from(TOUR_SECONDS) + offset) % count + count) % count;
+    let a = (time_seconds / f64::from(TOUR_SECONDS)) % count;
+    let b = offset % count;
+    let z = ((a + b) % count + count) % count;
     [-1.0, 0.0, z, 0.0]
 }
 
@@ -40,5 +42,7 @@ mod tests {
     fn stays_below_count() {
         let z = tour(-1e-15, 0.0)[2];
         assert!((0.0..16.0).contains(&z), "{z}");
+        let big = tour(1e308, 1.7e308)[2];
+        assert!(big.is_finite() && (0.0..16.0).contains(&big), "{big}");
     }
 }

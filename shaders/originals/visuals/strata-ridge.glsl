@@ -59,7 +59,7 @@ vec3 srScene(vec2 p, float camX, float tm, float drama, float glow, float detail
     float sh = hash21(sg);
     vec2 so = fract(p * 70.0) - 0.5 - 0.3 * (hash22(sg + 7.1) - 0.5);
     float tw = 0.6 + 0.4 * sin(tm * (1.0 + 2.0 * sh) + sh * 40.0);
-    col += vec3(0.8, 0.85, 1.0) * step(0.965, sh) * smoothstep(0.08, 0.0, length(so))
+    col += vec3(0.8, 0.85, 1.0) * step(0.965, sh) * (1.0 - smoothstep(0.0, 0.08, length(so)))
          * tw * smoothstep(0.1, 0.6, p.y) * 0.9;
     // a meteor every eight beats: it eases across the high sky over about a
     // beat and a half, a thin cool streak that fades in and out, never a flash
@@ -77,10 +77,10 @@ vec3 srScene(vec2 p, float camX, float tm, float drama, float glow, float detail
         float ac = length(rel + md * clamp(al, 0.0, 0.28));
         float tail = exp(-max(al, 0.0) * 9.0) * step(-0.004, al);
         float fade = sin(3.14159 * mt);
-        col += mix(vec3(0.6, 0.85, 1.0), vec3(1.4, 1.4, 1.5), tail) * smoothstep(0.004, 0.0, ac) * tail * fade * 0.6 * glow;
+        col += mix(vec3(0.6, 0.85, 1.0), vec3(1.4, 1.4, 1.5), tail) * (1.0 - smoothstep(0.0, 0.004, ac)) * tail * fade * 0.6 * glow;
     }
     // moon disk with soft maria
-    float md = smoothstep(0.185, 0.18, mr);
+    float md = (1.0 - smoothstep(0.18, 0.185, mr));
     float mar = vnoise((p - moonP) * 9.0 + 3.0) * 0.6 + vnoise((p - moonP) * 23.0) * 0.4;
     vec3 moonCol = vec3(0.92, 0.96, 1.05) * (1.5 - 0.5 * smoothstep(0.45, 0.8, mar));
     col = mix(col, moonCol, md);
@@ -135,7 +135,7 @@ vec3 srScene(vec2 p, float camX, float tm, float drama, float glow, float detail
             float sp = mix(0.014, 0.032, t);
             float k = dy / sp - tm * 0.15;
             // contours crowd together on steep flanks, so they fade out there
-            float line = smoothstep(1.2, 0.0, abs(fract(k) - 0.5) * sp / pg) * exp(-dy * mix(16.0, 7.0, t))
+            float line = (1.0 - smoothstep(0.0, 1.2, abs(fract(k) - 0.5) * sp / pg)) * exp(-dy * mix(16.0, 7.0, t))
                        * smoothstep(2.2 * pxs, 1.3 * pxs, pgTrue);
             fill += tc * line * (0.015 + 0.01 * saturate(u.level)) * glow * (1.0 - aer);
             // moon rim light catching the crest edge
@@ -183,7 +183,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 gq = vec2(p.x * zl * 4.0 + camX * 3.0, zl * 9.0 - tm * 0.4);
         vec2 gc = floor(gq);
         vec2 gf = fract(gq) - 0.5;
-        float glint = step(0.5, hash21(gc)) * smoothstep(0.5, 0.0, abs(gf.x) * 1.2 + abs(gf.y) * 3.0);
+        float glint = step(0.5, hash21(gc)) * (1.0 - smoothstep(0.0, 0.5, abs(gf.x) * 1.2 + abs(gf.y) * 3.0));
         col += mix(vec3(0.55, 0.72, 1.0), palVisual(0.97, u), 0.3) * path * (glint * 0.7 + 0.06) * 0.85 * glow;
     }
     // a thin band of shore mist on the waterline

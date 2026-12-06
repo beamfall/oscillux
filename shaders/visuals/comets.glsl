@@ -37,7 +37,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     // its orbit back from the head instead of leaving it along a straight tangent
     vec2 q = vec2(p.x, p.y / 0.62);
     float qr = length(q);
-    float qa = atan(q.y, q.x);
+    float qa = atan2_(q.y, q.x);
 
     for (int i = 0; i < 56; i++) {
         if (float(i) >= count) break;

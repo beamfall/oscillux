@@ -63,12 +63,29 @@ def unit(v):
     return 0.0 <= v <= 1.0
 
 
+def f32_finite(v):
+    if not math.isfinite(v):
+        return False
+    try:
+        struct.pack("<f", v)
+        return True
+    except OverflowError:
+        return False
+
+
+def f32_positive(v):
+    if not f32_finite(v) or v <= 0.0:
+        return False
+    return struct.unpack("<f", struct.pack("<f", v))[0] > 0.0
+
+
 def refusal(config, regions):
     """The OverlayError name pack() refuses with, or None. Same order as the core."""
     def positive(v):
         return math.isfinite(v) and v > 0.0
     c = config
-    if not positive(c["viewport_width"]) or not positive(c["viewport_height"]):
+    if (not f32_positive(c["viewport_width"]) or not f32_positive(c["viewport_height"])
+            or not f32_positive(c["viewport_width"] / c["viewport_height"])):
         return "Viewport"
     if not 1.0 <= c["contrast_ratio"] <= 21.0:
         return "ContrastRatio"
@@ -84,7 +101,7 @@ def refusal(config, regions):
         return "RegionCount"
     for r in regions:
         rect = (r["x"], r["y"], r["width"], r["height"])
-        if not all(math.isfinite(v) for v in rect) or r["width"] < 0 or r["height"] < 0:
+        if not all(f32_finite(v) for v in rect) or r["width"] < 0 or r["height"] < 0:
             return "RegionRect"
         if not unit(r["corner_radius"]) or not unit(r["feather"]):
             return "RegionShape"
@@ -106,8 +123,8 @@ def pack(schema, config, regions):
     reduced = c["reduced_motion"]
     values = {
         "regionCount": float(len(regions)),
-        "luminanceCeiling": 1.05 / c["contrast_ratio"] - 0.05 - MARGIN,
-        "luminanceFloor": 0.05 * c["contrast_ratio"] - 0.05 + MARGIN,
+        "luminanceCeiling": min(max(1.05 / c["contrast_ratio"] - 0.05 - MARGIN, 0.0), 1.0),
+        "luminanceFloor": min(max(0.05 * c["contrast_ratio"] - 0.05 + MARGIN, 0.0), 1.0),
         "outputLevels": float(c["output_levels"]),
         "presentationIntensity": c["intensity"] * REDUCED_INTENSITY if reduced else c["intensity"],
         "temporalKeep": keep(REDUCED_KEEP) if reduced else 0.0,

@@ -139,7 +139,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 ring = rbRing(rd, ringRx, ringR);
     float ringPulse = 0.55 + 0.35 * lvl;
     // a bright bead runs round the ring with the flow, so the hoop reads as metal
-    float ang = atan(rd.y / ringR, rd.x / ringRx);
+    float ang = atan2_(rd.y / ringR, rd.x / ringRx);
     float bd = mod(ang - base * 2.0 + 3.14159265, RB_TAU) - 3.14159265;
     float bead = 1.0 + 1.2 * exp(-bd * bd * 6.0);
     float ringLine = (exp(-ring.x / (px * 2.2)) + 0.3 * exp(-ring.x * 70.0)) * bead;
@@ -153,9 +153,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // teal rim light from the lower right; the key comes from the ring
     vec3 L2 = normalize(vec3(0.6, -0.55, 0.35));
     vec3 V = vec3(0.0, 0.0, 1.0);
-    vec3 H2 = normalize(L2 + V);
+    vec3 H2 = safeNorm(L2 + V);
     vec3 Lr = normalize(vec3(-rd, 0.35));
-    vec3 Hr = normalize(Lr + V);
+    vec3 Hr = safeNorm(Lr + V);
     float rDist = dot(rd, rd);
     float keyI = 0.35 + 1.1 / (1.0 + rDist * 5.0);
     float thread = exp(-rd.x * rd.x * 60.0);   // ribbons glow where they pass through

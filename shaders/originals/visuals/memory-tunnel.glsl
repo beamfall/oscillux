@@ -148,7 +148,7 @@ vec3 mtWall(vec3 pos, float w, float t, vec4 lk, float detail,
     float hl = h2 < 0.35 ? 0.27 : (h2 < 0.7 ? 0.75 : 0.5);
     hl = h2 > 0.88 ? 0.97 : hl;
     vec3 duo = mix(mtPal(P, 0.0) * 0.05, mtPal(P, hl + lk.z) * 1.2, smoothstep(0.01, 0.6, lg));
-    float develop = smoothstep(14.0, 4.0, t);
+    float develop = (1.0 - smoothstep(4.0, 14.0, t));
     // split tone: the shadows of a developed print keep the palette's violet
     // end, the highlights their own colour
     vec3 near = photo * 1.2;
@@ -176,7 +176,7 @@ vec3 mtCeil(vec3 pos, vec4 lk, MtPal P, VisualUniforms u) {
     float zl = pos.z / MT_PZ;
     float cz = fract(zl) - 0.5;
     // a frosted lamp between each pair of prints: bright core, soft falloff
-    float pane = smoothstep(0.9, 0.82, abs(x)) * smoothstep(0.2, 0.17, abs(cz));
+    float pane = (1.0 - smoothstep(0.82, 0.9, abs(x))) * (1.0 - smoothstep(0.17, 0.2, abs(cz)));
     float core = exp(-(x * x * 1.6 + cz * cz * 60.0));
     float diff = pane * (0.35 + 0.65 * core);
     float breath = 0.9 + 0.2 * saturate(u.level);
@@ -185,7 +185,7 @@ vec3 mtCeil(vec3 pos, vec4 lk, MtPal P, VisualUniforms u) {
     vec3 lamp = mtPal(P, (lc < 0.5 ? 0.76 : 0.97) + lk.z);
     vec3 c = peakWhite(lamp, 0.25 * core) * diff * 0.13 * breath + mtPal(P, 0.0) * 0.008;
     c += mtPal(P, 0.27 + lk.z) * pane * (1.0 - core) * 0.03;
-    c += lamp * exp(-abs(cz) * 10.0) * smoothstep(1.4, 0.5, abs(x)) * 0.014 * breath;
+    c += lamp * exp(-abs(cz) * 10.0) * (1.0 - smoothstep(0.5, 1.4, abs(x))) * 0.014 * breath;
     // spill from the nearest print on each wall
     float r0 = floor(zl + 0.5);
     float r1 = floor(zl);
@@ -277,7 +277,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 h = hash22(c + mod(mid, 256.0) * 3.7);
         vec2 dv = (g - c - 0.15 - 0.7 * h) / 2.2;
         float px = tm * 2.0 / (u.resolution.y * fov);
-        float mw = max(0.006, px) * (1.0 + 2.5 * smoothstep(2.5, 0.4, tm));
+        float mw = max(0.006, px) * (1.0 + 2.5 * (1.0 - smoothstep(0.4, 2.5, tm)));
         float mote = exp(-dot(dv, dv) / (mw * mw)) * (0.006 / mw) * step(0.8, h.x);
         float side = smoothstep(0.0, MT_HW, abs(mp.x));
         vec3 mc = mix(mtPal(P, 0.74), mtPal(P, h.y < 0.5 ? 0.27 : 0.97), 0.5 * h.y);

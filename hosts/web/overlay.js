@@ -108,18 +108,21 @@ export function trackOverlay(root = document, onChange = () => {}) {
   const refresh = () => {
     const W = innerWidth, H = innerHeight;
     const regions = [];
-    for (const el of root.querySelectorAll('[data-overlay]')) {
-      // Observing an element again would re-deliver its first size notification.
-      if (!observed.has(el)) { observed.add(el); observer.observe(el); }
-      const b = el.getBoundingClientRect();
-      if (b.width <= 0 || b.height <= 0 || getComputedStyle(el).visibility === 'hidden') continue;
-      if (regions.length === MAX_OVERLAY_REGIONS) break;
-      const px = parseFloat(el.dataset.overlayRadius ?? getComputedStyle(el).borderTopLeftRadius) || 0;
-      regions.push({
-        x: b.left / W, y: b.top / H, width: b.width / W, height: b.height / H,
-        corner_radius: clamp01(px / H), feather: clamp01((parseFloat(el.dataset.overlayFeather) || 0) / H),
-        strength: clamp01(parseFloat(el.dataset.overlayStrength ?? '1')), mode: modeOf(el), reserved: 0,
-      });
+    if (W > 0 && H > 0) {
+      for (const el of root.querySelectorAll('[data-overlay]')) {
+        // Observing an element again would re-deliver its first size notification.
+        if (!observed.has(el)) { observed.add(el); observer.observe(el); }
+        const b = el.getBoundingClientRect();
+        if (b.width <= 0 || b.height <= 0 || getComputedStyle(el).visibility === 'hidden') continue;
+        if (regions.length === MAX_OVERLAY_REGIONS) break;
+        const px = parseFloat(el.dataset.overlayRadius ?? getComputedStyle(el).borderTopLeftRadius) || 0;
+        const rawStrength = parseFloat(el.dataset.overlayStrength ?? '1');
+        regions.push({
+          x: b.left / W, y: b.top / H, width: b.width / W, height: b.height / H,
+          corner_radius: clamp01(px / H), feather: clamp01((parseFloat(el.dataset.overlayFeather) || 0) / H),
+          strength: clamp01(Number.isFinite(rawStrength) ? rawStrength : 1), mode: modeOf(el), reserved: 0,
+        });
+      }
     }
     state.regions = regions;
     state.reducedMotion = media.matches;

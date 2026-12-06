@@ -74,7 +74,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     float toothLen   = 0.12 + bSmooth * 0.40;
     float toothOuter = toothBase + toothLen;
 
-    float angEdge = smoothstep(0.0, 0.06, ang01) * smoothstep(1.0, 0.94, ang01);
+    float angEdge = smoothstep(0.0, 0.06, ang01) * (1.0 - smoothstep(0.94, 1.0, ang01));
     float radIn   = smoothstep(toothBase, toothBase + 0.015, r);
     float radOut  = 1.0 - smoothstep(toothOuter - 0.03, toothOuter, r);
     float radMask = radIn * radOut;

@@ -259,11 +259,15 @@ impl TransitionScheduler {
             }
             None => (earliest, QUANTISE_NONE, c.fallback_seconds),
         };
+        let end = start + duration;
+        if !(earliest.is_finite() && start.is_finite() && end.is_finite() && end > start) {
+            return Err(TransitionError);
+        }
         self.schedule = Some(Schedule {
             request,
             earliest,
             start,
-            end: start + duration,
+            end,
             quantise: applied,
         });
         self.anchor = None;
@@ -521,6 +525,9 @@ mod tests {
             )
             .is_err());
         assert!(s.update(&clock(f64::NAN, 0.0, 0.0, 0.0, 0.0)).is_err());
+        assert!(s
+            .request(&clock(1e17, 0.0, 0.0, 0.0, 0.0), QUANTISE_NONE, 0.0)
+            .is_err());
         assert!(s.request(&good, QUANTISE_BAR, f64::INFINITY).is_ok());
     }
 }
