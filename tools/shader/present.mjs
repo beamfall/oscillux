@@ -64,16 +64,44 @@ function blockMembers() {
   return { members: lines.join('\n'), size: offset + PRESENT_POST_SIZE };
 }
 
+const DEFAULT_VISUAL_POST = Object.freeze({ bloomStrength: 0, bloomThreshold: 1, chroma: 0, vignette: 0, grain: 0 });
+
 /**
  * post0 and post1 as 8 floats, for the PresentBlock at PRESENT_POST_OFFSET. bloom multiplies the
  * chain's L0; aberration is the red/blue offset at the corners as a fraction of the distance to
  * the centre; grain the film-grain amplitude (multiplicative, display-linear); dither the
  * triangular dither amplitude in output codes (1 is the full TPDF); frame the integer frame
- * seed (wrapped to 24 bits). Under reduced motion grain is 0 (the pass also zeroes it from the
- * packed reducedMotion flag).
+ * seed (wrapped to 24 bits); vignette the radial edge darkening strength in [0, 1] (`post1.y`).
+ * Under reduced motion grain is 0 (the pass also zeroes it from the packed reducedMotion flag).
  */
-export function presentPost({ bloom = 0, aberration = 0, grain = 0, dither = 0, frame = 0, reducedMotion = false } = {}) {
-  return new Float32Array([bloom, aberration, reducedMotion ? 0 : grain, dither, frame % 16777216, 0, 0, 0]);
+export function presentPost({
+  bloom = 0, aberration = 0, grain = 0, dither = 0, frame = 0, vignette = 0, reducedMotion = false,
+} = {}) {
+  const v = Number.isFinite(vignette) ? Math.min(Math.max(vignette, 0), 1) : 0;
+  return new Float32Array([bloom, aberration, reducedMotion ? 0 : grain, dither, frame % 16777216, v, 0, 0]);
+}
+
+/**
+ * Pack `PresentBlock` post words and per-visual bloom threshold from a visual's manifest/catalog
+ * `post` object (`bloomStrength`, `bloomThreshold`, `chroma`, `vignette`, `grain`).
+ */
+export function presentPostFromVisual(post, { dither = 1, frame = 0, reducedMotion = false } = {}) {
+  const src = post && typeof post === 'object' ? post : DEFAULT_VISUAL_POST;
+  const threshold = Number.isFinite(src.bloomThreshold)
+    ? Math.min(Math.max(src.bloomThreshold, 0), 4)
+    : DEFAULT_VISUAL_POST.bloomThreshold;
+  return {
+    post: presentPost({
+      bloom: src.bloomStrength ?? DEFAULT_VISUAL_POST.bloomStrength,
+      aberration: src.chroma ?? DEFAULT_VISUAL_POST.chroma,
+      grain: src.grain ?? DEFAULT_VISUAL_POST.grain,
+      vignette: src.vignette ?? DEFAULT_VISUAL_POST.vignette,
+      dither,
+      frame,
+      reducedMotion,
+    }),
+    bloomThreshold: threshold,
+  };
 }
 
 /** The visual's trail decay a host uploads: 0 under reduced motion. */
@@ -217,6 +245,22 @@ export const BLOOM_STAGES = Object.freeze(['prefilter', 'down', 'up']);
 export const BLOOM_BLOCK_SIZE = 32;
 export const BLOOM_LEVELS = 5;
 export const PRESENT_BLOOM_DEFAULTS = Object.freeze({ threshold: 1.0, knee: 0.5, radius: 1.0 });
+
+/**
+ * Pack the 32-byte BloomBlock (`bloom0`, `bloom1`) for a source size and optional per-visual
+ * threshold (`[0, 4]`) and knee (`>= 1e-4`).
+ */
+export function presentBloom(srcWidth, srcHeight, {
+  threshold = PRESENT_BLOOM_DEFAULTS.threshold,
+  knee = PRESENT_BLOOM_DEFAULTS.knee,
+  progress = 1,
+  radius = PRESENT_BLOOM_DEFAULTS.radius,
+} = {}) {
+  if (!(srcWidth > 0 && srcHeight > 0)) throw new Error('presentBloom: source dimensions must be positive');
+  const t = Number.isFinite(threshold) ? Math.min(Math.max(threshold, 0), 4) : PRESENT_BLOOM_DEFAULTS.threshold;
+  const k = Number.isFinite(knee) ? Math.max(knee, 1e-4) : PRESENT_BLOOM_DEFAULTS.knee;
+  return new Float32Array([1 / srcWidth, 1 / srcHeight, t, k, progress, radius, 0, 0]);
+}
 
 /** Size of bloom level k (0 = L0 at half size) for a width by height output. */
 export function bloomLevelSize(width, height, level) {

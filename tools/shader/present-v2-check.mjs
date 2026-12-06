@@ -32,8 +32,8 @@ import {
   GRADIENT, LIMITS, banding, gradientValue, hueError, hueRamp, presentPixel, roundHalf, srgbEncode, tonemapV2,
 } from './present-model.mjs';
 import {
-  BLOOM_BLOCK_SIZE, BLOOM_LEVELS, PRESENT_BLOOM_DEFAULTS, PRESENT_FUNCTION, PRESENT_HEAD, PRESENT_POST_OFFSET,
-  bloomFunction, bloomLevelSize, bloomMSL, presentBlockSize, presentMSL, presentPost,
+  BLOOM_BLOCK_SIZE, BLOOM_LEVELS, PRESENT_FUNCTION, PRESENT_HEAD, PRESENT_POST_OFFSET,
+  bloomFunction, bloomLevelSize, bloomMSL, presentBlockSize, presentBloom, presentMSL, presentPost,
 } from './present.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -113,11 +113,10 @@ function presentBlock(width, height, post) {
 }
 const hex = f => Buffer.from(f.buffer, f.byteOffset, f.byteLength).toString('hex');
 
-function bloomBlock(srcW, srcH) {
-  const { threshold, knee, radius } = PRESENT_BLOOM_DEFAULTS;
-  return new Float32Array([1 / srcW, 1 / srcH, threshold, knee, 1, radius, 0, 0]);
+function bloomBlock(srcW, srcH, threshold) {
+  return presentBloom(srcW, srcH, { threshold });
 }
-if (bloomBlock(1, 1).byteLength !== BLOOM_BLOCK_SIZE) throw new Error('bloom block size');
+if (presentBloom(1, 1).byteLength !== BLOOM_BLOCK_SIZE) throw new Error('bloom block size');
 
 // ---------- Config ----------
 

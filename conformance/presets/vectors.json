@@ -1,6 +1,6 @@
 {
-  "description": "Preset schema vectors (tools/shader/preset.mjs). Each case resolves `input` (a JSON value) or `text` (JSON text) against `catalog` and must match `expect` exactly: the uniforms presetUniforms returns, the mapping presetMapping returns, the clamped paths in order and migratedFrom; or the refusal's path and code.",
-  "schemaVersion": 1,
+  "description": "Preset schema vectors (tools/shader/preset.mjs). Each case resolves `input` (a JSON value) or `text` (JSON text) against `catalog` and must match `expect` exactly: the uniforms presetUniforms returns, the mapping presetMapping returns, the clamped paths in order and migratedFrom (and modulations when expect.modulations is present); or the refusal's path and code.",
+  "schemaVersion": 2,
   "catalog": [
     {
       "id": "glow",
@@ -73,7 +73,7 @@
         },
         "mapping": {"levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60},
         "clamped": [],
-        "migratedFrom": null
+        "migratedFrom": 1
       }
     },
     {
@@ -103,7 +103,7 @@
         },
         "mapping": {"levelSource": "relative", "releaseSeconds": 0.5, "dbFloor": -48},
         "clamped": [],
-        "migratedFrom": null
+        "migratedFrom": 1
       }
     },
     {
@@ -131,7 +131,7 @@
         },
         "mapping": {"levelSource": "absolute", "releaseSeconds": 0.02, "dbFloor": -12},
         "clamped": [],
-        "migratedFrom": null
+        "migratedFrom": 1
       }
     },
     {
@@ -151,7 +151,7 @@
         },
         "mapping": {"levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60},
         "clamped": [],
-        "migratedFrom": null
+        "migratedFrom": 1
       }
     },
     {
@@ -198,7 +198,7 @@
           "preset.mapping.releaseSeconds",
           "preset.mapping.dbFloor"
         ],
-        "migratedFrom": null
+        "migratedFrom": 1
       }
     },
     {
@@ -244,7 +244,7 @@
           "preset.mapping.releaseSeconds",
           "preset.mapping.dbFloor"
         ],
-        "migratedFrom": null
+        "migratedFrom": 1
       }
     },
     {
@@ -264,7 +264,7 @@
         },
         "mapping": {"levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60},
         "clamped": ["preset.params.glow"],
-        "migratedFrom": null
+        "migratedFrom": 1
       }
     },
     {
@@ -284,7 +284,7 @@
         },
         "mapping": {"levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60},
         "clamped": ["preset.params.depth"],
-        "migratedFrom": null
+        "migratedFrom": 1
       }
     },
     {
@@ -332,7 +332,7 @@
     {
       "kind": "refuse",
       "name": "newer-version",
-      "input": {"schemaVersion": 2, "visual": "glow"},
+      "input": {"schemaVersion": 3, "visual": "glow"},
       "expect": {"refuse": {"path": "preset.schemaVersion", "code": "version"}}
     },
     {
@@ -520,6 +520,169 @@
       "name": "v0-infinite",
       "text": "{\"schemaVersion\":0,\"visual\":\"glow\",\"params\":[0.5,1e999,0.5]}",
       "expect": {"refuse": {"path": "preset.params[1]", "code": "non-finite"}}
+    },
+    {
+      "kind": "accept",
+      "name": "v2-defaults-only",
+      "input": {"schemaVersion": 2, "visual": "glow"},
+      "expect": {
+        "uniforms": {
+          "sensitivity": 1,
+          "param0": 0.7,
+          "param1": 0.5,
+          "param2": 0.5,
+          "accent": [0.15, 0.9, 0.72, 1],
+          "motion": [0, 0, 0, 0],
+          "palette": [3, 0, 1.5, 0],
+          "trailDecay": 0.82
+        },
+        "mapping": {"levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60},
+        "clamped": [],
+        "migratedFrom": null,
+        "modulations": []
+      }
+    },
+    {
+      "kind": "accept",
+      "name": "v2-modulations-valid",
+      "input": {
+        "schemaVersion": 2,
+        "visual": "glow",
+        "modulations": [
+          {"source": "bass", "target": "param:glow", "amount": 0.4},
+          {"source": "beatPhase", "target": "palettePhase", "amount": -0.25, "curve": "smoothstep", "bipolar": true}
+        ]
+      },
+      "expect": {
+        "uniforms": {
+          "sensitivity": 1,
+          "param0": 0.7,
+          "param1": 0.5,
+          "param2": 0.5,
+          "accent": [0.15, 0.9, 0.72, 1],
+          "motion": [0, 0, 0, 0],
+          "palette": [3, 0, 1.5, 0],
+          "trailDecay": 0.82
+        },
+        "mapping": {"levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60},
+        "clamped": [],
+        "migratedFrom": null,
+        "modulations": [
+          {"source": "bass", "target": "param:glow", "amount": 0.4, "curve": "linear", "bipolar": false},
+          {"source": "beatPhase", "target": "palettePhase", "amount": -0.25, "curve": "smoothstep", "bipolar": true}
+        ]
+      }
+    },
+    {
+      "kind": "clamp",
+      "name": "v2-modulations-clamp-amount",
+      "input": {
+        "schemaVersion": 2,
+        "visual": "glow",
+        "modulations": [
+          {"source": "bass", "target": "param:glow", "amount": 2.5},
+          {"source": "treble", "target": "sensitivity", "amount": -3, "curve": "easeOut"}
+        ]
+      },
+      "expect": {
+        "uniforms": {
+          "sensitivity": 1,
+          "param0": 0.7,
+          "param1": 0.5,
+          "param2": 0.5,
+          "accent": [0.15, 0.9, 0.72, 1],
+          "motion": [0, 0, 0, 0],
+          "palette": [3, 0, 1.5, 0],
+          "trailDecay": 0.82
+        },
+        "mapping": {"levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60},
+        "clamped": ["preset.modulations[0].amount", "preset.modulations[1].amount"],
+        "migratedFrom": null,
+        "modulations": [
+          {"source": "bass", "target": "param:glow", "amount": 1, "curve": "linear", "bipolar": false},
+          {"source": "treble", "target": "sensitivity", "amount": -1, "curve": "easeOut", "bipolar": false}
+        ]
+      }
+    },
+    {
+      "kind": "refuse",
+      "name": "v1-modulations-unknown-key",
+      "input": {"schemaVersion": 1, "visual": "glow", "modulations": []},
+      "expect": {"refuse": {"path": "preset.modulations", "code": "unknown-key"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulations-not-array",
+      "input": {"schemaVersion": 2, "visual": "glow", "modulations": {}},
+      "expect": {"refuse": {"path": "preset.modulations", "code": "type"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulations-too-many",
+      "input": {
+        "schemaVersion": 2,
+        "visual": "glow",
+        "modulations": [
+          {"source": "bass", "target": "sensitivity", "amount": 0.1},
+          {"source": "bass", "target": "sensitivity", "amount": 0.1},
+          {"source": "bass", "target": "sensitivity", "amount": 0.1},
+          {"source": "bass", "target": "sensitivity", "amount": 0.1},
+          {"source": "bass", "target": "sensitivity", "amount": 0.1},
+          {"source": "bass", "target": "sensitivity", "amount": 0.1},
+          {"source": "bass", "target": "sensitivity", "amount": 0.1},
+          {"source": "bass", "target": "sensitivity", "amount": 0.1},
+          {"source": "bass", "target": "sensitivity", "amount": 0.1}
+        ]
+      },
+      "expect": {"refuse": {"path": "preset.modulations", "code": "range"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulation-bad-source",
+      "input": {"schemaVersion": 2, "visual": "glow", "modulations": [{"source": "unknown", "target": "sensitivity", "amount": 0.5}]},
+      "expect": {"refuse": {"path": "preset.modulations[0].source", "code": "enum"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulation-forbidden-target-safeRect",
+      "input": {"schemaVersion": 2, "visual": "glow", "modulations": [{"source": "bass", "target": "safeRect", "amount": 0.5}]},
+      "expect": {"refuse": {"path": "preset.modulations[0].target", "code": "unknown-target"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulation-forbidden-target-presentation0",
+      "input": {"schemaVersion": 2, "visual": "glow", "modulations": [{"source": "bass", "target": "presentation0", "amount": 0.5}]},
+      "expect": {"refuse": {"path": "preset.modulations[0].target", "code": "unknown-target"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulation-unknown-param-target",
+      "input": {"schemaVersion": 2, "visual": "glow", "modulations": [{"source": "bass", "target": "param:nope", "amount": 0.5}]},
+      "expect": {"refuse": {"path": "preset.modulations[0].target", "code": "unknown-target"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulation-bad-curve",
+      "input": {"schemaVersion": 2, "visual": "glow", "modulations": [{"source": "bass", "target": "sensitivity", "amount": 0.5, "curve": "cubic"}]},
+      "expect": {"refuse": {"path": "preset.modulations[0].curve", "code": "enum"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulation-bad-bipolar",
+      "input": {"schemaVersion": 2, "visual": "glow", "modulations": [{"source": "bass", "target": "sensitivity", "amount": 0.5, "bipolar": 1}]},
+      "expect": {"refuse": {"path": "preset.modulations[0].bipolar", "code": "type"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulation-missing-target",
+      "input": {"schemaVersion": 2, "visual": "glow", "modulations": [{"source": "bass", "amount": 0.5}]},
+      "expect": {"refuse": {"path": "preset.modulations[0].target", "code": "missing"}}
+    },
+    {
+      "kind": "refuse",
+      "name": "modulation-non-finite-amount",
+      "text": "{\"schemaVersion\":2,\"visual\":\"glow\",\"modulations\":[{\"source\":\"bass\",\"target\":\"sensitivity\",\"amount\":1e999}]}",
+      "expect": {"refuse": {"path": "preset.modulations[0].amount", "code": "non-finite"}}
     }
   ]
 }

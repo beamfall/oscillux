@@ -20,7 +20,9 @@
 // whose own output, before the limiter, makes more than N large-area luma transitions in a second
 // or any large-area red transition: a visual should keep within the general flash limit itself
 // (WCAG: 3 flashes, so 6 transitions, a second) rather than lean on the limiter, whose holds show
-// as flattened regions. The full audit is optional, not part of gate; `make limiter-hold-check` is, and
+// as flattened regions. --max-pattern-frames N fails (exit 6) any visual whose limiter output
+// exceeds N frames with a spatial grating triggering tools/shader/limiter-pattern.mjs. The full
+// audit is optional, not part of gate; `make limiter-hold-check` is, and
 // `make visual-flash-check` runs the source flash budget.
 //
 // --release audits the release legs' visual set (manifest.mjs releaseSet) instead of manifests.
@@ -32,7 +34,7 @@
 // pass's tone map, and both fail when any selected visual was not measured over every frame.
 //
 //   node tools/shader/limiter-red-audit.mjs [manifest.json ... | --release] [--only id1,id2] [--beats 12]
-//        [--jobs 6] [--audio lint|loud] [--max-held F] [--max-luma N] [--out out/limiter-red-audit]
+//        [--jobs 6] [--audio lint|loud] [--max-held F] [--max-luma N] [--max-pattern-frames N] [--out out/limiter-red-audit]
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -54,6 +56,7 @@ const { values: opts, positionals } = parseArgs({
     audio: { type: 'string', default: 'lint' },
     'max-held': { type: 'string', default: '' },
     'max-luma': { type: 'string', default: '' },
+    'max-pattern-frames': { type: 'string', default: '' },
     release: { type: 'boolean', default: false },
     'check-safety': { type: 'boolean', default: false },
     'write-safety': { type: 'boolean', default: false },
@@ -65,25 +68,27 @@ const OUT = opts.out ? resolve(opts.out) : join(ROOT, 'out', 'limiter-red-audit'
 const ONLY = opts.only.split(',').filter(Boolean);
 const MAX_HELD = opts['max-held'] === '' ? Infinity : Number(opts['max-held']);
 const MAX_LUMA = opts['max-luma'] === '' ? Infinity : Number(opts['max-luma']);
+const MAX_PATTERN_FRAMES = opts['max-pattern-frames'] === '' ? Infinity : Number(opts['max-pattern-frames']);
 const SAFETY = opts['check-safety'] || opts['write-safety'];
 if (SAFETY && !(FRAMES >= FPS)) {
   console.error('limiter-red-audit: safety data needs at least a second of frames (--beats)');
   process.exit(64);
 }
-if (!['lint', 'loud'].includes(opts.audio) || !(MAX_HELD >= 0) || !(MAX_LUMA >= 0)) {
-  console.error('limiter-red-audit: --audio must be lint or loud, --max-held a fraction and --max-luma a count');
+if (!['lint', 'loud'].includes(opts.audio) || !(MAX_HELD >= 0) || !(MAX_LUMA >= 0) || !(MAX_PATTERN_FRAMES >= 0)) {
+  console.error('limiter-red-audit: --audio must be lint or loud, --max-held a fraction, and --max-luma/--max-pattern-frames counts');
   process.exit(64);
 }
 const manifests = positionals.length
   ? positionals
   : ['shaders/originals/manifest.json', 'shaders/manifest.json'].map(p => join(ROOT, p));
 const ORIGIN = 'http://limiter-audit.test';
-const MODULES = ['limiter-model.mjs', 'limiter-geometry.mjs', 'limiter-audit.mjs'];
+const MODULES = ['limiter-model.mjs', 'limiter-geometry.mjs', 'limiter-audit.mjs', 'limiter-pattern.mjs'];
 
-// In the page: the model and both auditors on every rendered frame.
+// In the page: the model and all auditors on every rendered frame.
 async function attach({ W, H }) {
   const { createLimiter } = await import('/limiter-model.mjs');
   const { createAuditor } = await import('/limiter-audit.mjs');
+  const { createPatternAuditor } = await import('/limiter-pattern.mjs');
   // Over is one flag for every direction: a frame is red-over only where red pixels fire in it too,
   // so luma-only activity is not labelled red (Codex round 14).
   // Red is asked of the grant when it fires now or, with something else firing, changed recently.
@@ -119,6 +124,7 @@ async function attach({ W, H }) {
     start() {
       const s = { lim: createLimiter({ width: W, height: H }), inA: createAuditor({ width: W, height: H }),
         outA: createAuditor({ width: W, height: H }), outLim: createLimiter({ width: W, height: H }),
+        patIn: createPatternAuditor({ width: W, height: H }), patOut: createPatternAuditor({ width: W, height: H }),
         redOver: 0, redOverOut: 0, held: 0, heldMax: 0, heldMaxPx: 0, pixels: W * H, frames: 0,
         Y: new Float64Array(W * H), spare: [], recent: [], prev: null,
         lumaDeltaMax: 0, band: { upper: [0, 0], center: [0, 0], lower: [0, 0] } };
@@ -126,6 +132,8 @@ async function attach({ W, H }) {
         const r = s.lim.step(px, 1 / 60);
         s.inA.push(px, 1 / 60);
         s.outA.push(r.out, 1 / 60);
+        s.patIn.push(px);
+        s.patOut.push(r.out);
         if (redOver(r.stats)) s.redOver++;
         const o = s.outLim.step(r.out, 1 / 60).stats;
         if (redOver(o)) s.redOverOut++;
@@ -155,6 +163,8 @@ async function attach({ W, H }) {
         heldMax: +s.heldMax.toFixed(4), heldMaxPx: s.heldMaxPx, pixels: s.pixels, frames: s.frames,
         lumaDeltaMax: s.lumaDeltaMax,
         bands: Object.fromEntries(Object.entries(s.band).map(([b, [l, d]]) => [b, { mean: l / s.frames, change: d / Math.max(1, s.frames - 1) }])),
+        patternIn: s.patIn.summary(),
+        patternOut: s.patOut.summary(),
       };
     },
   };
@@ -283,6 +293,7 @@ async function main() {
     `${count(r => r.redIn > 0)} show large-area red transitions unlimited (max ${Math.max(0, ...ok.map(r => r.redIn))}/s), ` +
     `${count(r => r.redOut > 0)} after the limiter; ${count(r => r.redOverFrames > 0)} trip the red area gate (${count(r => r.redOverOutFrames > 0)} with the limiter's output); ` +
     `luma over 6 transitions/s: ${count(r => r.lumaIn > 6)} in, ${count(r => r.lumaOut > 6)} out; ` +
+    `spatial pattern exceed frames: ${count(r => r.patternIn.exceedFrames > 0)} in, ${count(r => r.patternOut.exceedFrames > 0)} out; ` +
     `${results.length - ok.length} compile failures. Report in ${join(OUT, 'report.json')}`);
   // Raw counts against the budget: a rounded fraction could pass a few pixels over it.
   const overHeld = ok.filter(r => r.heldMaxPx > MAX_HELD * r.pixels);
@@ -292,14 +303,18 @@ async function main() {
   }
   const flashing = Number.isFinite(MAX_LUMA) ? ok.filter(r => r.lumaIn > MAX_LUMA || r.redIn > 0) : [];
   for (const r of flashing) console.log(`${r.id.padEnd(22)} FLASHES luma/s ${r.lumaIn} red/s ${r.redIn} before the limiter, over --max-luma ${MAX_LUMA} or any red`);
+  const overPattern = Number.isFinite(MAX_PATTERN_FRAMES) ? ok.filter(r => r.patternOut.exceedFrames > MAX_PATTERN_FRAMES) : [];
+  for (const r of overPattern) {
+    console.log(`${r.id.padEnd(22)} PATTERN ${r.patternOut.exceedFrames} frames (maxArea ${r.patternOut.maxArea} ${r.patternOut.maxAreaOrientation}), over --max-pattern-frames ${MAX_PATTERN_FRAMES}`);
+  }
   // The limiter's output keeps WCAG's budgets: 1 red and 6 luma transitions a second (exit 2),
   // separately from the stricter source budget of --max-luma (Codex round 16). It is judged
   // before a compile failure's exit, which would hide it (Codex round 17).
   const overBudget = ok.filter(r => r.redOut > 1 || r.lumaOut > 6);
   for (const r of overBudget) console.log(`${r.id.padEnd(22)} OUTPUT red/s ${r.redOut} luma/s ${r.lumaOut}, over 1 red or 6 luma a second`);
   if (overBudget.length) process.exit(2);
-  if (results.length > ok.length && (Number.isFinite(MAX_HELD) || Number.isFinite(MAX_LUMA))) process.exit(3);
-  process.exit(overBudget.length ? 2 : overHeld.length ? 3 : flashing.length ? 4 : 0);
+  if (results.length > ok.length && (Number.isFinite(MAX_HELD) || Number.isFinite(MAX_LUMA) || Number.isFinite(MAX_PATTERN_FRAMES))) process.exit(3);
+  process.exit(overBudget.length ? 2 : overHeld.length ? 3 : flashing.length ? 4 : overPattern.length ? 6 : 0);
 }
 
 await main();

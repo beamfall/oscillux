@@ -77,22 +77,49 @@ export function presentNoise(x, y, frame) {
   return { dither: unit(h[0]) + unit(h[1]) - 1, rect: unit(h[0]) - 0.5, grain: unit(g[0]) + unit(g[1]) - 1 };
 }
 
+/** Aspect-corrected radial edge vignette attenuation matching present.glsl (presentVignette). */
+export function vignetteFactor(u, v, aspect = 16 / 9, strength = 0) {
+  if (!(strength > 0)) return 1;
+  const dx = u - 0.5, dy = v - 0.5;
+  const qx = dx * aspect, qy = dy;
+  const r2 = (qx * qx + qy * qy) / (0.25 * (aspect * aspect + 1));
+  const s = Math.min(Math.max(strength, 0), 1);
+  return 1 - s * Math.min(Math.max(r2, 0), 1);
+}
+
+/** Soft-knee bloom prefilter threshold matching shaders/present/bloom.glsl (bloomKnee). */
+export function bloomKnee(c, threshold = 1, knee = 0.5) {
+  if (threshold <= 0) return c.map(v0 => Math.max(v0, 0));
+  const k = Math.min(knee, threshold);
+  const br = Math.max(c[0], c[1], c[2]);
+  let soft = Math.min(Math.max(br - threshold + k, 0), 2 * k);
+  soft = (soft * soft) / (4 * k + 1e-5);
+  const scale = Math.max(soft, br - threshold) / Math.max(br, 1e-5);
+  return [c[0] * scale, c[1] * scale, c[2] * scale];
+}
+
 /**
  * One output pixel from x, the linear colour that reaches the tone map (no grade, no regions).
  * Returns the encoded value per channel: a float when levels is 0, otherwise the code on the
  * levels grid (v1 and undithered v2 round to nearest, as a fixed-point target does).
  */
-export function presentPixel(x, { version = 2, levels = 255, dither = 0, grain = 0, px = 0, py = 0, frame = 0 } = {}) {
+export function presentPixel(x, {
+  version = 2, levels = 255, dither = 0, grain = 0, vignette = 0, u = 0.5, v = 0.5, aspect = 16 / 9, px = 0, py = 0, frame = 0,
+} = {}) {
   let c = version === 1 ? tonemapV1(x) : tonemapV2(x);
+  if (version !== 1 && vignette > 0) {
+    const vf = vignetteFactor(u, v, aspect, vignette);
+    c = c.map(val => val * vf);
+  }
   const n = version === 1 ? { dither: 0, rect: 0, grain: 0 } : presentNoise(px, py, frame);
-  if (grain > 0) c = c.map(v => clamp01(v * (1 + grain * n.grain)));
+  if (grain > 0) c = c.map(v0 => clamp01(v0 * (1 + grain * n.grain)));
   const e = c.map(srgbEncode);
   if (!(levels > 0)) return e;
   // Triangular noise in the interior; within one code of either end, rectangular noise, which
   // never leaves the range, keeps pure black and white exact and stays unbiased; within 1/1024
   // code of an end, that end (as the pass does, against GPU encode error at 1.0).
-  return e.map(v => {
-    const q = v * levels;
+  return e.map(v0 => {
+    const q = v0 * levels;
     if (q < 1 / 1024 || q > levels - 1 / 1024) return q < 0.5 * levels ? 0 : levels;
     const r = q < 1 || q > levels - 1 ? n.rect : n.dither;
     return Math.min(Math.max(Math.floor(q + 0.5 + dither * r), 0), levels);
