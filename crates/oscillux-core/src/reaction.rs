@@ -1242,8 +1242,8 @@ mod tests {
         }))
         .unwrap();
         let r = s.sample(0.0).unwrap();
-        assert!(r.beat_phase >= 0.0 && r.beat_phase < 1.0);
-        assert!(r.bar_phase >= 0.0 && r.bar_phase < 1.0);
+        assert!((0.0..1.0).contains(&r.beat_phase));
+        assert!((0.0..1.0).contains(&r.bar_phase));
     }
 
     #[test]

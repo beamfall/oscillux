@@ -210,7 +210,7 @@ jobs:
           set -e
           cat "$log"
           if [ "$rc" -ne 0 ]; then
-            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            msg="$({ grep -n -B1 -A10 "not ok " "$log" || tail -n 25 "$log"; } | head -n 35 | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
             printf '::error title=shader-test failed::%s\n' "$msg"
             exit "$rc"
           fi
