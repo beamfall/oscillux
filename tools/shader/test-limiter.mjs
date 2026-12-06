@@ -1672,11 +1672,32 @@ if (process.argv.includes('--luma-digest')) {
   process.exit(0);
 }
 
-// --grep <text> runs only the cases whose names contain it.
+// --grep <text> runs only the cases whose names contain it; --shard <index>/<total> slices
+// deterministically across CI workers (1-indexed); --list prints selected names without running.
 const grep = process.argv.indexOf('--grep');
 const chosen = grep > 0 ? cases.filter(c => c.name.includes(process.argv[grep + 1])) : cases;
+let shard = null;
+const shardFlag = process.argv.findIndex(a => a === '--shard' || a.startsWith('--shard='));
+if (shardFlag > 0) {
+  const raw = process.argv[shardFlag].startsWith('--shard=')
+    ? process.argv[shardFlag].slice('--shard='.length)
+    : process.argv[shardFlag + 1];
+  const m = /^(\d+)\/(\d+)$/.exec(raw ?? '');
+  const index = m ? Number(m[1]) : 0;
+  const total = m ? Number(m[2]) : 0;
+  if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 1 || index > total) {
+    console.error(`usage: test-limiter.mjs [--model PATH] [--grep TEXT] [--shard INDEX/TOTAL] [--list] [--luma-digest] (invalid --shard: ${raw ?? ''})`);
+    process.exit(64);
+  }
+  shard = { index, total };
+}
+const selected = shard ? chosen.filter((_, i) => i % shard.total === shard.index - 1) : chosen;
+if (process.argv.includes('--list')) {
+  for (const c of selected) console.log(c.name);
+  process.exit(0);
+}
 let failed = 0;
-for (const c of chosen) {
+for (const c of selected) {
   try {
     c.fn();
     console.log(`ok   ${c.name}`);
@@ -1685,5 +1706,6 @@ for (const c of chosen) {
     console.log(`FAIL ${c.name}: ${e.message.split('\n')[0]}`);
   }
 }
-console.log(`limiter model (${model.MODEL}): ${chosen.length - failed}/${chosen.length} cases pass`);
+const shardSuffix = shard ? ` [shard ${shard.index}/${shard.total}]` : '';
+console.log(`limiter model (${model.MODEL})${shardSuffix}: ${selected.length - failed}/${selected.length} cases pass`);
 process.exit(failed ? 1 : 0);

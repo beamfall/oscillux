@@ -267,6 +267,48 @@ jobs:
             printf '::error title=examples+catalog emit failed::%s\n' "$msg"
             exit "$rc"
           fi
+      - name: Export emitted MSL shaders for macOS compilation
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            out="${RUNNER_TEMP}/msl-shaders"
+            rm -rf "$out"
+            mkdir -p "$out/examples" "$out/catalog" "$out/post" "$out/limiter" "$out/switch" "$out/slideshow"
+            cp "${RUNNER_TEMP}"/examples-emit/*.metal "$out/examples/"
+            cp "${RUNNER_TEMP}"/catalog-emit/*.metal "$out/catalog/"
+            node --input-type=module - "$out" <<'EOF'
+          import { writeFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import { cdgPresentLayer } from './tools/shader/cdg-layer.mjs';
+          import * as P from './tools/shader/present.mjs';
+          import * as L from './tools/shader/limiter.mjs';
+          import * as S from './tools/shader/switch.mjs';
+          import * as SL from './tools/shader/slideshow.mjs';
+          const out = process.argv[2];
+          writeFileSync(join(out, 'post/present.metal'), P.presentMSL());
+          writeFileSync(join(out, 'post/present-cdg.metal'), P.presentMSL({ layer: cdgPresentLayer() }));
+          for (const s of P.BLOOM_STAGES) writeFileSync(join(out, `post/bloom-${s}.metal`), P.bloomMSL(s));
+          for (const p of L.LIMITER_PASSES) writeFileSync(join(out, `limiter/${p.name}.metal`), L.limiterMSL(p));
+          writeFileSync(join(out, 'switch/switch.metal'), S.switchMSL());
+          writeFileSync(join(out, 'slideshow/slideshow.metal'), SL.slideshowMSL());
+          EOF
+            find "$out" -name '*.metal' | wc -l
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=msl export failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Upload emitted MSL shaders
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msl-shaders
+          path: ${{ runner.temp }}/msl-shaders
+          retention-days: 1
 
   limiter-vectors:
     name: limiter frame vectors
@@ -294,9 +336,13 @@ jobs:
           fi
 
   limiter-model:
-    name: limiter model tests
+    name: limiter model tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -304,17 +350,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      - name: Run test-limiter
+      - name: Run test-limiter (shard ${{ matrix.shard }}/4)
         run: |
           log="${RUNNER_TEMP}/step.log"
           set +e
-          node tools/shader/test-limiter.mjs >"$log" 2>&1
+          node tools/shader/test-limiter.mjs --shard "${{ matrix.shard }}/4" >"$log" 2>&1
           rc=$?
           set -e
           cat "$log"
           if [ "$rc" -ne 0 ]; then
             msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
-            printf '::error title=test-limiter failed::%s\n' "$msg"
+            printf '::error title=test-limiter shard ${{ matrix.shard }}/4 failed::%s\n' "$msg"
             exit "$rc"
           fi
 
@@ -334,6 +380,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'Windows'
+        with:
+          node-version: "22"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -408,9 +458,142 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path dist-ci\windows-x64 | Out-Null
           Copy-Item target\release\oscillux.dll, target\release\oscillux.dll.lib, ffi\include\oscillux.h, LICENSE, LICENSING.md, THIRD-PARTY-NOTICES.md dist-ci\windows-x64\ -Force
+      - name: Validate committed HLSL goldens with Windows SDK fxc.exe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $fxc) {
+            Write-Output "::error title=windows fxc missing::No x64 fxc.exe found under Windows Kits\10\bin"
+            exit 1
+          }
+          $env:OSCILLUX_FXC = $fxc.FullName
+          Write-Output "Using FXC: $($fxc.FullName)"
+          $scriptPath = Join-Path $env:RUNNER_TEMP "check_fxc.mjs"
+          @'
+          import { readFileSync } from 'node:fs';
+          import { join, resolve } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+          const { hlslValidator, mslEntryPoint, validateHLSL } = await import(pathToFileURL(resolve('tools/shader/glsl2msl.mjs')).href);
+          const { loadManifest } = await import(pathToFileURL(resolve('tools/shader/manifest.mjs')).href);
+          const vld = hlslValidator();
+          if (!vld) throw new Error('hlslValidator() returned null despite OSCILLUX_FXC');
+          const m = loadManifest('examples/shader/manifest.json');
+          let count = 0;
+          for (const v of m.visuals) {
+            if (!v.targets.includes('hlsl')) continue;
+            const hlsl = readFileSync(join('conformance/shader/examples', `${v.id}.hlsl`), 'utf8');
+            validateHLSL(hlsl, mslEntryPoint(v.id), vld);
+            count++;
+          }
+          console.log(`Windows FXC SM 5.0 validation PASS (${count} HLSL goldens)`);
+          '@ | Set-Content -Path $scriptPath -Encoding UTF8
+          $out = & node $scriptPath 2>&1
+          $rc = $LASTEXITCODE
+          $out
+          if ($rc -ne 0) {
+            $joined = ($out | Select-Object -Last 25 | Out-String).Trim() -replace '\r', ' ' -replace '\n', '%0A'
+            Write-Output "::error title=windows fxc failed::$joined"
+            exit $rc
+          }
       - name: Upload native build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: dist-ci/
           retention-days: 7
+
+  macos-metal:
+    name: macOS FFI + Swift host + Metal compile
+    runs-on: macos-15
+    needs: [shader-tools]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-15-native-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            macos-15-native-
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+      - name: Build oscillux-ffi release library
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          cargo build --locked --release -p oscillux-ffi >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=macos cargo build failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Compile and run C conformance harness (macOS)
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            python3 -c "import importlib.util, pathlib; spec = importlib.util.spec_from_file_location('platform_gate', pathlib.Path('tools/platform-gate.py')); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.vectors()" &&
+            clang -std=c11 -O1 -Wall -Werror -I ffi/include \
+              packaging/smoke/conformance_smoke.c target/release/liboscillux.a \
+              -lm -o target/platform-gate/conformance_smoke &&
+            target/platform-gate/conformance_smoke \
+              target/platform-gate/dsp-vectors.txt \
+              target/platform-gate/region-vectors.txt
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=macos C conformance failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Verify Apple KaraokeZip and syntax-check Swift host sources
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            make karaoke-zip-swift &&
+            swiftc -parse hosts/apple/Sources/*.swift &&
+            echo "Swift syntax + KaraokeZip check: PASS"
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=macos swift check failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Download emitted MSL shaders
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msl-shaders
+          path: ${{ runner.temp }}/msl-shaders
+      - name: Compile every emitted .metal shader with xcrun metal
+        run: |
+          set -e
+          count=0
+          while IFS= read -r f; do
+            log="${RUNNER_TEMP}/metal.log"
+            if ! xcrun -sdk macosx metal -c "$f" -o "${RUNNER_TEMP}/out.air" >"$log" 2>&1; then
+              cat "$log"
+              msg="$(printf '%s\n' "$f"; tail -n 20 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+              printf '::error title=metal compile failed::%s\n' "$msg"
+              exit 1
+            fi
+            count=$((count + 1))
+          done < <(find "${RUNNER_TEMP}/msl-shaders" -name '*.metal' | sort)
+          echo "Metal compile PASS ($count .metal shaders compiled with xcrun metal)"
