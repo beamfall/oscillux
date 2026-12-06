@@ -72,7 +72,8 @@ jobs:
           echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
           "${HOME}/.local/bin/wasmtime" --version
       - name: Fetch Cargo dependencies for offline checks
-        run: "$(rustup which cargo)" fetch --locked
+        run: |
+          "$(rustup which cargo)" fetch --locked
       - name: Rust, ABI, SPDX, license, MSRV, and WASI checks
         run: |
           make spdx licenses fmt clippy test abi-check msrv packaging-test wasi-recipe-test test-wasi
@@ -193,8 +194,14 @@ jobs:
         run: |
           $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           if (-not $vsPath) { throw "Visual Studio not found" }
-          $bat = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
-          cmd /c "`"$bat`" && cl.exe /nologo /std:c11 /O1 /W3 /WX /D_CRT_SECURE_NO_WARNINGS /I ffi\include packaging\smoke\conformance_smoke.c target\release\oscillux.dll.lib /Fe:target\platform-gate\conformance_smoke.exe"
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          $batScript = Join-Path $env:RUNNER_TEMP "build_smoke.cmd"
+          @(
+            '@echo off',
+            ('call "{0}" || exit /b 1' -f $vcvars),
+            'cl.exe /nologo /std:c11 /O1 /W3 /WX /D_CRT_SECURE_NO_WARNINGS /I ffi\include packaging\smoke\conformance_smoke.c target\release\oscillux.dll.lib /Fe:target\platform-gate\conformance_smoke.exe || exit /b 1'
+          ) | Set-Content -Path $batScript -Encoding Ascii
+          & cmd.exe /c "$batScript"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item target\release\oscillux.dll target\platform-gate\oscillux.dll -Force
           & target\platform-gate\conformance_smoke.exe target\platform-gate\dsp-vectors.txt target\platform-gate\region-vectors.txt
