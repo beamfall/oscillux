@@ -152,20 +152,28 @@ A preset is the JSON a host saves for one visual's tuning. `tools/shader/preset.
 migrates and clamps it, and has no imports, so the web host loads it as is.
 
 ```json
-{ "schemaVersion": 1, "visual": "spectrum-rings", "params": { "trail-zoom": 0.6 },
+{ "schemaVersion": 2, "visual": "spectrum-rings", "params": { "trail-zoom": 0.6 },
   "sensitivity": 1.2, "accent": [0.15, 0.9, 0.72, 1], "motion": [0, 0, 0, 0],
   "palette": { "index": -1, "phase": 0.6 }, "trailDecay": 0.8,
-  "mapping": { "levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60 } }
+  "mapping": { "levelSource": "absolute", "releaseSeconds": 0.2, "dbFloor": -60 },
+  "modulations": [
+    { "source": "bass", "target": "param:trail-zoom", "amount": 0.4, "curve": "linear", "bipolar": false }
+  ] }
 ```
 
 Only `schemaVersion` and `visual` are required. A missing field takes the visual's default
 (`defaultPreset`): the control defaults, sensitivity 1, accent (0.15, 0.9, 0.72, 1), motion 0,
-the manifest palette and trail decay, and the core's default mapping. `resolvePreset` refuses,
-with a path and a code:
+the manifest palette and trail decay, the core's default mapping, and empty `modulations`.
+`resolvePreset` refuses, with a path and a code:
 
 - text over 64 KiB or that is not JSON, and a value that is not an object;
-- a `schemaVersion` that is not a non-negative integer or is newer than 1;
+- a `schemaVersion` that is not a non-negative integer or is newer than 2;
 - an unknown visual, an unknown key at any level, or a param id the visual has no control for;
+- a `modulations` value that is not an array or has more than `MAX_MODULATIONS` (8) routes, or a
+  route missing `source`/`target`/`amount` or using an invalid source (`MODULATION_SOURCES`), an
+  unknown or disallowed target (`sensitivity`, `trailDecay`, `palettePhase`, or
+  `param:<controlId>`; host-owned uniforms such as `safeRect` and `presentation0` are refused),
+  an invalid `curve` (`linear`, `easeIn`, `easeOut`, `smoothstep`), or a non-boolean `bipolar`;
 - a number field that is not a number or is not finite, a palette index that is not an
   integer, and a `levelSource` other than `absolute` or `relative`.
 
@@ -180,11 +188,13 @@ It clamps finite numbers and reports each clamped path:
 | `palette.index`, `palette.phase` | -1 to 31; 0 to 32 |
 | `trailDecay` | 0 to 0.96 |
 | `mapping.releaseSeconds`, `mapping.dbFloor` | 0.02 to 2 s; -96 to -12 dB |
+| `modulations[i].amount` | -1 to 1 |
 
 Migration runs one version at a time. Version 0 is the bundle's positional form,
 `{ "schemaVersion": 0, "visual": id, "params": [p0, p1, p2] }`: each value moves to the control
-of that uniform, and a value for a uniform the visual does not read is dropped. A new schema
-version adds a migration step and keeps every older one.
+of that uniform, and a value for a uniform the visual does not read is dropped. Version 1
+migrates to version 2 with `modulations: []` (refusing `modulations` inside a version 1 document
+as an unknown key). A new schema version adds a migration step and keeps every older one.
 
 `presetUniforms` returns only `sensitivity`, `param0` to `param2`, `accent`, `motion`,
 `palette` and `trailDecay`. The host writes the time, audio, `presentation0`, `presentation1`
@@ -192,9 +202,12 @@ and `safeRect` uniforms itself, so no preset reaches the flash limiter's or the 
 inputs. `presentation1.y` is a detail reduction in `[0, 1]` that a host raises to hold its
 frame rate; nebula reads it and runs 12 volume shells at 0 down to 6 at 1. `presetMapping` returns the mapping fields the host applies to the core: `releaseSeconds`
 and `dbFloor` are `MappingConfig` fields (`release_seconds`, `db_floor`), and `levelSource` goes
-through `oscillux_mapping_set_level_source`.
-`conformance/presets/` holds the vectors and the adversarial set that `make shader-test`
-checks. Modulation routings are not part of version 1 (OSC-TUNE-MODULATION).
+through `oscillux_mapping_set_level_source`. `presetModulations` returns normalized route copies,
+and `evaluateModulations(preset, visual, signals, { reducedMotion })` shapes normalized `[0, 1]`
+signals (sanitizing non-finite inputs to `0`), accumulates unipolar or bipolar deltas per target,
+clamps every tunable field inside its range, and forces `trailDecay` to `0` when `reducedMotion`
+is enabled (`OSC-TUNE-MODULATION`). `conformance/presets/` holds the vectors and the adversarial
+set that `make shader-test` checks.
 
 ## Outputs and uniform layout
 

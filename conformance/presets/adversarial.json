@@ -25,6 +25,12 @@
     {"name": "infinite-v0-param", "expect": "refuse", "text": "{\"schemaVersion\":0,\"visual\":\"$visual\",\"params\":[-1e999,0,0]}"},
     {"name": "boolean-trail", "expect": "refuse", "input": {"schemaVersion": 1, "visual": "$visual", "trailDecay": true}},
     {"name": "huge-version", "expect": "refuse", "input": {"schemaVersion": 1e308, "visual": "$visual"}},
-    {"name": "fractional-palette", "expect": "refuse", "input": {"schemaVersion": 1, "visual": "$visual", "palette": {"index": 0.5}}}
+    {"name": "fractional-palette", "expect": "refuse", "input": {"schemaVersion": 1, "visual": "$visual", "palette": {"index": 0.5}}},
+    {"name": "v2-modulation-huge-amount", "expect": "accept", "input": {"schemaVersion": 2, "visual": "$visual", "modulations": [{"source": "bass", "target": "sensitivity", "amount": 1e308}, {"source": "treble", "target": "trailDecay", "amount": -1e308, "bipolar": true}]}},
+    {"name": "v2-modulation-safeRect", "expect": "refuse", "input": {"schemaVersion": 2, "visual": "$visual", "modulations": [{"source": "bass", "target": "safeRect", "amount": 0.5}]}},
+    {"name": "v2-modulation-presentation0", "expect": "refuse", "input": {"schemaVersion": 2, "visual": "$visual", "modulations": [{"source": "bass", "target": "presentation0", "amount": 0.5}]}},
+    {"name": "v2-modulation-proto-key", "expect": "refuse", "text": "{\"schemaVersion\":2,\"visual\":\"$visual\",\"modulations\":[{\"source\":\"bass\",\"target\":\"sensitivity\",\"amount\":0.5,\"__proto__\":{\"x\":1}}]}"},
+    {"name": "v2-modulation-param-proto", "expect": "refuse", "input": {"schemaVersion": 2, "visual": "$visual", "modulations": [{"source": "bass", "target": "param:__proto__", "amount": 0.5}]}},
+    {"name": "v2-modulations-overflow", "expect": "refuse", "input": {"schemaVersion": 2, "visual": "$visual", "modulations": [{"source":"bass","target":"sensitivity","amount":0.1},{"source":"bass","target":"sensitivity","amount":0.1},{"source":"bass","target":"sensitivity","amount":0.1},{"source":"bass","target":"sensitivity","amount":0.1},{"source":"bass","target":"sensitivity","amount":0.1},{"source":"bass","target":"sensitivity","amount":0.1},{"source":"bass","target":"sensitivity","amount":0.1},{"source":"bass","target":"sensitivity","amount":0.1},{"source":"bass","target":"sensitivity","amount":0.1}]}}
   ]
 }
