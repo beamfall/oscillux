@@ -74,15 +74,87 @@ jobs:
       - name: Fetch Cargo dependencies for offline checks
         run: |
           "$(rustup which cargo)" fetch --locked
-      - name: Rust, ABI, SPDX, license, MSRV, and WASI checks
+      - name: SPDX and license checks
         run: |
-          make spdx licenses fmt clippy test abi-check msrv packaging-test wasi-recipe-test test-wasi
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          make spdx licenses >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=spdx+licenses failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Rust format and clippy
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          make fmt clippy >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=fmt+clippy failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Rust workspace tests and C ABI snapshot
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          make test abi-check >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=test+abi-check failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: MSRV 1.85 check
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          make msrv >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=msrv failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Packaging, WASI recipe, and WASI conformance tests
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          make packaging-test wasi-recipe-test test-wasi >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=packaging+wasi failed::%s\n' "$msg"
+            exit "$rc"
+          fi
       - name: Pure-Python conformance oracle checks
         run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
           make dsp-v2-vectors-check mapping-vectors-check uniforms-vectors-check \
             dsp-descriptors-vectors-check dsp-music-vectors-check dsp-beat-v4-vectors-check \
             transition-vectors-check window-governor-vectors-check reaction-vectors-check \
-            beatgrid-vectors-check overlay-vectors-check cdg-vectors-check cdg-present-vectors-check
+            beatgrid-vectors-check overlay-vectors-check cdg-vectors-check cdg-present-vectors-check >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=python oracles failed::%s\n' "$msg"
+            exit "$rc"
+          fi
 
   shader-tools:
     name: shader toolchain + goldens + ABI
@@ -127,22 +199,76 @@ jobs:
           echo "${HOME}/.local/oscillux-shader-tools/bin" >> "$GITHUB_PATH"
           export PATH="${HOME}/.local/oscillux-shader-tools/bin:${PATH}"
           node -e "import('./tools/shader/glsl2msl.mjs').then(m => console.log(m.assertShaderToolchain()))"
-      - name: Run shader tests, present v2, limiter, and emission ABI checks
+      - name: Run shader-test suite
+        env:
+          RUSTUP_TOOLCHAIN: stable
         run: |
-          make shader-test
-          node tools/shader/test-present-v2.mjs
-          node tools/shader/present-v2-check.mjs
-          node -e "import('./tools/shader/present.mjs').then(m => { m.presentMSL(); m.presentMSL({ layer: 'vec3 oscillux_present_layer(vec2 uv, vec3 c) { return c; }' }); for (const s of m.BLOOM_STAGES) m.bloomMSL(s); console.log('present + bloom MSL ABI: PASS'); })"
-          node tools/shader/limiter-vectors.mjs --check
-          node tools/shader/limiter-uv-check.mjs
-          node tools/shader/test-limiter.mjs
-          node tools/shader/limiter.mjs --check
-          node tools/shader/emit.mjs examples/shader/manifest.json --msl --hlsl --out "${RUNNER_TEMP}/examples-emit"
-          for f in conformance/shader/examples/*.hlsl; do
-            diff -u "$f" "${RUNNER_TEMP}/examples-emit/$(basename "$f")"
-          done
-          node tools/shader/emit.mjs shaders/manifest.json --msl --hlsl --out "${RUNNER_TEMP}/catalog-emit" >/dev/null
-          echo "Catalog SPIR-V + MSL + HLSL SM5.0 emission: PASS"
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          make shader-test >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=shader-test failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Run present-v2 and MSL ABI checks
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            node tools/shader/test-present-v2.mjs &&
+            node tools/shader/present-v2-check.mjs &&
+            node -e "import('./tools/shader/present.mjs').then(m => { m.presentMSL(); m.presentMSL({ layer: 'vec3 oscillux_present_layer(vec2 uv, vec3 c) { return c; }' }); for (const s of m.BLOOM_STAGES) m.bloomMSL(s); console.log('present + bloom MSL ABI: PASS'); })"
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=present-v2+msl failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Run limiter vectors, UV, model, and shader ABI checks
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            node tools/shader/limiter-vectors.mjs --check &&
+            node tools/shader/limiter-uv-check.mjs &&
+            node tools/shader/test-limiter.mjs &&
+            node tools/shader/limiter.mjs --check
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=limiter+abi failed::%s\n' "$msg"
+            exit "$rc"
+          fi
+      - name: Verify examples HLSL goldens and catalog MSL/HLSL emission
+        run: |
+          log="${RUNNER_TEMP}/step.log"
+          set +e
+          (
+            node tools/shader/emit.mjs examples/shader/manifest.json --msl --hlsl --out "${RUNNER_TEMP}/examples-emit" &&
+            for f in conformance/shader/examples/*.hlsl; do
+              diff -u "$f" "${RUNNER_TEMP}/examples-emit/$(basename "$f")" || exit 1
+            done &&
+            node tools/shader/emit.mjs shaders/manifest.json --msl --hlsl --out "${RUNNER_TEMP}/catalog-emit" >/dev/null &&
+            echo "Catalog SPIR-V + MSL + HLSL SM5.0 emission: PASS"
+          ) >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            msg="$(tail -n 25 "$log" | tr '\r' ' ' | sed ':a;N;$!ba;s/%/%25/g; s/\n/%0A/g')"
+            printf '::error title=examples+catalog emit failed::%s\n' "$msg"
+            exit "$rc"
+          fi
 
   native-builds:
     name: native FFI + C conformance (${{ matrix.os }})
@@ -173,9 +299,23 @@ jobs:
         run: rustup show active-toolchain
       - name: Build oscillux-ffi release library
         run: cargo build --locked --release -p oscillux-ffi
-      - name: Flatten DSP and region conformance vectors
+      - name: Flatten DSP and region conformance vectors (Linux)
+        if: runner.os == 'Linux'
         run: |
           python3 -c "import importlib.util, pathlib; spec = importlib.util.spec_from_file_location('platform_gate', pathlib.Path('tools/platform-gate.py')); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.vectors()"
+      - name: Flatten DSP and region conformance vectors (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          $out = python -c "import importlib.util, pathlib, signal; hasattr(signal, 'SIGHUP') or setattr(signal, 'SIGHUP', signal.SIGTERM); spec = importlib.util.spec_from_file_location('platform_gate', pathlib.Path('tools/platform-gate.py')); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.vectors()" 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            $joined = ($out | Out-String).Trim() -replace '\r', ' ' -replace '\n', '%0A'
+            Write-Output "::error title=windows vectors failed::$joined"
+            exit $LASTEXITCODE
+          }
+          $out
       - name: Compile and run C conformance harness (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -201,11 +341,23 @@ jobs:
             ('call "{0}" || exit /b 1' -f $vcvars),
             'cl.exe /nologo /std:c11 /O1 /W3 /WX /D_CRT_SECURE_NO_WARNINGS /I ffi\include packaging\smoke\conformance_smoke.c target\release\oscillux.dll.lib /Fe:target\platform-gate\conformance_smoke.exe || exit /b 1'
           ) | Set-Content -Path $batScript -Encoding Ascii
-          & cmd.exe /c "$batScript"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $buildOut = & cmd.exe /c "$batScript" 2>&1
+          $rc = $LASTEXITCODE
+          $buildOut
+          if ($rc -ne 0) {
+            $joined = ($buildOut | Select-Object -Last 25 | Out-String).Trim() -replace '\r', ' ' -replace '\n', '%0A'
+            Write-Output "::error title=windows cl.exe failed::$joined"
+            exit $rc
+          }
           Copy-Item target\release\oscillux.dll target\platform-gate\oscillux.dll -Force
-          & target\platform-gate\conformance_smoke.exe target\platform-gate\dsp-vectors.txt target\platform-gate\region-vectors.txt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $runOut = & target\platform-gate\conformance_smoke.exe target\platform-gate\dsp-vectors.txt target\platform-gate\region-vectors.txt 2>&1
+          $rc = $LASTEXITCODE
+          $runOut
+          if ($rc -ne 0) {
+            $joined = ($runOut | Select-Object -Last 25 | Out-String).Trim() -replace '\r', ' ' -replace '\n', '%0A'
+            Write-Output "::error title=windows conformance_smoke failed::$joined"
+            exit $rc
+          }
           New-Item -ItemType Directory -Force -Path dist-ci\windows-x64 | Out-Null
           Copy-Item target\release\oscillux.dll, target\release\oscillux.dll.lib, ffi\include\oscillux.h, LICENSE, LICENSING.md, THIRD-PARTY-NOTICES.md dist-ci\windows-x64\ -Force
       - name: Upload native build artifacts
