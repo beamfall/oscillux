@@ -10,8 +10,32 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+## [0.2.24] - 2026-12-10
+
+### Added
+
+- The `present` pass takes a radial vignette strength in `post1.y`; 0, the value every existing
+  host already sends, draws no vignette. Per-visual `bloomThreshold` helpers come with it (PR #4).
+- Preset schema version 2 adds modulation routing with a deterministic evaluator and conformance
+  vectors (`conformance/presets/`, OSC-TUNE-MODULATION, PR #4).
+- A spatial-pattern photosensitivity auditor with conformance vectors
+  (`conformance/limiter/pattern/`, PR #4).
+- A tag-triggered release workflow builds the artifacts on Linux, macOS and Windows runners
+  (PR #6).
+
 ### Changed
 
+- `ReactionSampler` resets held transients and resynchronises the beat follower on a backward seek
+  of more than 100 ms, and rejects a target time that overflows with
+  `OSCILLUX_ERR_INVALID_ARGUMENT`; the reaction vectors are re-recorded (PR #1).
+- Behaviour versions 3 and 4 document their tempo range (60 to 200 BPM), frame-rate range and
+  silence hold (4 beats at v4) in `oscillux.h` (PR #1).
+- The limiter's window clocks credit time from a monotonic segment origin, so a timestamp
+  discontinuity cannot bypass a flash budget; overlay ceilings and floors are clamped to [0, 1]
+  and the overlay uniform packing vector is re-recorded (PR #2).
+- Shaders guard NaN and infinity in `sanitizeColor()` and `osOffRed()`, `bloomKnee()` near black,
+  `presentDither()` at one level, negative-base `pow`, reversed `smoothstep`, `atan(0, 0)` and
+  zero-vector `normalize` across the visuals (PR #2).
 - The frame flash limiter holds a pixel only when its sub-block lies inside a window that is over
   the area limit, as well as firing in a direction the grant did not admit; every other pixel
   shows the input. Motion in one over window no longer holds moving pixels across the whole frame
