@@ -51,6 +51,11 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
   mask of the sub-blocks inside no over window (released), so a zero-filled `R32UI` texture bound
   as `uW` holds frame-wide as before. The conformance vectors are re-recorded (48 cases).
 
+### Fixed
+
+- Particles compiles again: PR #2's `sq()` calls in `ptShell` were shadowed by a local `float sq`,
+  so the release leg failed with "can't use function syntax on variable". The local is renamed.
+
 ## [0.2.23] - 2026-11-26
 
 ### Added

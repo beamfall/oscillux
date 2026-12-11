@@ -73,10 +73,10 @@ vec3 ptShell(vec3 ro, vec3 rd, vec3 fw, vec4 geo, vec4 mot, vec4 lens, vec3 c0, 
     float disc = qb * qb - qa * qc;
     vec3 acc = vec3(0.0);
     if (disc <= 0.0 || abs(qa) < 1e-4) return acc;
-    float sq = sqrt(disc);
+    float sqD = sqrt(disc);
     float nsec = floor(6.2831853 * r0 / cw + 0.5);
     for (int root = 0; root < 2; root++) {
-        float t = (-qb + (root == 0 ? -sq : sq)) / qa;
+        float t = (-qb + (root == 0 ? -sqD : sqD)) / qa;
         if (t < 0.05) continue;
         vec3 hp = ro + rd * t;
         if (hp.y < PT_FLOOR || hp.y > PT_TOP) continue;
