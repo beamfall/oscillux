@@ -62,13 +62,6 @@ vec3 sfTreble(SfPal P, float t, VisualUniforms u) {
     return peakWhite(sfPal(P, 0.62 + t * 0.28 + 0.10 * u.spectralCentroid), u.treble * u.onset * 0.14);
 }
 
-// Move colour without moving brightness: scale c to target linear luminance.
-vec3 sfAtLuma(vec3 c, float target) {
-    vec3 p = max(c, vec3(0.0));
-    float l = luma(p);
-    return l > 1e-4 ? p * (target / l) : vec3(target);
-}
-
 // Softly bound how far a moving foreground colour's luminance can rise above a
 // reference luminance, keeping its hue vivid while staying under the 0.10
 // relative-luminance flash step.
@@ -358,10 +351,10 @@ vec3 sfWarp(vec2 p, vec2 sunS, float roll, float z, float v, float fov, float tH
         vec3 coolT = sfPal(P, 0.5 + 0.3 * h1);
         coolT = mix(coolT * coolT * 2.2, vec3(0.45, 0.65, 1.4), 0.35);
         vec3 tint = mix(coolT, vec3(1.5, 0.78, 0.36), sunSide * (0.6 + 0.4 * h1));
-        tint = mix(tint, sfAtLuma(spark, luma(tint)), (0.25 + 0.45 * u.treble) * (0.3 + 0.7 * h3));
+        tint = mix(tint, atLuma(spark, luma(tint)), (0.25 + 0.45 * u.treble) * (0.3 + 0.7 * h3));
         float ice = step(0.86, h3);
-        tint = mix(tint, sfAtLuma(accent, luma(tint) * 1.15), ice * along * (0.45 + 0.55 * u.bassImpact));
-        tint = mix(tint, sfAtLuma(shift, luma(tint)), rush * (1.0 - along));
+        tint = mix(tint, atLuma(accent, luma(tint) * 1.15), ice * along * (0.45 + 0.55 * u.bassImpact));
+        tint = mix(tint, atLuma(shift, luma(tint)), rush * (1.0 - along));
         tint = mix(tint, vec3(1.1, 1.05, 1.0), 0.35 * pow(along, 12.0));
         col += tint * g * g * fade * (0.85 + 0.25 * rush);
     }
@@ -438,7 +431,7 @@ vec3 sfNebula(vec2 s, vec3 ro, float rush, SfPal P, VisualUniforms u, float deta
     // builds, bursts and bass let the warm emission spread through the gas at
     // steady luminance rather than flashing the whole sky's brightness
     float hot = smoothstep(0.45, 0.68, wq.y + 0.25 * gas + 0.14 * rush + 0.14 * u.bassImpact + 0.08 * u.bass);
-    vec3 warmEq = sfAtLuma(warm * warm * 0.9, max(luma(cool), 0.05));
+    vec3 warmEq = atLuma(warm * warm * 0.9, max(luma(cool), 0.05));
     vec3 c = mix(cool, warmEq, hot);
     c += teal * 0.25 * (1.0 - smoothstep(0.0, 0.5, abs(hot - 0.5) * 2.0)) * (1.0 - hot);
     // hot cores where the gas is densest
@@ -553,7 +546,7 @@ float sfPlanet(float k, vec3 ro, vec3 rd, vec3 sunDir, float pxa, SfPal P, Visua
             // spectrum: each band recolours its own ring lane at steady luminance
             float eq = bandAt(u, saturate((rr - 1.3) / 1.0));
             vec3 baseRc = mix(sfPal(P, look.z + 0.5 + 0.25 * (rr - 1.3) + 0.1 * grooves), vec3(0.8, 0.7, 0.6), 0.45) * SF_SUN * lit * 0.65;
-            vec3 eqCol = sfAtLuma(sfPal(P, 0.75 + rr * 0.2 + 0.03 * u.beatPhase), max(luma(baseRc), 0.02));
+            vec3 eqCol = atLuma(sfPal(P, 0.75 + rr * 0.2 + 0.03 * u.beatPhase), max(luma(baseRc), 0.02));
             vec3 rc = mix(baseRc, eqCol, saturate(eq * eq * 0.85 * (0.4 + 0.6 * grooves)));
             float fwd = 1.0 - abs(dn);
             vec3 blended = mix(col, rc, saturate(ring) * (0.55 + 0.25 * fwd));

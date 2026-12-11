@@ -211,6 +211,29 @@ clamps every tunable field inside its range, and forces `trailDecay` to `0` when
 is enabled (`OSC-TUNE-MODULATION`). `conformance/presets/` holds the vectors and the adversarial
 set that `make shader-test` checks.
 
+## Visual content rule
+
+The frame flash limiter holds a pixel when its linear luminance steps by 0.1 or more over a large
+area, and a held pixel shows dimmed: a visual that leans on the limiter ghosts and stutters under
+loud audio (CORE-3280). Every visual keeps its own luminance steady instead:
+
+- Structure with at least 0.1 linear-luma contrast moves no faster than one period per 20 frames,
+  or is filtered over its pixel footprint and its travel in one frame.
+- A beat or onset accent over a large area changes hue at a fixed luminance. `shaders/library.glsl`
+  provides `atLuma(c, y)`, the colour `c` at Rec.709 linear luminance `y` with its hue kept
+  (negative channels dropped, mixed with white where `c` at full strength is darker than `y`), and
+  `peakWhite(col, peak)`, which whitens toward warm white at `col`'s own luminance. Use them rather
+  than a local copy; `tools/shader/test-content-rule.mjs` (in `make shader-test`) fails on a
+  visual that defines its own `…AtLuma`.
+
+`make limiter-hold-check` (in `make gate`) enforces the rule: every visual of the catalog and the
+originals runs through the limiter model under the red audit's loud audio (`limiter-red-audit.mjs
+--audio loud --held-only`) and fails, naming the visual, when its mean held pixel fraction exceeds 5%
+(`--max-held 0.05`) or any frame holds more than 20% of the pixels (`--max-held-peak 0.20`). A
+visual listed in the Makefile's `HELD_ALLOW` is measured and reported but does not fail; each
+entry names the ticket that removes it. Over 32 beats
+(`--beats 32`) the originals must pass the same budget.
+
 ## Outputs and uniform layout
 
 | Target | Uniforms | Image | Previous frame |

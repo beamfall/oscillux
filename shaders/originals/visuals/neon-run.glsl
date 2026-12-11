@@ -74,14 +74,6 @@ float nrMarch(vec3 ro, vec3 rd, float tmax, int n, float floorY) {
 
 // Emission of a tower face: lit window grid, edge sign strips, a holographic
 // spectrum billboard on some street faces, and the roof neon band.
-// c recoloured to luminance l, negative palette channels dropped first: the
-// music changes the colour of a light, not its brightness
-vec3 nrAtLuma(vec3 c, float l) {
-    c = max(c, vec3(0.0));
-    float lc = luma(c);
-    return lc < 1e-3 ? vec3(l) : c * (l / lc);
-}
-
 // fp is the width of one pixel on the facade, mv the distance the camera
 // travels in one frame, and mvV the vertical motion of the facade in one frame,
 // all in world units.
@@ -110,14 +102,14 @@ vec3 nrFacade(vec3 pos, vec3 n, float fp, float mv, float mvV, VisualUniforms u)
     // brightening it would flash a large part of the frame
     int bi = int(clamp(pos.y / max(b.y, 1.0), 0.0, 1.0) * float(NBANDS - 1));
     float wl = 0.88 * luma(max(winCol, vec3(0.0)));
-    vec3 hotC = nrAtLuma(palRolePeak(hue + 0.5 + 0.1 * float(bi), u), wl);
+    vec3 hotC = atLuma(palRolePeak(hue + 0.5 + 0.1 * float(bi), u), wl);
     float hot = smoothstep(0.15, 0.85, band(u, bi));
     // keep a dark-neon architectural base on unlit wall/floor bands so moving
     // edges stay vivid without stepping from pitch-black to bright across pixels
     vec3 towerC = palVisual(hue + 0.075, u);
     float wlT = 0.88 * luma(max(towerC, vec3(0.0)));
-    vec3 meanC = mix(nrAtLuma(towerC, wlT), nrAtLuma(palRolePeak(hue + 0.5 + 0.1 * float(bi), u), wlT), hot);
-    vec3 col = meanC * 0.085 + mix(nrAtLuma(winCol, wl), hotC, hot) * win * on * 0.56;
+    vec3 meanC = mix(atLuma(towerC, wlT), atLuma(palRolePeak(hue + 0.5 + 0.1 * float(bi), u), wlT), hot);
+    vec3 col = meanC * 0.085 + mix(atLuma(winCol, wl), hotC, hot) * win * on * 0.56;
     // where a window is smaller than a pixel, or the camera passes more than
     // a window in a frame, the grid would strobe as it streams past, flipping
     // much of the frame between lit and dark each frame. Along the street the
@@ -138,7 +130,7 @@ vec3 nrFacade(vec3 pos, vec3 n, float fp, float mv, float mvV, VisualUniforms u)
     float strip = (1.0 - smoothstep(0.0, sw, edge)) * (0.07 / sw) * step(pos.y, b.y * 1.6);
     vec3 stripBase = palRoleTrace(hue + 0.5, u);
     float sl = luma(max(stripBase, vec3(0.0)));
-    vec3 stripCol = mix(nrAtLuma(stripBase, sl), nrAtLuma(palRolePeak(hue + 0.1, u), sl), u.bassImpact);
+    vec3 stripCol = mix(atLuma(stripBase, sl), atLuma(palRolePeak(hue + 0.1, u), sl), u.bassImpact);
     col += stripCol * strip * 2.4;
 
     // holographic billboard: spectrum bars on the street face of one tower in three
@@ -163,7 +155,7 @@ vec3 nrFacade(vec3 pos, vec3 n, float fp, float mv, float mvV, VisualUniforms u)
             float scan = 0.88 + 0.12 * sin(pos.y * 40.0 - u.time * 6.0) * scanAtt;
             vec3 bc = palVisual(hue + 0.3 + bp.y * 0.35, u);
             float bl = 0.48 * luma(max(bc, vec3(0.0)));
-            vec3 barCol = mix(nrAtLuma(bc, bl), nrAtLuma(palRolePeak(hue + 0.75 + bp.y * 0.25, u), bl), fill);
+            vec3 barCol = mix(atLuma(bc, bl), atLuma(palRolePeak(hue + 0.75 + bp.y * 0.25, u), bl), fill);
             float fw = max(0.03, max(max(fp, mvV) / 2.6, fz) * 1.5);
             float frame = (1.0 - smoothstep(0.0, fw, min(1.0 - abs(bp.x), min(bp.y, 1.0 - bp.y)))) * 0.03 / fw;
             col = col * 0.25 + barCol * (bar * scan + 0.22) + palRolePeak(hue + 0.3, u) * frame * 1.2;
@@ -176,7 +168,7 @@ vec3 nrFacade(vec3 pos, vec3 n, float fp, float mv, float mvV, VisualUniforms u)
     float roof = (1.0 - smoothstep(0.0, rw, abs(pos.y - (b.y * 2.0 - 0.6)))) * (0.12 / rw);
     vec3 roofBase = palVisual(hue + 0.25, u);
     float rl = luma(max(roofBase, vec3(0.0)));
-    vec3 roofCol = mix(nrAtLuma(roofBase, rl), nrAtLuma(palRolePeak(hue + 0.75, u), rl), u.bassImpact);
+    vec3 roofCol = mix(atLuma(roofBase, rl), atLuma(palRolePeak(hue + 0.75, u), rl), u.bassImpact);
     col += roofCol * roof * 1.5;
     return col;
 }
@@ -200,7 +192,7 @@ vec3 nrSky(vec3 rd, float drift, float clouds, VisualUniforms u) {
         float deck = smoothstep(0.32, 0.8, cl) * smoothstep(0.02, 0.12, h) * (1.0 - smoothstep(0.4, 0.85, h));
         vec3 cBase = mix(warm, cool, smoothstep(0.45, 0.9, cl));
         float clLuma = luma(max(cBase, vec3(0.0)));
-        vec3 cCol = mix(nrAtLuma(cBase, clLuma), nrAtLuma(palRolePeak(0.25 + cl * 0.5, u), clLuma), 0.55 * u.bassImpact);
+        vec3 cCol = mix(atLuma(cBase, clLuma), atLuma(palRolePeak(0.25 + cl * 0.5, u), clLuma), 0.55 * u.bassImpact);
         col += cCol * deck * (0.28 + 0.42 * exp(-h * 5.0));
     }
     // the far skyline: two layers of tower silhouettes along the horizon
@@ -230,7 +222,7 @@ vec3 nrSky(vec3 rd, float drift, float clouds, VisualUniforms u) {
     float beams = pow(saturate(cos(a * 7.0 + u.time * 0.4)), 60.0) * smoothstep(0.0, 0.25, h) * (1.0 - h);
     vec3 beamBase = mix(cool, warm, 0.3);
     float beamL = luma(max(beamBase, vec3(0.0)));
-    vec3 beamCol = mix(nrAtLuma(beamBase, beamL), nrAtLuma(palRolePeak(0.6, u), beamL), u.bassImpact);
+    vec3 beamCol = mix(atLuma(beamBase, beamL), atLuma(palRolePeak(0.6, u), beamL), u.bassImpact);
     col += beamCol * beams * 0.22;
     return col;
 }
@@ -290,7 +282,7 @@ vec3 nrTraffic(vec3 ro, vec3 rd, float tMax, float stretch, float tw, float mv, 
             // blobs do not jump pixels from dark to full white in a single frame
             vec3 lc0 = dir > 0.0 ? palVisual(0.02, u) * vec3(1.5, 0.45, 0.55) : mix(palVisual(0.55, u), vec3(0.75, 0.9, 1.1), 0.45);
             float ll = 0.52 * luma(max(lc0, vec3(0.0)));
-            vec3 lc = mix(nrAtLuma(lc0, ll), nrAtLuma(palRolePeak(dir > 0.0 ? 0.15 : 0.65, u), ll), saturate(u.treble));
+            vec3 lc = mix(atLuma(lc0, ll), atLuma(palRolePeak(dir > 0.0 ? 0.15 : 0.65, u), ll), saturate(u.treble));
             acc += lc * (core * 1.45 + halo * 0.9) * exp(-tc * 0.010);
         }
     }
@@ -327,7 +319,7 @@ vec3 nrGates(vec3 ro, vec3 rd, float tMax, float stretch, float mv, float pixAng
         vec3 gc0 = palVisual(hk, u);
         float gl = 0.85 * luma(max(gc0, vec3(0.0)));
         float hit = u.bassImpact * step(0.5, hash11(mod(k, 512.0) + 3.0));
-        vec3 gc = mix(nrAtLuma(gc0, gl), nrAtLuma(palRolePeak(hk + 0.5, u), gl), hit);
+        vec3 gc = mix(atLuma(gc0, gl), atLuma(palRolePeak(hk + 0.5, u), gl), hit);
         acc += gc * glow * exp(-tg * 0.012);
     }
     return acc;
@@ -421,7 +413,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float amb = 0.02 + 0.03 * saturate(n.y);
             vec3 grBase = palVisual(0.5, u);
             float grL = luma(max(grBase, vec3(0.0)));
-            vec3 grCol = mix(nrAtLuma(grBase, grL), nrAtLuma(palRolePeak(0.8, u), grL), u.bassImpact);
+            vec3 grCol = mix(atLuma(grBase, grL), atLuma(palRolePeak(0.8, u), grL), u.bassImpact);
             col = em + haze * amb * 8.0 + grCol * gr * 0.06;
         }
     }
