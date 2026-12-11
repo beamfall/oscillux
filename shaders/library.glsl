@@ -345,6 +345,8 @@ float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); } // Rec.709
 // The colour c at Rec.709 linear luminance y, its hue kept (CORE-3280): negative channels
 // (a palette can swing one below zero, which the display would clip and brighten) are dropped,
 // then c is scaled to y or, where c at full strength is darker than y, mixed with white up to y.
+// Past white (y > 1, an HDR target) the white is scaled to y: no hue is left to keep there, and
+// the mix never runs past white, which would push the other channels over the dominant one.
 // Beat and motion accents on a large area recolour at a fixed luminance this way, so they read
 // as a hue change and not a flash the limiter has to hold (docs/shader-toolchain.md).
 vec3 atLuma(vec3 c, float y) {
@@ -352,7 +354,7 @@ vec3 atLuma(vec3 c, float y) {
     vec3 c1 = c / max(max(c.r, c.g), max(c.b, 1e-4));
     float l1 = luma(c1);
     if (l1 >= y) return c1 * (y / max(l1, 1e-4));
-    return mix(c1, vec3(1.0), (y - l1) / max(1.0 - l1, 1e-4));
+    return mix(c1, vec3(1.0), saturate((y - l1) / max(1.0 - l1, 1e-4))) * max(y, 1.0);
 }
 
 // Onset whitening toward warm white at col's own luminance (CORE-3280): until v0.2.25 it mixed

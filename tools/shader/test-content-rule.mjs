@@ -26,7 +26,7 @@ const ATLUMA_GLSL = `vec3 atLuma(vec3 c, float y) {
     vec3 c1 = c / max(max(c.r, c.g), max(c.b, 1e-4));
     float l1 = luma(c1);
     if (l1 >= y) return c1 * (y / max(l1, 1e-4));
-    return mix(c1, vec3(1.0), (y - l1) / max(1.0 - l1, 1e-4));
+    return mix(c1, vec3(1.0), saturate((y - l1) / max(1.0 - l1, 1e-4))) * max(y, 1.0);
 }
 `;
 const PEAKWHITE_GLSL = `vec3 peakWhite(vec3 col, float peak) {
@@ -46,7 +46,7 @@ function atLuma(c, y) {
   const c1 = c.map(x => f32(x / m));
   const l1 = luma(c1);
   if (l1 >= y) return c1.map(x => f32(x * (y / Math.max(l1, 1e-4))));
-  return mix(c1, [1, 1, 1], (y - l1) / Math.max(1 - l1, 1e-4));
+  return mix(c1, [1, 1, 1], saturate((y - l1) / Math.max(1 - l1, 1e-4))).map(x => f32(x * Math.max(y, 1)));
 }
 const WARM_WHITE = [1.0901, 0.98528, 0.88047];
 const peakWhite = (col, peak) => mix(col, WARM_WHITE.map(w => w * luma(col)), saturate(peak));
@@ -79,6 +79,24 @@ test('atLuma lands on the target luminance, in gamut, with the hue kept', () => 
       }
     }
   }
+});
+
+test('atLuma past white scales white to y: continuous at 1, no channel overtakes the dominant one', () => {
+  for (const c of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.9, 0.3, 0.1], [0.2, 0.4, 1.5]]) {
+    const dom = c.indexOf(Math.max(...c));
+    for (const y of [0.5, 1.0, 1.5]) {
+      const out = atLuma(c, y);
+      assert.ok(Math.abs(luma(out) - y) < 1e-5 * Math.max(1, y), `luma(atLuma(${c}, ${y})) = ${luma(out)}`);
+      for (const x of out) assert.ok(x <= out[dom] + 1e-6, `atLuma(${c}, ${y}) = ${out}: channel ${dom} stays dominant`);
+      if (y > 1) for (const x of out) assert.ok(Math.abs(x - y) < 1e-5 * y, `atLuma(${c}, ${y}) = ${out} is white at y`);
+    }
+    // continuous at y = 1: just below, at and just above
+    const [lo, at, hi] = [1 - 1e-4, 1, 1 + 1e-4].map(y => atLuma(c, y));
+    for (let i = 0; i < 3; i++) assert.ok(Math.abs(lo[i] - at[i]) < 2e-3 && Math.abs(hi[i] - at[i]) < 2e-3, `atLuma(${c}) continuous at 1`);
+  }
+  // the reviewed case: the mix used to run past white, (1, 1.64, 1.64) for red at 1.5
+  const red = atLuma([1, 0, 0], 1.5);
+  assert.ok(red[1] <= red[0] + 1e-6 && red[2] <= red[0] + 1e-6, `atLuma(red, 1.5) = ${red}`);
 });
 
 test('peakWhite whitens at constant luminance', () => {

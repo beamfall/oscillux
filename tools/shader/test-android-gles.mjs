@@ -53,7 +53,7 @@ test('v1 contract is complete, ordered, deterministic, and independently digest-
   assert.match(RENDERED, new RegExp(`CATALOG_DOMAIN = "${escapeRegExp(ANDROID_GLES_CATALOG_DOMAIN)}"`));
   assert.match(RENDERED, new RegExp(`SOURCE_DOMAIN = "${escapeRegExp(ANDROID_GLES_SOURCE_DOMAIN)}"`));
   assert.equal(constant(RENDERED, 'CATALOG_SHA256_BASE64'), '6uaqiFcoeNWpPA5/QEb0ytqPXwWlNfcLjsbHcpmH5TQ=');
-  assert.equal(constant(RENDERED, 'SOURCE_SHA256_BASE64'), '4roxVdqCmbtfWOzc4ISNqdTMxaMzCxl/AQw6/uH1clE=');
+  assert.equal(constant(RENDERED, 'SOURCE_SHA256_BASE64'), '8c5Eee8E08fGtqC9bU/MYhXWjeIeF0dWRfPjMA89lqY=');
   assert.equal(independentDigest(ANDROID_GLES_CATALOG_DOMAIN, payload(RENDERED, 'CATALOG')),
     constant(RENDERED, 'CATALOG_SHA256_BASE64'));
   assert.equal(independentDigest(ANDROID_GLES_SOURCE_DOMAIN, payload(RENDERED, 'SOURCE')),
