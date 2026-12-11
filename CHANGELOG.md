@@ -10,6 +10,8 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+## [0.2.25] - 2026-12-10
+
 ### Added
 
 - HLSL SM 5.0 legs for every host pass (present, bloom, switch, the six limiter passes), with
