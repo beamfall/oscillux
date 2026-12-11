@@ -40,13 +40,22 @@ void oscillux_limiter_reduce_inner()
     int y1 = ((b.y + 1) * height) / 36;
     uint count = 0u;
     uint bits = 0u;
+    uint floorCount = 0u;
+    uint4 luma = uint4(0u, 0u, 0u, 0u);
+    uint4 red = uint4(0u, 0u, 0u, 0u);
     for (int y = y0; y < y1; y++)
     {
         uint4 r = uRows.Load(int3(int2(b.x, y), 0));
         count += r.x;
-        bits |= r.y;
+        bits |= (r.y & 255u);
+        floorCount += (r.y >> 8u);
+        luma += ((r.z.xxxx >> uint4(0u, 8u, 16u, 24u)) & uint4(255u, 255u, 255u, 255u));
+        red += ((r.w.xxxx >> uint4(0u, 8u, 16u, 24u)) & uint4(255u, 255u, 255u, 255u));
     }
-    oS = uint4(count, bits, 0u, 0u);
+    int4 l = int4(luma);
+    int4 c = int4(red);
+    int net = (((int(floorCount) + abs(l.x - l.y)) + abs(l.z - l.w)) + abs(c.x - c.y)) + abs(c.z - c.w);
+    oS = uint4(min(count, uint(net)), bits, 0u, 0u);
 }
 
 SPIRV_Cross_Output oscillux_limiter_reduce(SPIRV_Cross_Input stage_input)

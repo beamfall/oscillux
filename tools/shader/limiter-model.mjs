@@ -398,6 +398,85 @@ export function recent(s, u, deltaMs) {
   return s > 0 && deltaMs <= Math.fround(COVERAGE_MS) && (u - (s - 1) + UNITS) % UNITS <= RECENT_UNITS;
 }
 
+/** The direction each channel last changed in, as texel stamps w at unit u and directions firing
+ * now (texelFires) give it, at most one per channel: a channel firing now in bits 0..3 as
+ * texelFires, else its newest recent stamp in bits 4..7 (two of the same unit cancel). The two
+ * classes are netted apart, so a pixel that fell recently never offsets one rising now (CORE-3327). */
+export function latestDirections(now, w, u, deltaMs) {
+  let out = 0;
+  for (let c = 0; c < 4; c += 2) {
+    const n = (now >> c) & 3;
+    if (n) { out |= n << c; continue; }
+    const su = (w >> (4 * c)) & 15, sd = (w >> (4 * c + 4)) & 15;
+    const ru = recent(su, u, deltaMs), rd = recent(sd, u, deltaMs);
+    if (ru && rd) {
+      const au = (u - (su - 1) + UNITS) % UNITS, ad = (u - (sd - 1) + UNITS) % UNITS;
+      out |= (au < ad ? 1 : au > ad ? 2 : 0) << (c + 4);
+    } else out |= (ru ? 1 : rd ? 2 : 0) << (c + 4);
+  }
+  return out;
+}
+
+/** The regular-pattern floor (CORE-3327): netting would let a reversing pattern finer than a
+ * sub-block pass, and a fine pattern moving one period a frame looks the same as one reversing in
+ * place, so a sub-block row inside a regular pattern is counted pixel by pixel. Scans positions
+ * a..b-1 of a line of latest directions (latestDirections bytes, get(i)) per channel, taking a
+ * pixel's now bits, else its recent bits (both now bits count as none): runs of one direction.
+ * Returns bit k (0 luma, 1 red) when the channel is regular there, consecutive runs alternating
+ * direction and the starts of runs of one direction evenly spaced, within 1 pixel, over at least
+ * REGULAR_SPACINGS spacings (a run starting at a may be cut by the window and starts none); and
+ * bit k + 2 when the channel is solid there, one direction at every position. Firing at all puts a
+ * change over the luma or red threshold, so the pattern's contrast is the thresholds'. */
+export const REGULAR_SPACINGS = 3;
+/** Sub-block lengths a row's window reaches past it on each side, across and down. */
+export const REGULAR_REACH = 2;
+const scanCur = [0, 0], scanPrev = [0, 0], scanUp = [0, 0], scanDown = [0, 0], scanLo = [0, 0], scanHi = [0, 0],
+  scanN = [0, 0], scanBad = [false, false], scanSolid = [false, false];
+export function regularScan(get, a, b) {
+  for (let k = 0; k < 2; k++) {
+    scanCur[k] = scanPrev[k] = scanN[k] = 0; scanUp[k] = scanDown[k] = -1;
+    scanLo[k] = 1 << 30; scanHi[k] = -1; scanBad[k] = false; scanSolid[k] = true;
+  }
+  for (let i = a; i < b; i++) {
+    const last = get(i);
+    for (let k = 0; k < 2; k++) {
+      const c = 2 * k;
+      let v = (last >> c) & 3;
+      if (v === 0) v = (last >> (c + 4)) & 3;
+      if (v === 3) v = 0;
+      if (v === 0 || (i > a && v !== scanCur[k])) scanSolid[k] = false;
+      if (v !== 0 && v !== scanCur[k] && !scanBad[k]) {
+        if (scanPrev[k] === v) scanBad[k] = true;
+        scanPrev[k] = v;
+        const from = v === 1 ? scanUp[k] : scanDown[k];
+        if (from >= 0) {
+          const d = i - from;
+          if (d < scanLo[k]) scanLo[k] = d;
+          if (d > scanHi[k]) scanHi[k] = d;
+          if (scanHi[k] - scanLo[k] > 1) scanBad[k] = true;
+          scanN[k]++;
+        }
+        if (v === 1) scanUp[k] = i > a ? i : -1; else scanDown[k] = i > a ? i : -1;
+      }
+      scanCur[k] = v;
+    }
+    if (scanBad[0] && scanBad[1] && !scanSolid[0] && !scanSolid[1]) return 0;
+  }
+  let out = 0;
+  for (let k = 0; k < 2; k++) {
+    if (!scanBad[k] && scanN[k] >= REGULAR_SPACINGS) out |= 1 << k;
+    if (scanSolid[k]) out |= 4 << k;
+  }
+  return out;
+}
+/** Whether a sub-block row is inside a regular pattern: a channel regular across its window and
+ * regular or solid down it, or regular down and solid across (stripes). Random texture is rarely
+ * regular both ways, and an edge is solid only along itself. */
+export const regularPattern = (across, down) => ((across & (down | down >> 2)) | (down & across >> 2)) & 3;
+
+/** Whether a pixel's latest directions (latestDirections) fire both directions of a channel now: a
+ * texel not written at 32 bits fires every direction, and its change cannot be netted. */
+export const ambiguous = last => (last & 3) === 3 || (last & 12) === 12;
 
 /** Display byte c scaled by k / 255, and a mixed k / 256 of the way to b: the steps a held pixel's
  * colour is searched along (createLimiter, dim). */
@@ -540,9 +619,18 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
   const originOver = new Uint8Array(BLOCKS);
   const osum = new Int32Array((BLOCKS_X + 1) * (BLOCKS_Y + 1));
   const cellOver = new Uint8Array(CELLS);
-  // Per cell and per sub-block: pixels changing in any channel and direction, now or recently.
+  // Per sub-block: pixels changing in any channel and direction, now or recently (the union), and
+  // per channel the pixels whose latest change rose and fell, firing now and recently apart
+  // (latestDirections). A sub-block's area is |rose - fell| summed over the channels and the two
+  // classes, at most the union: moving detail rises and falls in the same area at once and nets
+  // out; a whole area reversing does not (CORE-3327). A cell's area is the sum of its sub-blocks'.
   const area = new Int32Array(CELLS);
   const barea = new Int32Array(BLOCKS);
+  const bnet = new Int32Array(8 * BLOCKS);
+  // Per sub-block: its union pixels counted pixel by pixel (regularScan, ambiguous), not netted.
+  const bfloor = new Int32Array(BLOCKS);
+  // Per pixel: the latest directions (latestDirections), bit 8 set for a union pixel.
+  const lastOf = new Uint16Array(N);
   // Summed-area table of barea, (BLOCKS_X + 1) x (BLOCKS_Y + 1).
   const bsum = new Int32Array((BLOCKS_X + 1) * (BLOCKS_Y + 1));
   let lastRedDown = false;
@@ -574,6 +662,8 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     req.fill(0);
     area.fill(0);
     barea.fill(0);
+    bnet.fill(0);
+    bfloor.fill(0);
     for (let y = 0; y < H; y++) {
       const by = rowBlock[y];
       for (let x = 0, p = y * W; x < W; x++, p++) {
@@ -583,11 +673,46 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
         let rec = 0;
         for (let d = 0; d < 4; d++) rec |= recent((st >> (4 * d)) & 15, unit, deltaMs) ? 1 << d : 0;
         req[k] |= now | rec << 4;
-        if (now || rec) {
-          area[(by >> 2) * GRID_X + (colBlock[x] >> 2)]++;
-          barea[k]++;
+        lastOf[p] = now || rec ? 256 | latestDirections(now, st, unit, deltaMs) : 0;
+      }
+    }
+    // Per sub-block row (the rows pass's fragment): its union, and either all of it on the floor
+    // when its window across or down is regular, or the ambiguous pixels on the floor and the rest
+    // netted.
+    let scanRow = 0, scanCol = 0;
+    const across = i => lastOf[scanRow + i], down = i => lastOf[i * W + scanCol];
+    const reachY = REGULAR_REACH * Math.floor(H / BLOCKS_Y);
+    for (let y = 0; y < H; y++) {
+      const by = rowBlock[y];
+      scanRow = y * W;
+      for (let bx = 0; bx < BLOCKS_X; bx++) {
+        const x0 = Math.floor(bx * W / BLOCKS_X), x1 = Math.floor((bx + 1) * W / BLOCKS_X), k = by * BLOCKS_X + bx;
+        let count = 0, amb = 0;
+        for (let x = x0; x < x1; x++) {
+          const l = lastOf[scanRow + x];
+          if (l) { count++; if (ambiguous(l)) amb++; }
+        }
+        if (!count) continue;
+        barea[k] += count;
+        const reachX = REGULAR_REACH * (x1 - x0);
+        scanCol = (x0 + x1) >> 1;
+        const ra = count > amb ? regularScan(across, Math.max(0, x0 - reachX), Math.min(W, x1 + reachX)) : 0;
+        if (ra && regularPattern(ra, regularScan(down, Math.max(0, y - reachY), Math.min(H, y + reachY + 1)))) {
+          bfloor[k] += count;
+          continue;
+        }
+        bfloor[k] += amb;
+        for (let x = x0; x < x1; x++) {
+          const l = lastOf[scanRow + x];
+          if (l && !ambiguous(l)) for (let d = 0; d < 8; d++) bnet[8 * k + d] += (l >> d) & 1;
         }
       }
+    }
+    for (let k = 0; k < BLOCKS; k++) {
+      let net = bfloor[k];
+      for (let j = 8 * k; j < 8 * k + 8; j += 2) net += Math.abs(bnet[j] - bnet[j + 1]);
+      barea[k] = Math.min(barea[k], net);
+      area[((k / BLOCKS_X) >> 2) * GRID_X + ((k % BLOCKS_X) >> 2)] += barea[k];
     }
     // Directions firing now, and the channels changed recently: when something fires now, a channel
     // firing nowhere but recent in the area is asked in one direction (up when it rose), so its own
