@@ -16,16 +16,24 @@
 //      codes, 20 on the 320 scale; each widened by the codes' measured error over every 8-bit
 //      colour so a change at a WCAG threshold always fires). Every change moves a tracker; a red
 //      change counts as a transition when a saturated state is seen with it (redStep) and four recency stamps (luma up, luma down, red up, red down)
-//      kept while inside the coverage interval (1000/15 ms). A pixel requests a direction when
+//      kept while under FLASH_UNITS (10 units, 166.7 ms) old; a stamp is recent inside the
+//      coverage interval (1000/15 ms). A pixel is flashing (FLASH) when a change reverses one in
+//      the same channel within FLASH_UNITS, and stays so while it keeps changing in a channel
+//      that was flashing (flashing): any pixel that flashes at 3 Hz or more, whatever its phase
+//      or its neighbours'. A pixel requests a direction when
 //      the frame would fire its tracker in it. Until v0.2.9 the trackers ran on 64 x 36 sub-block
 //      means and missed changes that build up over frames or cover part of a sub-block, which the
 //      auditor counts (Codex review round 7, CORE-2543).
 //   3. Area: the frame is partitioned into 64 x 36 sub-blocks (x in [floor(i W / 64),
-//      floor((i + 1) W / 64)), likewise y) and 16 x 9 cells of 4 x 4 sub-blocks. Per cell, the
-//      count of pixels firing now or with a recent stamp in any direction: pixels changing in
-//      either channel and direction at once flash together (Codex rounds 12, 13).
+//      floor((i + 1) W / 64)), likewise y) and 16 x 9 cells of 4 x 4 sub-blocks. Per sub-block
+//      and cell, two counts: up, the pixels firing now or with a recent stamp upward in either
+//      channel, and down, likewise downward; a flashing pixel, or one firing after a frame
+//      interval over the coverage interval, counts in both. Neither count nets against the
+//      other: rises and falls in different pixels never cancel, whatever their phase, and a
+//      flash whose half-periods are staggered or longer than the coverage interval still counts
+//      its whole area while it flashes (CORE-3327 r4 review; Codex rounds 12, 13).
 //   4. Area gate: every direction is over when some window of bcols x brows sub-blocks holds more
-//      than `limit` such pixels (cols x rows cells for a host that passes no sub-block window,
+//      than `limit` pixels in either count (cols x rows cells for a host that passes no sub-block window,
 //      CORE-3238). The window is the fewest whole sub-blocks (or cells) that contain the field (the 10°
 //      field for the viewing geometry, fwPx x fhPx pixels: limiter-geometry.mjs) wherever it is
 //      placed, and the limit a quarter of the field's pixels, so every field the auditor finds
@@ -54,7 +62,7 @@
 //
 // Tracker state is packed as the GPU stores it, one RGBA32UI texel per pixel. The low 16 bits:
 //   x  luma extreme (15-bit) | RED_MEM_HI;
-//   y  luma distance (12 bits) | LUMA_UP | UNTRACKED | RED_MEM_LO (the red memory: 0 0 unknown,
+//   y  luma distance (12 bits) | LUMA_UP | UNTRACKED | FLASH | RED_MEM_LO (the red memory: 0 0 unknown,
 //      0 1 counted, 1 1 not counted, 1 0 counted with a saturated state seen, since the red
 //      tracker's latest change); z  red extreme | distance << 8 | RED_UP | UV_SBK | UV_FBK; w  stamps,
 //      4 bits each (luma up, luma down << 4, red up << 8, red down << 12), 0 absent, else the
@@ -82,7 +90,7 @@ const CELLS = GRID_X * GRID_Y;
 // and 20 of WCAG's 320 red scale in 256ths.
 export const LUMA_STEP = 3275, LUMA_DARK = 26215, RED_STEP = 15, NO_DARK = 256;
 // Tracker words (shaders/limiter/common.glsl): x the luma extreme (15-bit codes, 32767 relative
-// luminance) | RED_MEM_HI; y the luma distance (12 bits) | LUMA_UP | UNTRACKED | RED_MEM_LO; z the
+// luminance) | RED_MEM_HI; y the luma distance (12 bits) | LUMA_UP | UNTRACKED | FLASH | RED_MEM_LO; z the
 // red extreme | distance << 8 | RED_UP. The zero texel is tracked black.
 export const LUMA_MAX = 32767, RED_MAX = 255, RED_MEM_HI = 32768, LUMA_UP = 4096, UNTRACKED = 8192,
   RED_MEM_LO = 32768, RED_UP = 4096;
@@ -112,13 +120,15 @@ export const COVERAGE_MS = 1000 / 15;
 export const TICK_MS = COVERAGE_MS / 64;
 // The clock counts ticks modulo 240, 15 units of 16 ticks. A stamp is recent while the current
 // unit is at most 5 units after it (modulo 15): every event at most 64 ticks (the coverage
-// interval) old, since 64 ticks reach into a sixth unit, and some up to 95. Stale stamps are cleared every frame and a frame interval
-// over the coverage interval voids them all, so no stamp lives long enough to alias.
+// interval) old, since 64 ticks reach into a sixth unit, and some up to 95. Stamps FLASH_UNITS old are cleared every frame and a frame
+// interval over the coverage interval voids them all, so no stamp lives long enough to alias.
 export const TICKS = 240, UNIT_TICKS = 16, UNITS = 15, RECENT_UNITS = 5;
-// A reversal (reverses) is a change against a stamp at most 4 units old: every one within the
-// coverage interval (64 ticks), and none over 5 units (83 ms) apart, so detail moving a pixel's
-// width every 6 frames at 60 Hz (100 ms) is not one (CORE-3327 r3).
-export const REVERSAL_UNITS = 4;
+// A flash (CORE-3327): a pixel changing one way and then the other within FLASH_UNITS units
+// (166.7 ms), so every pixel flashing at 3 Hz or more changes back within it whatever its phase.
+// Stamps are kept while under FLASH_UNITS old; with at most 4 units between frames (5 at a tick's
+// rounding) none reaches 15 units, so none aliases. FLASH (y bit 14) marks a pixel whose latest
+// change reversed one within FLASH_UNITS (flashing).
+export const FLASH_UNITS = 10, FLASH = 16384;
 
 /** The sRGB transfer: linear light of 8-bit display value k. */
 const linear = k => {
@@ -243,13 +253,6 @@ export function trackStep(ext, dist, up, v, step, dark, out) {
   if (ext >= dark) { out[1] = step - 1; return 0; }
   out[1] = 0;
   return -1;
-}
-
-/** The size of the change trackStep(ext, dist, up, v, step, dark) fires on, when it fires: from the
- * extreme for a reversal, else from the reference to the new extreme (CORE-3327). */
-export function trackSize(ext, dist, up, v, step, dark) {
-  if (up) return ext - v >= step && v < dark ? ext - v : Math.max(ext, v) - Math.min(ext - dist, v);
-  return v - ext >= step && ext < dark ? v - ext : Math.max(ext + dist, v) - Math.min(ext, v);
 }
 
 /** The luma tracker's step on tracker words (x, y) for luma code v. */
@@ -404,129 +407,33 @@ export function texelFires(x, y, z, w, r, g, b, pr, pg, pb) {
   return (fl > 0 ? 1 : 0) | (fl < 0 ? 2 : 0) | (fr > 0 ? 4 : 0) | (fr < 0 ? 8 : 0);
 }
 
-/** The red size of a texel whose red direction no tracker measures (texelSizes). */
-export const RED_UNSIZED = -1;
-/** The sizes of the changes a texel written at 32 bits fires on now (texelFires), in the channel's
- * codes: the luma tracker's (trackSize), and the red tracker's, or RED_UNSIZED when the red
- * direction is the chromaticity step's or the saturation memory's (redStep). Only a channel that
- * fires has a size (CORE-3327). */
-export function texelSizes(x, y, z, w, r, g, b, pr, pg, pb, out) {
-  out[0] = trackSize(x & LUMA_MAX, y & 4095, (y & LUMA_UP) !== 0, lumaCode(r, g, b), LUMA_STEP, LUMA_DARK);
-  const rv = redCode(r, g, b), re = z & 255, rd = (z >> 8) & 15, ru = (z & RED_UP) !== 0;
-  const sized = !uvStep(x >>> 16, y >>> 16, z >>> 16, w >>> 16, z & UV_ZBITS, r, g, b, pr, pg, pb, fuv) &&
-    trackStep(re, rd, ru, rv, RED_STEP, NO_DARK, ftmp) !== 0;
-  out[1] = sized ? trackSize(re, rd, ru, rv, RED_STEP, NO_DARK) : RED_UNSIZED;
-}
-
 /** Whether stamp s (4 bits) is recent at unit u. */
 export function recent(s, u, deltaMs) {
   return s > 0 && deltaMs <= Math.fround(COVERAGE_MS) && (u - (s - 1) + UNITS) % UNITS <= RECENT_UNITS;
 }
-
-/** The direction each channel last changed in, as texel stamps w at unit u and directions firing
- * now (texelFires) give it, at most one per channel: a channel firing now in bits 0..3 as
- * texelFires, else its newest recent stamp in bits 4..7 (two of the same unit cancel). The two
- * classes are netted apart, so a pixel that fell recently never offsets one rising now (CORE-3327). */
-export function latestDirections(now, w, u, deltaMs) {
-  let out = 0;
-  for (let c = 0; c < 4; c += 2) {
-    const n = (now >> c) & 3;
-    if (n) { out |= n << c; continue; }
-    const su = (w >> (4 * c)) & 15, sd = (w >> (4 * c + 4)) & 15;
-    const ru = recent(su, u, deltaMs), rd = recent(sd, u, deltaMs);
-    if (ru && rd) {
-      const au = (u - (su - 1) + UNITS) % UNITS, ad = (u - (sd - 1) + UNITS) % UNITS;
-      out |= (au < ad ? 1 : au > ad ? 2 : 0) << (c + 4);
-    } else out |= (ru ? 1 : rd ? 2 : 0) << (c + 4);
-  }
-  return out;
+/** Whether stamp s (4 bits) is kept past the frame at unit u: under FLASH_UNITS old. */
+export function kept(s, u, deltaMs) {
+  return s > 0 && deltaMs <= Math.fround(COVERAGE_MS) && (u - (s - 1) + UNITS) % UNITS < FLASH_UNITS;
 }
-
-/** The regular-pattern floor (CORE-3327): netting would let a reversing pattern finer than a
- * sub-block pass, and a fine pattern moving one period a frame looks the same as one reversing in
- * place, so a sub-block row inside a regular pattern is counted pixel by pixel. Scans positions
- * a..b-1 of a line of latest directions (latestDirections bytes, get(i)) per channel, taking a
- * pixel's now bits, else its recent bits (both now bits count as none): runs of one direction.
- * Returns bit k (0 luma, 1 red) when the channel is regular there, consecutive runs alternating
- * direction and the starts of runs of one direction evenly spaced, within 1 pixel, over at least
- * REGULAR_SPACINGS spacings (a run starting at a may be cut by the window and starts none); and
- * bit k + 2 when the channel is solid there, one direction at every position. Firing at all puts a
- * change over the luma or red threshold, so the pattern's contrast is the thresholds'. */
-export const REGULAR_SPACINGS = 3;
-/** Sub-block lengths a row's window reaches past it on each side, across and down. */
-export const REGULAR_REACH = 2;
-const scanCur = [0, 0], scanPrev = [0, 0], scanUp = [0, 0], scanDown = [0, 0], scanLo = [0, 0], scanHi = [0, 0],
-  scanN = [0, 0], scanBad = [false, false], scanSolid = [false, false];
-export function regularScan(get, a, b) {
-  for (let k = 0; k < 2; k++) {
-    scanCur[k] = scanPrev[k] = scanN[k] = 0; scanUp[k] = scanDown[k] = -1;
-    scanLo[k] = 1 << 30; scanHi[k] = -1; scanBad[k] = false; scanSolid[k] = true;
-  }
-  for (let i = a; i < b; i++) {
-    const last = get(i);
-    for (let k = 0; k < 2; k++) {
-      const c = 2 * k;
-      let v = (last >> c) & 3;
-      if (v === 0) v = (last >> (c + 4)) & 3;
-      if (v === 3) v = 0;
-      if (v === 0 || (i > a && v !== scanCur[k])) scanSolid[k] = false;
-      if (v !== 0 && v !== scanCur[k] && !scanBad[k]) {
-        if (scanPrev[k] === v) scanBad[k] = true;
-        scanPrev[k] = v;
-        const from = v === 1 ? scanUp[k] : scanDown[k];
-        if (from >= 0) {
-          const d = i - from;
-          if (d < scanLo[k]) scanLo[k] = d;
-          if (d > scanHi[k]) scanHi[k] = d;
-          if (scanHi[k] - scanLo[k] > 1) scanBad[k] = true;
-          scanN[k]++;
-        }
-        if (v === 1) scanUp[k] = i > a ? i : -1; else scanDown[k] = i > a ? i : -1;
-      }
-      scanCur[k] = v;
-    }
-    if (scanBad[0] && scanBad[1] && !scanSolid[0] && !scanSolid[1]) return 0;
-  }
-  let out = 0;
-  for (let k = 0; k < 2; k++) {
-    if (!scanBad[k] && scanN[k] >= REGULAR_SPACINGS) out |= 1 << k;
-    if (scanSolid[k]) out |= 4 << k;
-  }
-  return out;
+/** Whether stamp s (4 bits) is at most FLASH_UNITS old at unit u. */
+export function near(s, u, deltaMs) {
+  return s > 0 && deltaMs <= Math.fround(COVERAGE_MS) && (u - (s - 1) + UNITS) % UNITS <= FLASH_UNITS;
 }
-/** Whether a sub-block row is inside a regular pattern: a channel regular across its window and
- * regular or solid down it, or regular down and solid across (stripes). Random texture is rarely
- * regular both ways, and an edge is solid only along itself. */
-export const regularPattern = (across, down) => ((across & (down | down >> 2)) | (down & across >> 2)) & 3;
-
-/** The bits a pixel's latest directions carry when it reversed a channel (reverses), and when its
- * red fires now in a direction no tracker sizes (texelSizes). */
-export const REVERSED = 512, UNSIZED = 1024;
-/** Whether a pixel reversed a channel within the coverage interval: it fires one direction now and
- * has a stamp of the other at most REVERSAL_UNITS old, or has such stamps of both (w its stamps,
- * now its directions firing now, texelFires). Moving detail passes a pixel and moves on; a pixel
- * that changes back within the coverage interval is flashing itself, whatever its neighbours do,
- * and its change is not netted (CORE-3327 r3). */
-export function reverses(now, w, u, deltaMs) {
-  const near = s => s > 0 && deltaMs <= Math.fround(COVERAGE_MS) && (u - (s - 1) + UNITS) % UNITS <= REVERSAL_UNITS;
-  for (let c = 0; c < 4; c += 2) {
-    const n = (now >> c) & 3;
-    const ru = near((w >> (4 * c)) & 15), rd = near((w >> (4 * c + 4)) & 15);
-    if (n === 1 ? rd : n === 2 ? ru : n === 0 && ru && rd) return true;
-  }
-  return false;
+/** Whether a pixel is flashing (CORE-3327): its trackers fire `now` (texelFires) and one direction
+ * fired reverses the other direction of its channel stamped at most FLASH_UNITS ago (w its stamps);
+ * or its FLASH bit (`flash`) is set and a channel not firing now has such a stamp; or, firing
+ * nothing, its FLASH bit is set and it has such a stamp. Each pixel of an area flashing at 3 Hz or
+ * more is flashing from its first reversal on, whatever its phase and direction, so an area's
+ * flashing pixels are the union of its flash's half-periods: a pixel's change is never netted
+ * against another's. A change in one channel that reverses nothing clears the bit only when no other
+ * channel changed within FLASH_UNITS, so a channel flashing keeps it. */
+export function flashing(now, w, flash, u, deltaMs) {
+  let live = 0;
+  for (let d = 0; d < 4; d++) live |= near((w >> (4 * d)) & 15, u, deltaMs) ? 1 << d : 0;
+  if (!now) return flash && live !== 0;
+  if (now & (((live & 5) << 1) | ((live & 10) >> 1))) return true;
+  return flash && (live & ((now & 3 ? 0 : 3) | (now & 12 ? 0 : 12))) !== 0;
 }
-/** Whether a pixel's change cannot be netted, by its latest directions (latestDirections, with
- * REVERSED and UNSIZED): it fires both directions of a channel now (a texel not written at 32 bits
- * fires every direction), it reversed a channel (reverses), or its red change has no size. */
-export const ambiguous = last => (last & 3) === 3 || (last & 12) === 12 || (last & (REVERSED | UNSIZED)) !== 0;
-/** Whether a sub-block's netted pixels firing now change its light no more than their net count
- * can: the signed sum of their luma changes (trackSize) is under a step past their rose - fell
- * times full scale, and the same for red (CORE-3327 r3). Rose and fell counts are bnet's now
- * pairs; dl and dr the signed sums. Pixels that rise far and fall a little net in count but not in
- * light, so a sub-block that fails is counted whole. */
-export const lightNets = (lr, lf, dl, cr, cf, dr) =>
-  Math.abs(dl) < Math.abs(lr - lf) * LUMA_MAX + LUMA_STEP && Math.abs(dr) < Math.abs(cr - cf) * RED_MAX + RED_STEP;
 
 /** Display byte c scaled by k / 255, and a mixed k / 256 of the way to b: the steps a held pixel's
  * colour is searched along (createLimiter, dim). */
@@ -669,34 +576,11 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
   const originOver = new Uint8Array(BLOCKS);
   const osum = new Int32Array((BLOCKS_X + 1) * (BLOCKS_Y + 1));
   const cellOver = new Uint8Array(CELLS);
-  // Per sub-block: pixels changing in any channel and direction, now or recently (the union), and
-  // per channel the pixels whose latest change rose and fell, firing now and recently apart
-  // (latestDirections). A sub-block's area is |rose - fell| summed over the channels and the two
-  // classes, at most the union: moving detail rises and falls in the same area at once and nets
-  // out; a whole area reversing does not (CORE-3327). The count nets only while the light does
-  // (lightNets): a few large changes against many small ones count the union. A pixel that reversed
-  // a channel within the coverage interval (reverses) or has an unsized red change is not netted
-  // (ambiguous). A cell's area is the sum of its sub-blocks'.
-  const area = new Int32Array(CELLS);
-  const barea = new Int32Array(BLOCKS);
-  const bnet = new Int32Array(8 * BLOCKS);
-  // Per sub-block: its union pixels counted pixel by pixel (regularScan, ambiguous), not netted.
-  const bfloor = new Int32Array(BLOCKS);
-  // Per sub-block: the signed luma and red sizes of its netted pixels firing now (lightNets).
-  const bdl = new Int32Array(BLOCKS), bdr = new Int32Array(BLOCKS);
-  // Per pixel: the latest directions (latestDirections), bit 8 set for a union pixel, with REVERSED
-  // and UNSIZED; and the signed sizes of a netted pixel firing now (texelSizes).
-  const lastOf = new Uint16Array(N);
-  const dlOf = new Int32Array(N), drOf = new Int32Array(N);
-  const sizes = [0, 0];
-  // Per sub-block and per cell: its pixels firing now in each direction (luma up, luma down, red
-  // up, red down), the netted ones (bnet) and all of its floor: however the window's changes net,
-  // those firing the same way at once flash together (concurrent).
-  const bconc = new Int32Array(4 * BLOCKS);
-  const cconc = new Int32Array(4 * CELLS);
-  // Summed-area tables of barea and of bconc, (BLOCKS_X + 1) x (BLOCKS_Y + 1).
-  const bsum = new Int32Array((BLOCKS_X + 1) * (BLOCKS_Y + 1));
-  const csum = Array.from({ length: 4 }, () => new Int32Array((BLOCKS_X + 1) * (BLOCKS_Y + 1)));
+  // Per cell and per sub-block: pixels changing in any channel and direction, now or recently.
+  const area = new Int32Array(2 * CELLS);
+  const barea = new Int32Array(2 * BLOCKS);
+  // Summed-area tables of barea's rising and falling counts, (BLOCKS_X + 1) x (BLOCKS_Y + 1).
+  const bsum = [0, 1].map(() => new Int32Array((BLOCKS_X + 1) * (BLOCKS_Y + 1)));
   let lastRedDown = false;
   const tmp = [0, 0, 0];
   const uv = [0, 0, 0, 0, 0];
@@ -726,11 +610,6 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     req.fill(0);
     area.fill(0);
     barea.fill(0);
-    bnet.fill(0);
-    bfloor.fill(0);
-    bdl.fill(0);
-    bdr.fill(0);
-    cconc.fill(0);
     for (let y = 0; y < H; y++) {
       const by = rowBlock[y];
       for (let x = 0, p = y * W; x < W; x++, p++) {
@@ -740,66 +619,12 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
         let rec = 0;
         for (let d = 0; d < 4; d++) rec |= recent((st >> (4 * d)) & 15, unit, deltaMs) ? 1 << d : 0;
         req[k] |= now | rec << 4;
-        let l = now || rec ? 256 | latestDirections(now, st, unit, deltaMs) | (reverses(now, st, unit, deltaMs) ? REVERSED : 0) : 0;
-        dlOf[p] = drOf[p] = 0;
-        if (now && !ambiguous(l)) {
-          texelSizes(track[i], track[i + 1], track[i + 2], st, px[i], px[i + 1], px[i + 2], hist[i], hist[i + 1], hist[i + 2], sizes);
-          if (now & 3) dlOf[p] = now & 1 ? sizes[0] : -sizes[0];
-          if (now & 12) {
-            if (sizes[1] === RED_UNSIZED) l |= UNSIZED;
-            else drOf[p] = now & 4 ? sizes[1] : -sizes[1];
-          }
-        }
-        lastOf[p] = l;
-      }
-    }
-    // Per sub-block row (the rows pass's fragment): its union, and either all of it on the floor
-    // when its window across or down is regular, or the ambiguous pixels on the floor and the rest
-    // netted.
-    let scanRow = 0, scanCol = 0;
-    const across = i => lastOf[scanRow + i], down = i => lastOf[i * W + scanCol];
-    const reachY = REGULAR_REACH * Math.floor(H / BLOCKS_Y);
-    for (let y = 0; y < H; y++) {
-      const by = rowBlock[y];
-      scanRow = y * W;
-      for (let bx = 0; bx < BLOCKS_X; bx++) {
-        const x0 = Math.floor(bx * W / BLOCKS_X), x1 = Math.floor((bx + 1) * W / BLOCKS_X), k = by * BLOCKS_X + bx;
-        let count = 0, amb = 0;
-        for (let x = x0; x < x1; x++) {
-          const l = lastOf[scanRow + x];
-          if (l) { count++; if (ambiguous(l)) amb++; }
-        }
-        if (!count) continue;
-        barea[k] += count;
-        const reachX = REGULAR_REACH * (x1 - x0);
-        scanCol = (x0 + x1) >> 1;
-        const ra = count > amb ? regularScan(across, Math.max(0, x0 - reachX), Math.min(W, x1 + reachX)) : 0;
-        if (ra && regularPattern(ra, regularScan(down, Math.max(0, y - reachY), Math.min(H, y + reachY + 1)))) {
-          bfloor[k] += count;
-          continue;
-        }
-        bfloor[k] += amb;
-        for (let x = x0; x < x1; x++) {
-          const l = lastOf[scanRow + x];
-          if (!l || ambiguous(l)) continue;
-          for (let d = 0; d < 8; d++) bnet[8 * k + d] += (l >> d) & 1;
-          bdl[k] += dlOf[scanRow + x];
-          bdr[k] += drOf[scanRow + x];
-        }
-      }
-    }
-    for (let k = 0; k < BLOCKS; k++) {
-      const j0 = 8 * k;
-      if (lightNets(bnet[j0], bnet[j0 + 1], bdl[k], bnet[j0 + 2], bnet[j0 + 3], bdr[k])) {
-        let net = bfloor[k];
-        for (let j = j0; j < j0 + 8; j += 2) net += Math.abs(bnet[j] - bnet[j + 1]);
-        barea[k] = Math.min(barea[k], net);
-      }
-      const cell = ((k / BLOCKS_X) >> 2) * GRID_X + ((k % BLOCKS_X) >> 2);
-      area[cell] += barea[k];
-      for (let c = 0; c < 4; c++) {
-        bconc[4 * k + c] = bfloor[k] + bnet[j0 + c];
-        cconc[4 * cell + c] += bconc[4 * k + c];
+        // Rising and falling apart, each with every pixel firing now and every pixel flashing, so
+        // changes in one frame add whatever their directions (CORE-3327 r4, attempt 2).
+        const any = now !== 0 || flashing(now, st, (track[i + 1] & FLASH) !== 0, unit, deltaMs);
+        const cell = (by >> 2) * GRID_X + (colBlock[x] >> 2);
+        if (any || (now | rec) & 5) { area[2 * cell]++; barea[2 * k]++; }
+        if (any || (now | rec) & 10) { area[2 * cell + 1]++; barea[2 * k + 1]++; }
       }
     }
     // Directions firing now, and the channels changed recently: when something fires now, a channel
@@ -816,10 +641,7 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
       if (!(askNow & 12) && askRecent & 12) asked |= askRecent & 4 ? 4 : 8;
     }
     // Every window over the area limit: over one, every direction is over, and the frame asks the
-    // grant. A window is over when its area is, or when its pixels firing now in one direction are
-    // (bconc: with sub-block windows the exact sum, with cell windows the sum of each cell's largest
-    // direction, at least as much; CORE-3327 r3). Windows are whole sub-blocks when the host passes
-    // their size, else whole cells. A
+    // grant. Windows are whole sub-blocks when the host passes their size, else whole cells. A
     // pixel is held only inside a window that is over (overMap): any other placement of the field
     // lies in a window that is not over, where the output cannot fire more than the limit
     // (openspec/changes/limiter-local-hold, CORE-3281).
@@ -827,22 +649,21 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     overMap.fill(0);
     const SX = BLOCKS_X + 1;
     if (win.bcols > 0 && win.brows > 0) {
-      const table = (t, get) => {
+      for (let j = 0; j < 2; j++) {
+        const t = bsum[j];
         for (let y = 0; y < BLOCKS_Y; y++) {
           for (let x = 0, row = 0; x < BLOCKS_X; x++) {
-            row += get(y * BLOCKS_X + x);
+            row += barea[2 * (y * BLOCKS_X + x) + j];
             t[(y + 1) * SX + x + 1] = t[y * SX + x + 1] + row;
           }
         }
-      };
-      table(bsum, k => barea[k]);
-      for (let c = 0; c < 4; c++) table(csum[c], k => bconc[4 * k + c]);
+      }
       originOver.fill(0);
       for (let y0 = 0; y0 + win.brows <= BLOCKS_Y; y0++) {
         for (let x0 = 0; x0 + win.bcols <= BLOCKS_X; x0++) {
           const x1 = x0 + win.bcols, y1 = y0 + win.brows;
           const sum = t => t[y1 * SX + x1] - t[y0 * SX + x1] - t[y1 * SX + x0] + t[y0 * SX + x0];
-          if (sum(bsum) > win.limit || csum.some(t => sum(t) > win.limit)) { isOver = true; originOver[y0 * BLOCKS_X + x0] = 1; }
+          if (sum(bsum[0]) > win.limit || sum(bsum[1]) > win.limit) { isOver = true; originOver[y0 * BLOCKS_X + x0] = 1; }
         }
       }
       if (isOver) {
@@ -866,15 +687,9 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
       cellOver.fill(0);
       for (let y0 = 0; y0 + win.rows <= GRID_Y; y0++) {
         for (let x0 = 0; x0 + win.cols <= GRID_X; x0++) {
-          let s = 0, sc = 0;
-          for (let y = y0; y < y0 + win.rows; y++) {
-            for (let x = x0; x < x0 + win.cols; x++) {
-              const j = y * GRID_X + x;
-              s += area[j];
-              sc += Math.max(cconc[4 * j], cconc[4 * j + 1], cconc[4 * j + 2], cconc[4 * j + 3]);
-            }
-          }
-          if (s > win.limit || sc > win.limit) {
+          let su = 0, sd = 0;
+          for (let y = y0; y < y0 + win.rows; y++) for (let x = x0; x < x0 + win.cols; x++) { su += area[2 * (y * GRID_X + x)]; sd += area[2 * (y * GRID_X + x) + 1]; }
+          if (su > win.limit || sd > win.limit) {
             isOver = true;
             for (let y = y0; y < y0 + win.rows; y++) for (let x = x0; x < x0 + win.cols; x++) cellOver[y * GRID_X + x] = 1;
           }
@@ -966,15 +781,16 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
         track[i + 2] = (tmp[0] | uv[4] | (uv[2] << 16)) >>> 0;
         const fl = lumaStep(x0, y0, v, tmp);
         track[i] = (tmp[0] | (r3 & 4 ? RED_MEM_HI : 0) | (uv[0] << 16)) >>> 0;
-        track[i + 1] = (tmp[1] | (tmp[2] ? LUMA_UP : 0) | (r3 & 8 ? RED_MEM_LO : 0) | (uv[1] << 16)) >>> 0;
         const f = (fl > 0 ? 1 : 0) | (fl < 0 ? 2 : 0) | (fr > 0 ? 4 : 0) | (fr < 0 ? 8 : 0);
         let ns = 0;
         for (let d = 0; d < 4; d++) {
           const sd = (st >> (4 * d)) & 15;
-          const keep = (f >> d) & 1 ? unit + 1 : recent(sd, unit, deltaMs) ? sd : 0;
+          const keep = (f >> d) & 1 ? unit + 1 : kept(sd, unit, deltaMs) ? sd : 0;
           ns |= keep << (4 * d);
           fired[d] += (f >> d) & 1;
         }
+        const flash = f ? flashing(f, st, (y0 & FLASH) !== 0, unit, deltaMs) : (y0 & FLASH) !== 0 && ns !== 0;
+        track[i + 1] = (tmp[1] | (tmp[2] ? LUMA_UP : 0) | (flash ? FLASH : 0) | (r3 & 8 ? RED_MEM_LO : 0) | (uv[1] << 16)) >>> 0;
         track[i + 3] = (ns | (uv[3] << 16)) >>> 0;
       }
     }

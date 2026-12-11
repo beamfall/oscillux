@@ -54,15 +54,24 @@ export const CASES = [
   { name: 'red-far-corner-10hz', frames: 90, width: 64, height: 36, signal: { kind: 'square', hz: 10, on: RED, off: K, rect: [0.875, 28 / 36, 1, 1], bg: K } },
   { name: 'red-far-corner-10hz-cells', frames: 90, width: 64, height: 36, cellWindows: true, signal: { kind: 'square', hz: 10, on: RED, off: K, rect: [0.875, 28 / 36, 1, 1], bg: K } },
   // CORE-3327 r3: pixels strobing black and white interleaved irregularly with as many swinging
-  // greys in counterphase: the counts net, the light does not. At 10 Hz every pixel reverses
-  // within 4 units (REVERSED) and half the pixels fire one direction at once (concurrent area);
-  // at 1.5 Hz a seventh against a seventh reverses nothing and stays under the limit in each
-  // direction, so only the light check (lightNets) holds it. The red case balances saturated red
-  // against small red falls and the luma against greys.
+  // greys in counterphase: the counts net, the light does not. Each direction's area counts on
+  // its own (r4), so the strobing pixels alone are over. At 1.5 Hz a seventh against a seventh
+  // stays under the area limit in each direction and is not held. The red case balances
+  // saturated red against small red falls and the luma against greys.
   { name: 'balanced-luma-10hz', frames: 60, signal: { kind: 'balanced', hz: 10, parts: 2, keys: [[W, K], [[110, 110, 110], [150, 150, 150]]], bg: G } },
   { name: 'balanced-luma-10hz-cells', frames: 60, cellWindows: true, signal: { kind: 'balanced', hz: 10, parts: 2, keys: [[W, K], [[110, 110, 110], [150, 150, 150]]], bg: G } },
   { name: 'balanced-luma-1.5hz', frames: 90, signal: { kind: 'balanced', hz: 1.5, parts: 7, keys: [[W, K], [[110, 110, 110], [150, 150, 150]]], bg: G } },
   { name: 'balanced-red-10hz', frames: 60, signal: { kind: 'balanced', hz: 10, parts: 3, keys: [[RED, K], [DIM_RED, [110, 0, 0]], [[110, 110, 110], [150, 150, 150]]], bg: G } },
+  // CORE-3327 r4: rises and falls in different pixels must not cancel each other's area, nor a
+  // stagger of a frame or two, nor a half period longer than a reversal's 4 units. A fifth rising
+  // as a fifth falls at 5 Hz; ten groups in counterphase staggered over three frames, in luma and
+  // in saturated red; four fifths in staggered counterphase at 3.75 Hz; a random-grey texture
+  // drifting 1 px every 3 frames.
+  { name: 'counterphase-luma-5hz', frames: 90, signal: { kind: 'balanced', hz: 5, parts: 5, keys: [[W, K], [K, W]], bg: G } },
+  { name: 'counterphase-luma-5hz-staggered', frames: 90, signal: { kind: 'balanced', hz: 5, parts: 10, keys: [[K, W], [W, K], [K, W], [W, K], [K, W], [W, K], [K, W], [W, K], [K, W], [W, K]], bg: G, delays: [0, 0, 0, 0, 1, 1, 1, 1, 2, 2] } },
+  { name: 'counterphase-red-5hz-staggered', frames: 90, signal: { kind: 'balanced', hz: 5, parts: 10, keys: [[K, RED], [RED, K], [K, RED], [RED, K], [K, RED], [RED, K], [K, RED], [RED, K], [K, RED], [RED, K]], bg: G, delays: [0, 0, 0, 0, 1, 1, 1, 1, 2, 2] } },
+  { name: 'counterphase-luma-3.75hz-staggered', frames: 90, signal: { kind: 'balanced', hz: 3.75, parts: 5, keys: [[K, W], [W, K], [K, W], [W, K]], bg: G, delays: [0, 0, 1, 1] } },
+  { name: 'grey-texture-drift', frames: 90, signal: { kind: 'drift', every: 3, seed: 7 } },
   { name: 'luma-settle', frames: 120, signal: { kind: 'square', hz: 10, on: W, off: K, until: 60, after: 'on' } },
   { name: 'red-3hz', frames: 120, signal: { kind: 'square', hz: 3, on: RED, off: K } },
   { name: 'red-10hz', frames: 120, signal: { kind: 'square', hz: 10, on: RED, off: K } },

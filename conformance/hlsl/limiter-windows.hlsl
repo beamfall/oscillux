@@ -101,17 +101,14 @@ void oscillux_limiter_windows_inner()
                     continue;
                 }
                 uint sum = 0u;
-                uint dirs = 0u;
                 for (int y = oy_1; y < (oy_1 + rows); y++)
                 {
                     for (int x = ox_1; x < (ox_1 + cols); x++)
                     {
-                        uint4 c = uC.Load(int3(int2(x, y), 0));
-                        sum += c.x;
-                        dirs += c.w;
+                        sum += uC.Load(int3(int2(x, y), 0)).x;
                     }
                 }
-                if ((sum > limit) || (dirs > limit))
+                if (sum > limit)
                 {
                     mask = 65535u;
                 }

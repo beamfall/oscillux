@@ -55,9 +55,12 @@ void main() {
     uint stamps = 0u;
     for (int d = 0; d < 4; d++) {
         uint s = (t.w >> uint(4 * d)) & 15u;
-        uint keep = ((fired >> uint(d)) & 1u) != 0u ? uint(unit + 1) : limiterRecent(s, unit, deltaMs) ? s : 0u;
+        bool kept = s > 0u && deltaMs <= COVERAGE_MS && (unit - (int(s) - 1) + 15) % 15 < FLASH_UNITS;
+        uint keep = ((fired >> uint(d)) & 1u) != 0u ? uint(unit + 1) : kept ? s : 0u;
         stamps |= keep << uint(4 * d);
     }
-    oTrack = uvec4(uint(fl.x) | (fr.z != 0 ? RED_MEM_HI : 0u), uint(fl.y) | (fl.z != 0 ? LUMA_UP : 0u) | (fr.w != 0 ? RED_MEM_LO : 0u),
+    // Flashing (limiterFlashing) after this change; with none, while a stamp is kept.
+    bool flash = fired != 0u ? limiterFlashing(fired, t.w, (t.y & FLASH) != 0u, unit, deltaMs) : (t.y & FLASH) != 0u && stamps != 0u;
+    oTrack = uvec4(uint(fl.x) | (fr.z != 0 ? RED_MEM_HI : 0u), uint(fl.y) | (fl.z != 0 ? LUMA_UP : 0u) | (flash ? FLASH : 0u) | (fr.w != 0 ? RED_MEM_LO : 0u),
         uint(fr.x) | kb, stamps) | (hv << 16u);
 }

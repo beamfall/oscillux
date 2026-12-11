@@ -7,10 +7,9 @@
 // unbound uW is not that: left at unit 0 it collides with uFrame and the draw is rejected). With a
 // sub-block window (lu.limiter1.zw, bcols x brows sub-blocks) it places each over origin the cells
 // pass flagged whose window reaches this cell, from the cells whose origins lie up to a window left
-// of and above it: at most (bcols + 6) / 4 x (brows + 6) / 4 cells. Otherwise it sums the cells pass's counts over the cols x rows cells from each origin
-// whose window holds this cell, and its cells' largest direction firing now, and marks the whole
-// cell when one sum is over the area limit (more than limit pixels); an origin whose window would
-// leave the grid counts nothing. Input uC; output
+// of and above it: at most (bcols + 6) / 4 x (brows + 6) / 4 cells. Otherwise it sums the cells pass's up and down counts over the cols x rows cells
+// from each origin whose window holds this cell, and marks the whole cell when either sum is over the
+// area limit (more than limit pixels); an origin whose window would leave the grid counts nothing. Input uC; output
 // oW = (sub-blocks inside no over window, 0, 0, 0). The limit is an integer below 2^24, exact in a
 // float; a window holds under 2^27 pixels.
 
@@ -49,16 +48,16 @@ void main() {
         for (int oy = max(cell.y - rows + 1, 0); oy <= cell.y && mask == 0u; oy++) {
             for (int ox = max(cell.x - cols + 1, 0); ox <= cell.x && mask == 0u; ox++) {
                 if (ox + cols > GRID_X || oy + rows > GRID_Y) continue;
-                uint sum = 0u;
-                uint dirs = 0u;
+                uint up = 0u;
+                uint down = 0u;
                 for (int y = oy; y < oy + rows; y++) {
                     for (int x = ox; x < ox + cols; x++) {
                         uvec4 c = LIM_U(uC, ivec2(x, y));
-                        sum += c.x;
-                        dirs += c.w;
+                        up += c.x;
+                        down += c.w;
                     }
                 }
-                if (sum > limit || dirs > limit) mask = 65535u;
+                if (up > limit || down > limit) mask = 65535u;
             }
         }
     }

@@ -77,11 +77,10 @@ test('small-area 10 Hz below the area limit passes unchanged', () => {
   assert.equal(held.reduce((a, b) => a + b, 0), 0);
 });
 
-// CORE-3327: moving detail rises in some pixels and falls in others of the same area, so the area's
-// luminance does not change and nothing flashes. A fixed random texture of 2 x 2 px black and white
-// squares drifts right 1 px every 3 frames over the whole frame: every pixel changes several times
-// a second, as many rise as fall in every sub-block, and the frame's mean stays put. Counted per
-// pixel in either direction, it put the whole field over the area limit and held 43% of the frame.
+// CORE-3327: a fixed random texture of 2 x 2 px black and white squares drifts right 1 px every 3
+// frames over the whole frame. Every pixel swings between black and white several times a second
+// while the frame's mean stays put. WCAG counts the area that changes, whatever its phase (r4
+// review), so this flashes over every field and is held, as on main; r3 netted it and held none.
 const DRIFT_TEXTURE = (() => {
   let seed = 7;
   return Uint8Array.from({ length: 1024 * 512 }, () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) & 1 ? 255 : 0);
@@ -105,14 +104,13 @@ function runDrift(frames, paint = () => undefined) {
     held.push(r.held);
     for (let y = 0; y < H; y++) left.set(r.out.subarray(4 * y * W, 4 * y * W + 2 * W), 2 * y * W);
     half.push(left, DT);
-    if (paint(t, 0, 0) === undefined) assert.deepEqual(r.out, px, `frame ${t} differs from its input`);
   }
   return { held, half };
 }
 
-test('a fine texture drifting over the whole frame is never held (CORE-3327)', () => {
-  const { held } = runDrift(120);
-  assert.equal(held.reduce((a, b) => a + b, 0), 0);
+test('a black and white texture drifting over the whole frame is limited (CORE-3327 r4)', () => {
+  const { held, tiles } = runPaint(120, (t, x, y) => { const v = drift(t, x, y); return [v, v, v]; });
+  assertFlashLimited(held, tiles);
 });
 
 test('a 10 Hz flash over half the frame beside a drifting texture is limited (CORE-3327)', () => {
@@ -157,6 +155,13 @@ test('a one-pixel checker drifting a pixel a frame is limited like one reversing
 //   linear, with R / (R + G + B) >= 0.8 on one side). Pixels changing the other way at the same
 //   frame do not count, so this undercounts WCAG's combined area and cannot fault a limiter that
 //   meets it.
+// - combined (CORE-3327 r4): frames where more than a quarter of the tile's pixels change either
+//   way in either channel, each pixel once: rises and falls at the same frame add up.
+// - flash area (CORE-3327 r4), the union of every half-period: per pixel, the transitions of its
+//   own luma and red trackers (the mean's tracker, and red by 20 with a saturated side); the most
+//   pixels of a tile that each make more than 6 transitions in one 1 s window, whatever their
+//   phase, as a fraction of the tile. A flash netted against its counterphase, staggered over
+//   frames or in sparse pulses still counts here.
 const lin8 = k => (k / 255 <= 0.04045 ? k / 255 / 12.92 : ((k / 255 + 0.055) / 1.055) ** 2.4);
 const greyOf = y => { let k = 0; while (k < 255 && lin8(k + 1) <= y) k++; return k; };
 function createTileAuditor(width, height) {
@@ -164,8 +169,25 @@ function createTileAuditor(width, height) {
   const lumaOf = new Float64Array(N), redOf = new Float64Array(N);
   const prevLuma = new Float64Array(N), prevRed = new Float64Array(N);
   const satOf = new Uint8Array(N), prevSat = new Uint8Array(N);
-  const tiles = Array.from({ length: 9 }, () => ({ mean: null, times: { mean: [], luma: [], red: [] } }));
-  let frame = 0;
+  const tiles = Array.from({ length: 9 }, () => ({ mean: null, times: { mean: [], luma: [], red: [], combined: [] } }));
+  // Per pixel and channel (luma, red): the tracker (direction 0 unknown, extreme, saturated
+  // extreme) and the frames of its last 7 transitions.
+  const dir = new Int8Array(2 * N), ext = new Float64Array(2 * N), extSat = new Uint8Array(N);
+  const last = new Int32Array(14 * N).fill(-1000);
+  let frame = 0, flashArea = 0;
+  const pixelStep = (c, j, v, sat) => {
+    const q = 2 * j + c, step = c ? 20 : 0.1;
+    if (!frame) { ext[q] = v; if (c) extSat[j] = sat; return; }
+    const darkOk = lo => c || lo < 0.8, satOk = () => !c || sat || extSat[j];
+    let turned = false;
+    if (dir[q] >= 0 && ext[q] - v >= step && darkOk(v) && satOk()) { dir[q] = -1; turned = true; }
+    else if (dir[q] <= 0 && v - ext[q] >= step && darkOk(ext[q]) && satOk()) { dir[q] = 1; turned = true; }
+    else if (dir[q] > 0 ? v > ext[q] : dir[q] < 0 ? v < ext[q] : false) { ext[q] = v; if (c) extSat[j] = sat; }
+    if (!turned) return;
+    ext[q] = v; if (c) extSat[j] = sat;
+    last.copyWithin(7 * q, 7 * q + 1, 7 * q + 7);
+    last[7 * q + 6] = frame;
+  };
   return {
     push(px) {
       for (let j = 0, i = 0; j < N; j++, i += 4) {
@@ -173,22 +195,29 @@ function createTileAuditor(width, height) {
         lumaOf[j] = 0.2126 * R + 0.7152 * G + 0.0722 * B;
         redOf[j] = 320 * Math.max(0, R - G - B);
         satOf[j] = R > 0 && R >= 0.8 * (R + G + B) ? 1 : 0;
+        pixelStep(0, j, lumaOf[j], 0);
+        pixelStep(1, j, redOf[j], satOf[j]);
       }
       tiles.forEach((tile, k) => {
         const x0 = (k % 3) * tw, y0 = Math.floor(k / 3) * th;
-        let sum = 0;
+        let sum = 0, any = 0, fast = 0;
         const up = [0, 0], down = [0, 0];
         for (let y = y0; y < y0 + th; y++) {
           for (let x = x0, j = y * width + x0; x < x0 + tw; x++, j++) {
             sum += lumaOf[j];
+            if (last[14 * j] > frame - 60 || last[14 * j + 7] > frame - 60) fast++;
             if (!frame) continue;
             const dl = lumaOf[j] - prevLuma[j], dr = redOf[j] - prevRed[j];
-            if (Math.abs(dl) >= 0.1 && Math.min(lumaOf[j], prevLuma[j]) < 0.8) (dl > 0 ? up : down)[0]++;
-            if (Math.abs(dr) >= 20 && (satOf[j] || prevSat[j])) (dr > 0 ? up : down)[1]++;
+            const cl = Math.abs(dl) >= 0.1 && Math.min(lumaOf[j], prevLuma[j]) < 0.8, cr = Math.abs(dr) >= 20 && (satOf[j] || prevSat[j]);
+            if (cl) (dl > 0 ? up : down)[0]++;
+            if (cr) (dr > 0 ? up : down)[1]++;
+            if (cl || cr) any++;
           }
         }
         if (Math.max(up[0], down[0]) > tw * th / 4) tile.times.luma.push(frame);
         if (Math.max(up[1], down[1]) > tw * th / 4) tile.times.red.push(frame);
+        if (any > tw * th / 4) tile.times.combined.push(frame);
+        flashArea = Math.max(flashArea, fast / (tw * th));
         const v = sum / (tw * th), s = tile.mean;
         if (!s) tile.mean = { dir: -1, ext: v };
         else if (s.dir > 0 ? v > s.ext : v < s.ext) s.ext = v;
@@ -199,7 +228,9 @@ function createTileAuditor(width, height) {
       prevLuma.set(lumaOf); prevRed.set(redOf); prevSat.set(satOf);
       frame++;
     },
-    /** 'mean', 'luma' or 'red' (in phase). */
+    /** The largest fraction of a tile whose pixels each flash more than 3 times in a 1 s window. */
+    flashArea: () => flashArea,
+    /** 'mean', 'luma' or 'red' (in phase), or 'combined'. */
     maxPerWindow(measure) {
       let most = 0;
       for (const { times } of tiles) {
@@ -258,7 +289,7 @@ test('an irregular flash whose small falls balance its large rises pixel for pix
     const on = Math.floor(t / 3) & 1, v = groups[y * W + x] ? (on ? lo : hi) : (on ? 255 : 0);
     return [v, v, v];
   });
-  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assertFlashLimited(held, tiles);
   assert.ok(tiles.maxPerWindow('mean') <= 6, `mean luma ${tiles.maxPerWindow('mean')} per 1 s`);
   assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
 });
@@ -274,7 +305,7 @@ test('an irregular saturated-red flash balanced by small red and luma falls is l
     if (k === 1) return on ? [60, 0, 0] : [110, 0, 0];
     return on ? [lo, lo, lo] : [hi, hi, hi];
   });
-  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assertFlashLimited(held, tiles);
   assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
 });
 
@@ -288,7 +319,7 @@ test('a one-pixel checker reversing in place with a static column per sub-block 
     const v = centre[x] ? 128 : (x + y + Math.floor(t / 3)) & 1 ? 255 : 0;
     return [v, v, v];
   });
-  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assertFlashLimited(held, tiles);
   assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
 });
 
@@ -301,7 +332,7 @@ test('a one-pixel checker with random row phases reversing in place is held (COR
     const v = (x + phase[y] + Math.floor(t / 3)) & 1 ? 255 : 0;
     return [v, v, v];
   });
-  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assertFlashLimited(held, tiles);
   assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
 });
 
@@ -314,7 +345,7 @@ test('a one-pixel checker whose pixels reverse up to two frames apart is limited
     const v = (x + y + Math.floor((t + 3 - groups[y * W + x]) / 3)) & 1 ? 255 : 0;
     return [v, v, v];
   });
-  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assertFlashLimited(held, tiles, { combined: false });
   assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
 });
 
@@ -326,7 +357,7 @@ test('a slow flash balanced by a counterphase grey swing is limited (CORE-3327 r
     const on = Math.floor(t / 8) & 1, k = groups[y * W + x], v = k === 0 ? (on ? 255 : 0) : k === 1 ? (on ? lo : hi) : 90;
     return [v, v, v];
   });
-  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assertFlashLimited(held, tiles);
   assert.ok(tiles.maxPerWindow('mean') <= 6, `mean luma ${tiles.maxPerWindow('mean')} per 1 s`);
 });
 
@@ -342,8 +373,79 @@ test('a saturated-red flash balanced by desaturating red in counterphase is limi
     const v = k === 2 ? (on ? lo : hi) : 90;
     return [v, v, v];
   });
-  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assertFlashLimited(held, tiles);
   assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
+});
+
+// CORE-3327 review (r4): rises and falls in different pixels of one field, in counterphase,
+// staggered by a frame or two, or with half periods longer than a reversal's 4 units. WCAG counts
+// the area of a field that changes by the threshold, whatever each pixel's phase, so neither the
+// opposite changes nor the stagger may cancel each other's area. r3 held none of these; main held
+// them. The tile auditor's flash area counts each pixel's own transitions, so it sees them all.
+/** Held somewhere, at most a quarter of every field flashing more than 3 times a second, and at
+ * most 6 frames a second changing over a quarter of a field in all (combined). A transition
+ * staggered over adjacent frames is one per pixel but can be over a quarter in each of its frames,
+ * so a staggered signal may skip the combined count; the flash area counts it exactly. */
+function assertFlashLimited(held, tiles, { combined: checkCombined = true } = {}) {
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  const area = tiles.flashArea(), combined = tiles.maxPerWindow('combined');
+  if (process.env.LIMITER_DEBUG) console.error(`  held frames ${held.filter(h => h > 0).length}, mean held ${(held.reduce((a, b) => a + b, 0) / held.length / (W * H)).toFixed(3)}, flash area ${area.toFixed(3)}, combined ${combined}`);
+  assert.ok(area <= 0.25, `${(100 * area).toFixed(1)}% of a field flashes more than 3 times a second`);
+  if (checkCombined) assert.ok(combined <= 6, `combined ${combined} per 1 s`);
+}
+/** Grey 0 or 255 for group k: odd groups in counterphase, group k delayed by delay(k) frames. */
+const counterphase = (t, k, half, delay) => ((Math.floor(Math.max(0, t - delay(k)) / half) ^ k) & 1 ? 255 : 0);
+
+test('a fifth of every field rising as another fifth falls at 5 Hz is limited (CORE-3327 r4)', () => {
+  const groups = balancedGroups(W, H, 5, 31);
+  const { held, tiles } = runPaint(120, (t, x, y) => {
+    const k = groups[y * W + x], v = k < 2 ? counterphase(t, k, 6, () => 0) : 128;
+    return [v, v, v];
+  });
+  assertFlashLimited(held, tiles);
+});
+
+test('ten groups toggling in counterphase, staggered over three frames, are limited (CORE-3327 r4)', () => {
+  const groups = balancedGroups(W, H, 10, 41), delay = k => (k < 4 ? 0 : k < 8 ? 1 : 2);
+  const { held, tiles } = runPaint(120, (t, x, y) => {
+    const v = counterphase(t, groups[y * W + x], 6, delay);
+    return [v, v, v];
+  });
+  assertFlashLimited(held, tiles);
+});
+
+test('ten groups toggling saturated red in counterphase, staggered, are limited (CORE-3327 r4)', () => {
+  const groups = balancedGroups(W, H, 10, 47), delay = k => (k < 4 ? 0 : k < 8 ? 1 : 2);
+  const { held, tiles } = runPaint(120, (t, x, y) => [counterphase(t, groups[y * W + x], 6, delay), 0, 0]);
+  assertFlashLimited(held, tiles);
+  assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
+});
+
+test('four fifths of every field in staggered counterphase at 3.75 Hz is limited (CORE-3327 r4)', () => {
+  // Each transition lands over two frames, two fifths a frame, so the combined count sees two
+  // changes over a quarter where each pixel makes one; the flash area counts the pixels.
+  const groups = balancedGroups(W, H, 5, 43);
+  const { held, tiles } = runPaint(120, (t, x, y) => {
+    const k = groups[y * W + x], v = k < 4 ? counterphase(t, k, 8, j => j >> 1) : 128;
+    return [v, v, v];
+  });
+  assertFlashLimited(held, tiles, { combined: false });
+});
+
+// A random-grey texture of 2 x 2 px squares drifting 1 px every 3 frames: most pixels change by
+// the threshold several times a second, so it is held much as on main (r3 held 67% of it, main 69%).
+const GREY_TEXTURE = (() => {
+  let seed = 7;
+  return Uint8Array.from({ length: 1024 * 512 }, () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) & 255);
+})();
+test('a random-grey texture drifting over the whole frame is held no more than on main (CORE-3327 r4)', () => {
+  const { held, tiles } = runPaint(120, (t, x, y) => {
+    const v = GREY_TEXTURE[(y >> 1) * 1024 + ((((x - Math.floor(t / 3)) % 2048) + 2048) % 2048 >> 1)];
+    return [v, v, v];
+  });
+  assertFlashLimited(held, tiles);
+  const mean = held.reduce((a, b) => a + b, 0) / held.length / (W * H);
+  assert.ok(mean <= 0.7, `held ${(100 * mean).toFixed(1)}% of the frame on average`);
 });
 
 test('a strobe that stops settles to its input', () => {

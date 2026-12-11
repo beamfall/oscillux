@@ -21,11 +21,15 @@
 //       one-pixel-column stripes: columns with x % every < width show `on` in the first half
 //       period and `off` in the second; the rest show `bg`. Unlike `checker`, nothing in a
 //       sub-block moves the other way, so its mean moves by the stripes' share of the change.
-//   { kind: 'balanced', hz, parts, keys: [[on, off], ...], bg }
+//   { kind: 'balanced', hz, parts, keys: [[on, off], ...], bg, delays? }
 //       pixel (x, y) is in group ((7 x^2 + 13 y^2 + 3 x y + x + 5 y) % 31) % parts, an irregular
 //       interleave; group g < keys.length shows keys[g][0] in the first half period and
 //       keys[g][1] in the second, the rest `bg`: changes that balance pixel for pixel in a
-//       sub-block but not in light (CORE-3327 r3).
+//       sub-block (CORE-3327 r3). delays[g] (default 0) holds group g at keys[g][0] for that many
+//       frames, then runs it that many frames late: a stagger (CORE-3327 r4).
+//   { kind: 'drift', every, seed }
+//       a fixed texture of 2 x 2 px squares of pseudo-random greys drifting right 1 px every
+//       `every` frames (CORE-3327 r4).
 //   { kind: 'bands', period, bands: [{ rect, keys: [[from, color], ...] }, ...], bg }
 //       each band's rect shows, at frame t, the color of its last key with from <= t % period,
 //       over a `bg` frame: patches whose colour changes are staggered in time.
@@ -81,12 +85,23 @@ export function renderSignal(spec, t, W, H, out) {
       }
     }
   } else if (spec.kind === 'balanced') {
-    const k = halves(spec.hz) % 2;
+    const delays = spec.delays || [];
     for (let y = 0; y < H; y++) {
       for (let x = 0, i = y * W * 4; x < W; x++, i += 4) {
         const g = ((7 * x * x + 13 * y * y + 3 * x * y + x + 5 * y) % 31) % spec.parts;
+        const k = Math.floor((2 * spec.hz * Math.max(0, t - (delays[g] || 0))) / 60) % 2;
         const c = g < spec.keys.length ? spec.keys[g][k] : spec.bg;
         out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2]; out[i + 3] = 255;
+      }
+    }
+  } else if (spec.kind === 'drift') {
+    const s = Math.floor(t / spec.every);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0, i = y * W * 4; x < W; x++, i += 4) {
+        const u = (((x - s) % 4096) + 4096) % 4096 >> 1, v = y >> 1;
+        const h = (u * 1103 + v * 2917 + spec.seed * 7919) % 65521;
+        const c = ((h * h + u * 31 + v * 17) % 65521) % 256;
+        out[i] = c; out[i + 1] = c; out[i + 2] = c; out[i + 3] = 255;
       }
     }
   } else if (spec.kind === 'bands') {

@@ -35,19 +35,9 @@
 // boxes and makes them known, as BLACK_TEXEL does.
 // Red counts one large-area transition a frame: the limiter admits one red direction a frame, and
 // pixels rising and falling at the same frame change together.
-// Area is net area, as the limiter counts it (CORE-3327): moving detail rises in some pixels and
-// falls in others of the same area, which does not change the area's luminance. Over the
-// limiter's sub-block grid each pixel takes its latest fresh direction per channel (firing now,
-// else the newer fresh one; two at one time cancel), and a sub-block's pixels count towards an
-// area by its net change: in a direction test, its excess of that direction over the other, now
-// and earlier apart; in a channel test, |rose - fell|; in the combined test, the channels' sum,
-// each spread evenly over the pixels the test counts there. The floor counts pixel by pixel: a
-// sub-block row inside a regular pattern (limiter-model.mjs, regularScan and regularPattern), as a
-// fine pattern moving a period a frame looks the same as one reversing in place, and a pixel
-// changing both ways in one channel at one time.
 
-import { BLOCKS_X, BLOCKS_Y, LUMA_DARK, LUMA_STEP, REGULAR_REACH, RED_STEP, UV_FBK, UV_SBK, ambiguous, blackLongEnough,
-  blockOf, lumaCode, redCode, redSat, regularPattern, regularScan, uvFirst, uvStep } from './limiter-model.mjs';
+import { LUMA_DARK, LUMA_STEP, RED_STEP, UV_FBK, UV_SBK, blackLongEnough, lumaCode, redCode, redSat, uvFirst,
+  uvStep } from './limiter-model.mjs';
 
 export const AUDIT_COVERAGE_MS = 1000 / 15;
 /** The zero texel's red memory, unknown: a change counts at once, and so does the first saturated
@@ -87,18 +77,7 @@ export function createAuditor({ width: W, height: H, field = { fw: 1 / 3, fh: 1 
   let pending = null, lastRestart = null;
   const last = [new Float64Array(N).fill(-Infinity), new Float64Array(N).fill(-Infinity),
     new Float64Array(N).fill(-Infinity), new Float64Array(N).fill(-Infinity)]; // luma up, down, red up, down
-  const integral = new Float64Array((W + 1) * (H + 1));
-  // Net area (CORE-3327): per pixel its latest fresh directions (limiter-model.mjs,
-  // latestDirections: now bits 0..3, earlier bits 4..7) with bit 8 for a fresh pixel, and its
-  // weight in each direction test, channel test and the combined test.
-  const latest = new Uint16Array(N), onFloor = new Uint8Array(N);
-  const wDir = [0, 1, 2, 3].map(() => new Float64Array(N)), wChannel = [new Float64Array(N), new Float64Array(N)];
-  const wAny = new Float64Array(N);
-  const tileCol = Int32Array.from({ length: W }, (_, x) => blockOf(x, W, BLOCKS_X));
-  const tileRow = Int32Array.from({ length: H }, (_, y) => blockOf(y, H, BLOCKS_Y));
-  // Per sub-block: fresh pixels off the floor per direction and channel (6), latest directions per
-  // channel now and earlier, rose and fell (8), and fresh pixels off the floor in any channel.
-  const TILE = 15, tiles = new Int32Array(TILE * BLOCKS_X * BLOCKS_Y);
+  const integral = new Int32Array((W + 1) * (H + 1));
   const mask = new Uint8Array(N);
   // A charge consumes only the evidence inside the placements over the limit: a pixel's change is
   // forgotten once it has counted towards one, and kept everywhere else, so a charge in one field
@@ -144,7 +123,7 @@ export function createAuditor({ width: W, height: H, field = { fw: 1 / 3, fh: 1 
   // The pixels inside some field placement holding more than the limit of pixels fresh in a
   // direction of `dirs`, or null.
   function large(dirs) {
-    fill(integral, j => dirs.some(d => fresh(last[d][j])), wDir[dirs[0]]);
+    fill(integral, j => dirs.some(d => fresh(last[d][j])));
     return cover(integral);
   }
 
@@ -159,16 +138,14 @@ export function createAuditor({ width: W, height: H, field = { fw: 1 / 3, fh: 1 
   function channelArea(c) {
     if (!firedNow[c]) return null;
     fill(nowSum, firedIn([c]));
-    fill(integral, freshIn(c), wChannel[c]);
+    fill(integral, freshIn(c));
     return cover(integral, (x, y) => box(nowSum, x, y) > 0);
   }
-  // The integral of `test`, each pixel counting its `weight` (net area) or 1.
-  function fill(sum, test, weight = null) {
+  function fill(sum, test) {
     for (let y = 0; y < H; y++) {
       let run = 0;
       for (let x = 0; x < W; x++) {
-        const j = y * W + x;
-        run += test(j) ? weight ? weight[j] : 1 : 0;
+        run += test(y * W + x) ? 1 : 0;
         sum[(y + 1) * (W + 1) + x + 1] = sum[y * (W + 1) + x + 1] + run;
       }
     }
@@ -181,7 +158,7 @@ export function createAuditor({ width: W, height: H, field = { fw: 1 / 3, fh: 1 
   function combined() {
     const lumaFresh = freshIn(0), redFresh = freshIn(1);
     fill(nowSum, firedIn([0, 1]));
-    fill(integral, j => lumaFresh(j) || redFresh(j), wAny);
+    fill(integral, j => lumaFresh(j) || redFresh(j));
     fill(sums[0], lumaFresh);
     fill(sums[1], redFresh);
     return [0, 1].map(c => cover(integral, (x, y) => box(sums[c], x, y) > 0 && box(nowSum, x, y) > 0));
@@ -189,75 +166,6 @@ export function createAuditor({ width: W, height: H, field = { fw: 1 / 3, fh: 1 
   // Forgets the changes in directions `dirs` inside `area`: they have counted.
   function consume(area, dirs) {
     if (area) for (let j = 0; j < N; j++) if (area[j]) for (const d of dirs) last[d][j] = -Infinity;
-  }
-
-  // The latest fresh directions of every pixel, the floor, and every pixel's net-area weights.
-  function netWeights() {
-    for (let j = 0; j < N; j++) {
-      let bits = 0;
-      for (let c = 0; c < 2; c++) {
-        const up = last[2 * c][j], down = last[2 * c + 1][j];
-        if ((firing[j] >> c) & 1) bits |= ((up === clock ? 1 : 0) | (down === clock ? 2 : 0)) << (2 * c);
-        else if (fresh(up) || fresh(down)) bits |= (up > down ? 1 : up < down ? 2 : 0) << (2 * c + 4);
-        if (fresh(up) || fresh(down)) bits |= 256;
-      }
-      latest[j] = bits;
-    }
-    onFloor.fill(0);
-    let row = 0, col = 0;
-    const across = i => latest[row + i], down = i => latest[i * W + col];
-    const reachY = REGULAR_REACH * Math.floor(H / BLOCKS_Y);
-    for (let y = 0; y < H; y++) {
-      row = y * W;
-      for (let bx = 0; bx < BLOCKS_X; bx++) {
-        const x0 = Math.floor(bx * W / BLOCKS_X), x1 = Math.floor((bx + 1) * W / BLOCKS_X);
-        let count = 0, amb = 0;
-        for (let x = x0; x < x1; x++) {
-          const l = latest[row + x];
-          if (l) { count++; if (ambiguous(l)) { amb++; onFloor[row + x] = 1; } }
-        }
-        if (count <= amb) continue;
-        const reachX = REGULAR_REACH * (x1 - x0);
-        col = (x0 + x1) >> 1;
-        const ra = regularScan(across, Math.max(0, x0 - reachX), Math.min(W, x1 + reachX));
-        if (ra && regularPattern(ra, regularScan(down, Math.max(0, y - reachY), Math.min(H, y + reachY + 1)))) {
-          for (let x = x0; x < x1; x++) onFloor[row + x] = 1;
-        }
-      }
-    }
-    tiles.fill(0);
-    for (let y = 0; y < H; y++) {
-      for (let x = 0, j = y * W; x < W; x++, j++) {
-        if (onFloor[j]) continue;
-        const t = TILE * (tileRow[y] * BLOCKS_X + tileCol[x]), l = latest[j];
-        for (let d = 0; d < 4; d++) if (fresh(last[d][j])) tiles[t + d]++;
-        for (let c = 0; c < 2; c++) if (fresh(last[2 * c][j]) || fresh(last[2 * c + 1][j])) tiles[t + 4 + c]++;
-        for (let b = 0; b < 8; b++) tiles[t + 6 + b] += (l >> b) & 1;
-        if (l) tiles[t + 14]++;
-      }
-    }
-    const share = (n, of) => (of > 0 ? Math.min(1, n / of) : 0);
-    for (let y = 0; y < H; y++) {
-      for (let x = 0, j = y * W; x < W; x++, j++) {
-        if (onFloor[j]) {
-          for (let d = 0; d < 4; d++) wDir[d][j] = 1;
-          wChannel[0][j] = wChannel[1][j] = wAny[j] = 1;
-          continue;
-        }
-        const t = TILE * (tileRow[y] * BLOCKS_X + tileCol[x]);
-        let any = 0;
-        for (let c = 0; c < 2; c++) {
-          // Latest counts: now rose, now fell (bits 2c, 2c + 1), earlier rose, fell (2c + 4, 2c + 5).
-          const nu = tiles[t + 6 + 2 * c], nd = tiles[t + 7 + 2 * c], eu = tiles[t + 10 + 2 * c], ed = tiles[t + 11 + 2 * c];
-          const net = Math.abs(nu - nd) + Math.abs(eu - ed);
-          wDir[2 * c][j] = share(Math.max(0, nu - nd) + Math.max(0, eu - ed), tiles[t + 2 * c]);
-          wDir[2 * c + 1][j] = share(Math.max(0, nd - nu) + Math.max(0, ed - eu), tiles[t + 2 * c + 1]);
-          wChannel[c][j] = share(net, tiles[t + 4 + c]);
-          any += net;
-        }
-        wAny[j] = share(any, tiles[t + 14]);
-      }
-    }
   }
 
   function record(k) { transitions[k].push(frame); times[k].push(clock); }
@@ -351,7 +259,6 @@ export function createAuditor({ width: W, height: H, field = { fw: 1 / 3, fh: 1 
     pending = null;
     // Every test reads the counts as they stood before this frame's charges, so a large area in one
     // field cannot hide another field's narrower or combined area (Codex round 15).
-    netWeights();
     const now = [large([0]), large([1]), large([2]), large([3])];
     const channel = [channelArea(0), channelArea(1)];
     // The combined area, only on a frame where something changed: it is charged to every channel
