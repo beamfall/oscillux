@@ -1,0 +1,138 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "oscillux:conformance/visual-capture/v1/schema.json",
+  "title": "visual-capture.v1",
+  "description": "The manifest a host writes next to the PNG frames it captured of one Oscillux visual (ADR-0232 D4, R8). tools/parity/analyze.mjs reads it with the frames and judges R3, R5, R6 and R7. The producer contract is docs/visual-capture.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "host", "oscillux", "device", "visual", "track", "reduceMotion", "transitions", "frames",
+    "flashTransitions", "gpuMs", "blackFrames", "frozenFrames"],
+  "properties": {
+    "schema": { "const": "visual-capture.v1" },
+    "host": {
+      "description": "The host that rendered the frames and the commit it was built from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "platform", "repo", "sha"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
+        "platform": { "enum": ["web", "macos", "ipados", "ios", "tvos", "android", "android-tv", "windows", "linux"] },
+        "repo": { "type": "string", "pattern": "^[A-Za-z0-9._/-]+$" },
+        "sha": { "$ref": "#/definitions/commit" }
+      }
+    },
+    "oscillux": {
+      "description": "The Oscillux commit whose shaders and post chain the host ran, and its release tag when pinned to one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha"],
+      "properties": {
+        "sha": { "$ref": "#/definitions/commit" },
+        "release": { "type": "string", "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" }
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gpu", "driver", "refreshHz", "width", "height"],
+      "properties": {
+        "gpu": { "type": "string", "pattern": "\\S" },
+        "driver": { "type": "string", "pattern": "\\S" },
+        "refreshHz": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+        "width": { "type": "integer", "minimum": 1, "maximum": 16384 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 16384 }
+      }
+    },
+    "visual": {
+      "description": "The catalog visual, its catalog tier and the quality ladder rung it rendered at (0 lowest).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "tier", "rung"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "tier": { "enum": ["lite", "standard", "flagship"] },
+        "rung": { "type": "integer", "minimum": 0, "maximum": 15 }
+      }
+    },
+    "track": {
+      "description": "The audio input: a track or uniform golden id and the sha256 of its bytes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sha256"],
+      "properties": {
+        "id": { "type": "string", "pattern": "\\S" },
+        "sha256": { "$ref": "#/definitions/sha256" }
+      }
+    },
+    "reduceMotion": {
+      "description": "The Reduce Motion state the host passed to Oscillux. When enabled, fromFrame is the first frame rendered with it on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "fromFrame": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "transitions": {
+      "description": "Visual switches shown during the capture: the first frame of each blend and its length in frames. Black or repeated frames inside them are not R7 failures.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fromFrame", "frames"],
+        "properties": {
+          "fromFrame": { "type": "integer", "minimum": 0 },
+          "frames": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "frames": {
+      "description": "Every presented frame in order: the PNG's path relative to the manifest, its sha256 and the presentation step to the next frame in seconds.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "sha256", "dt"],
+        "properties": {
+          "file": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*\\.png$" },
+          "sha256": { "$ref": "#/definitions/sha256" },
+          "dt": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "flashTransitions": {
+      "description": "The host's own large-area transition counts for each whole second of the capture (6 transitions are 3 flashes): general (luminance) and red. The analyzer recomputes them from the frames.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["general", "red"],
+      "properties": {
+        "general": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "red": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "gpuMs": {
+      "description": "Whole-frame GPU time percentiles in milliseconds, or null where the host cannot measure GPU time (a software rasteriser).",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p50", "p95", "p99"],
+          "properties": {
+            "p50": { "type": "number", "minimum": 0 },
+            "p95": { "type": "number", "minimum": 0 },
+            "p99": { "type": "number", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "blackFrames": { "type": "integer", "minimum": 0 },
+    "frozenFrames": { "type": "integer", "minimum": 0 }
+  },
+  "definitions": {
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

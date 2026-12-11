@@ -338,6 +338,22 @@ shader-watch: tools/shader/node_modules
 shader-beat-lint: tools/shader/node_modules
 	node tools/shader/beat-lint.mjs $(BEAT_LINT_ARGS)
 
+# Cross-host visual parity (docs/visual-capture.md, ADR-0232 R3/R5/R6/R7): the analyzer's
+# self-test needs only node and is on gate. parity-reference-check re-renders the web reference
+# set on SwiftShader (about 3 min) and fails if it is not byte-identical to
+# conformance/visual-capture/reference.json; parity-reference rewrites it. Neither is on gate.
+.PHONY: parity-test parity-reference parity-reference-check
+parity-test:
+	node tools/parity/test-analyze.mjs
+
+gate: parity-test
+
+parity-reference: tools/shader/node_modules
+	node tools/parity/reference.mjs --write
+
+parity-reference-check: tools/shader/node_modules
+	node tools/parity/reference.mjs --check
+
 # Frame flash limiter (shaders/limiter/README.md, conformance/limiter/frame/README.md): the
 # vectors against the reference model, the red chromaticity codes and thresholds over every 8-bit
 # colour, the model tests, the passes through the pinned
