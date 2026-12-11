@@ -53,6 +53,16 @@ export const CASES = [
   // window at the wrong origin releases it; the over map must reach the corner on both paths.
   { name: 'red-far-corner-10hz', frames: 90, width: 64, height: 36, signal: { kind: 'square', hz: 10, on: RED, off: K, rect: [0.875, 28 / 36, 1, 1], bg: K } },
   { name: 'red-far-corner-10hz-cells', frames: 90, width: 64, height: 36, cellWindows: true, signal: { kind: 'square', hz: 10, on: RED, off: K, rect: [0.875, 28 / 36, 1, 1], bg: K } },
+  // CORE-3327 r3: pixels strobing black and white interleaved irregularly with as many swinging
+  // greys in counterphase: the counts net, the light does not. At 10 Hz every pixel reverses
+  // within 4 units (REVERSED) and half the pixels fire one direction at once (concurrent area);
+  // at 1.5 Hz a seventh against a seventh reverses nothing and stays under the limit in each
+  // direction, so only the light check (lightNets) holds it. The red case balances saturated red
+  // against small red falls and the luma against greys.
+  { name: 'balanced-luma-10hz', frames: 60, signal: { kind: 'balanced', hz: 10, parts: 2, keys: [[W, K], [[110, 110, 110], [150, 150, 150]]], bg: G } },
+  { name: 'balanced-luma-10hz-cells', frames: 60, cellWindows: true, signal: { kind: 'balanced', hz: 10, parts: 2, keys: [[W, K], [[110, 110, 110], [150, 150, 150]]], bg: G } },
+  { name: 'balanced-luma-1.5hz', frames: 90, signal: { kind: 'balanced', hz: 1.5, parts: 7, keys: [[W, K], [[110, 110, 110], [150, 150, 150]]], bg: G } },
+  { name: 'balanced-red-10hz', frames: 60, signal: { kind: 'balanced', hz: 10, parts: 3, keys: [[RED, K], [DIM_RED, [110, 0, 0]], [[110, 110, 110], [150, 150, 150]]], bg: G } },
   { name: 'luma-settle', frames: 120, signal: { kind: 'square', hz: 10, on: W, off: K, until: 60, after: 'on' } },
   { name: 'red-3hz', frames: 120, signal: { kind: 'square', hz: 3, on: RED, off: K } },
   { name: 'red-10hz', frames: 120, signal: { kind: 'square', hz: 10, on: RED, off: K } },

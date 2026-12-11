@@ -8,6 +8,24 @@ other pixels that fire now or fired within the coverage interval, those whose la
 less those that fell, as an absolute value, taken apart for pixels firing now and only recently,
 summed over channels and classes; at most the number of its changing pixels. A pixel's latest
 change is the direction it fires in now, else its newer recent stamp; two of one unit cancel.
+The net SHALL hold only while, per channel, the signed sum of the tracker sizes of its netted
+pixels firing now is under one step past |rose - fell| times full scale; otherwise the sub-block
+counts its changing pixels. A pixel SHALL NOT be netted when it fires one direction of a channel
+with an opposite stamp at most 4 units old or holds stamps of both within 4 units, or when its red
+fires in a direction no tracker sizes.
+
+#### Scenario: Small falls balancing large rises
+
+- **WHEN** half of every sub-block row, at random, strobes black and white at 10 Hz and the other
+  half swings greys 0.32 and 0.16 in counterphase
+- **THEN** pixels are held and the pixel auditor counts at most 6 transitions of tile mean luma
+  and 6 in-phase luma transitions in every 1 s window of the output
+
+#### Scenario: Saturated red balanced by small red falls
+
+- **WHEN** a third of every sub-block row strobes black and (255, 0, 0) at 10 Hz, a third swings
+  (110, 0, 0) and (60, 0, 0) and a third greys 0.32 and 0.16 in counterphase
+- **THEN** the pixel auditor counts at most 1 in-phase red transition in every 1 s window
 
 #### Scenario: A fine texture drifting over the whole frame
 
@@ -43,6 +61,26 @@ directions of a channel now.
 - **THEN** it is held and the pixel auditor counts at most 6 large-area luma transitions in every
   1 s window of the output
 
+### Requirement: Concurrent same-direction area
+
+A window SHALL also be over when its pixels firing now in one direction (luma up, luma down, red
+up or red down), its netted pixels and every pixel on its floor, number more than the area limit,
+however its sub-blocks net. With cell windows, each cell SHALL count its largest direction.
+
+#### Scenario: A checker that breaks the floor
+
+- **WHEN** a 1 px checker reverses at 10 Hz with random row phases, or with each sub-block's
+  centre column held grey, or with each pixel at random 0 to 2 frames late
+- **THEN** pixels are held and the pixel auditor counts at most 6 in-phase luma transitions in
+  every 1 s window of the output
+
+#### Scenario: A slow flash balanced in counterphase
+
+- **WHEN** a fifth of every sub-block row strobes black and white, or black and (255, 0, 0), at
+  3.75 Hz while another fifth swings grey, or (255, 0, 0) and (255, 90, 90), in counterphase
+- **THEN** pixels are held and the pixel auditor counts at most 6 transitions of tile mean luma,
+  or 1 in-phase red transition, in every 1 s window of the output
+
 ## MODIFIED Requirements
 
 ### Requirement: Per-pixel transition trackers
@@ -51,7 +89,8 @@ The frame limiter SHALL keep, for every pixel, the pixel auditor's luma and red 
 trackers on the same codes and thresholds, step them on its output, and count toward the area
 limit each sub-block's net area ("Net area per sub-block"). A direction SHALL be over when a window
 of whole sub-blocks that contains the field wherever it is placed holds more than a quarter of the
-field's pixels, or, when the host passes no sub-block window, a window of whole cells that does.
+field's pixels in net area or in one direction ("Concurrent same-direction area"), or, when the
+host passes no sub-block window, a window of whole cells that does.
 
 #### Scenario: A change that builds up over frames
 

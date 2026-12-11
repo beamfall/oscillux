@@ -12,30 +12,55 @@
 // place nets to nothing, and one moving a period a frame looks the same, so when the row's window,
 // REGULAR_REACH sub-blocks either side across and down through its centre column, is regular
 // (limiter-model.mjs, regularScan and regularPattern) its union is counted pixel by pixel, the
-// floor. So is every pixel firing both directions of a channel now (an invalid texel).
+// floor. So is every pixel firing both directions of a channel now (an invalid texel), every pixel
+// that reversed a channel within the coverage interval (limiterReverses: moving detail passes a
+// pixel, a pixel that changes back is flashing itself) and every pixel whose red fires now in a
+// direction no tracker sizes (CORE-3327 r3). Of the netted pixels firing now it also sums the
+// signed sizes of their changes (limiterSizes), so the reduce pass can tell counts that net from
+// light that does not.
 // Inputs uFrame (RGBA8), uTrack (RGBA32UI, the tracker state after the previous frame), uHist (the
 // previous output, RGBA8: the chromaticity step fires only on a changed colour); output
-// oR (RGBA32UI) = (union, directions firing now | recent directions << 4 | floor << 8, luma counts,
-// red counts), each count byte k of z and w the netted pixels with bit k of limiterLatest for that
-// channel: now rose, now fell, recently rose, recently fell. A row of a sub-block column holds at
-// most 8192 / 64 = 128 pixels, so a byte does not carry.
+// oR (RGBA32UI) = (union | luma size sum << 8, directions firing now | recent directions << 4 |
+// floor << 8 | red size sum << 16, luma counts, red counts), each count byte k of z and w the
+// netted pixels with bit k of limiterLatest for that channel: now rose, now fell, recently rose,
+// recently fell. A row of a sub-block column holds at most 8192 / 64 = 128 pixels, so a byte does
+// not carry, and the size sums, two's complement, fit 24 bits (128 x 32767) and 16 bits
+// (128 x 255).
 
 const int REGULAR_SPACINGS = 3;
 const int REGULAR_REACH = 2;
 
-// Pixel q's latest directions (limiterLatest), bit 8 set for a union pixel, 0 outside the union;
-// ORs its directions firing now and recent directions << 4 into bits.
-uint rowsLast(ivec2 q, int unit, float deltaMs, inout uint bits) {
-    uvec4 t = LIM_U(uTrack, q);
-    uint now = limiterFires(t, limiterBytes(LIM_F(uFrame, q).rgb), limiterBytes(LIM_F(uHist, q).rgb));
-    uint recent = 0u;
-    for (int d = 0; d < 4; d++) recent |= limiterRecent((t.w >> uint(4 * d)) & 15u, unit, deltaMs) ? 1u << uint(d) : 0u;
-    bits |= now | recent << 4u;
-    return now != 0u || recent != 0u ? 256u | limiterLatest(now, t.w, unit, deltaMs) : 0u;
+// Whether a pixel's change cannot be netted (limiter-model.mjs, ambiguous): it fires both directions
+// of a channel now, reversed a channel (bit 9) or has an unsized red change (bit 10).
+bool rowsAmbiguous(uint last) {
+    return (last & 3u) == 3u || (last & 12u) == 12u || (last & 1536u) != 0u;
 }
 
-bool rowsAmbiguous(uint last) {
-    return (last & 3u) == 3u || (last & 12u) == 12u;
+// Pixel q's latest directions (limiterLatest), bit 8 set for a union pixel, bit 9 when it reversed a
+// channel (limiterReverses) and bit 10 when its red fires now in a direction no tracker sizes, 0
+// outside the union; ORs its directions firing now and recent directions << 4 into bits. With
+// sized, d is the signed luma and red sizes (limiterSizes) of a pixel firing now that can be
+// netted, else 0.
+uint rowsLast(ivec2 q, int unit, float deltaMs, bool sized, inout uint bits, out ivec2 d) {
+    uvec4 t = LIM_U(uTrack, q);
+    ivec3 c = limiterBytes(LIM_F(uFrame, q).rgb);
+    ivec3 h = limiterBytes(LIM_F(uHist, q).rgb);
+    uint now = limiterFires(t, c, h);
+    uint recent = 0u;
+    for (int k = 0; k < 4; k++) recent |= limiterRecent((t.w >> uint(4 * k)) & 15u, unit, deltaMs) ? 1u << uint(k) : 0u;
+    bits |= now | recent << 4u;
+    d = ivec2(0);
+    if (now == 0u && recent == 0u) return 0u;
+    uint last = 256u | limiterLatest(now, t.w, unit, deltaMs) | (limiterReverses(now, t.w, unit, deltaMs) ? 512u : 0u);
+    if (sized && now != 0u && !rowsAmbiguous(last)) {
+        ivec2 s = limiterSizes(t, c, h);
+        if ((now & 3u) != 0u) d.x = (now & 1u) != 0u ? s.x : -s.x;
+        if ((now & 12u) != 0u) {
+            if (s.y < 0) last |= 1024u;
+            else d.y = (now & 4u) != 0u ? s.y : -s.y;
+        }
+    }
+    return last;
 }
 
 // One channel of regularScan: the run it is in, the previous run's direction, the last start of
@@ -87,8 +112,9 @@ uint rowsScan(bool down, int at, int a, int b, int unit, float deltaMs) {
     ScanChannel l = scanStart();
     ScanChannel r = scanStart();
     uint unused = 0u;
+    ivec2 none;
     for (int i = a; i < b; i++) {
-        uint last = rowsLast(down ? ivec2(at, i) : ivec2(i, at), unit, deltaMs, unused);
+        uint last = rowsLast(down ? ivec2(at, i) : ivec2(i, at), unit, deltaMs, false, unused, none);
         scanStep(l, last, 0u, i, a);
         scanStep(r, last, 2u, i, a);
         if (l.bad && r.bad && !l.solid && !r.solid) return 0u;
@@ -108,8 +134,10 @@ void main() {
     uint bits = 0u;
     uint luma = 0u;
     uint red = 0u;
+    ivec2 sizes = ivec2(0);
     for (int x = x0; x < x1; x++) {
-        uint last = rowsLast(ivec2(x, p.y), unit, deltaMs, bits);
+        ivec2 d;
+        uint last = rowsLast(ivec2(x, p.y), unit, deltaMs, true, bits, d);
         if (last == 0u) continue;
         count += 1u;
         if (rowsAmbiguous(last)) {
@@ -118,6 +146,7 @@ void main() {
         }
         luma += (last & 1u) + (((last >> 1u) & 1u) << 8u) + (((last >> 4u) & 1u) << 16u) + (((last >> 5u) & 1u) << 24u);
         red += ((last >> 2u) & 1u) + (((last >> 3u) & 1u) << 8u) + (((last >> 6u) & 1u) << 16u) + (((last >> 7u) & 1u) << 24u);
+        sizes += d;
     }
     uint floorCount = ambiguous;
     if (count > ambiguous) {
@@ -130,8 +159,9 @@ void main() {
                 floorCount = count;
                 luma = 0u;
                 red = 0u;
+                sizes = ivec2(0);
             }
         }
     }
-    oR = uvec4(count, bits | floorCount << 8u, luma, red);
+    oR = uvec4(count | uint(sizes.x) << 8u, bits | floorCount << 8u | uint(sizes.y) << 16u, luma, red);
 }
