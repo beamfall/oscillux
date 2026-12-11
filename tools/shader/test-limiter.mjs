@@ -146,6 +146,163 @@ test('a one-pixel checker drifting a pixel a frame is limited like one reversing
   assert.ok(audit.maxPerWindow('luma') <= 6, `luma ${audit.maxPerWindow('luma')} per 1 s`);
 });
 
+// CORE-3327 review (r2): flashes the net-area count passes and per-pixel counting held. None is
+// motion: every pixel changes in place. They are judged by an auditor that knows nothing of pixels'
+// trackers or sub-blocks, over the nine field-sized tiles (a third by a third), counting the most
+// transitions any tile makes in a 1 s window:
+// - mean: the tile's mean relative luminance, with a transition tracker (0.1, darker side under
+//   0.8). Motion keeps it; these flashes swing it.
+// - in phase: frames where more than a quarter of the tile's pixels change the same way from the
+//   previous frame (luma by 0.1 with the darker side under 0.8; red by 20 of 320 max(0, R - G - B),
+//   linear, with R / (R + G + B) >= 0.8 on one side). Pixels changing the other way at the same
+//   frame do not count, so this undercounts WCAG's combined area and cannot fault a limiter that
+//   meets it.
+const lin8 = k => (k / 255 <= 0.04045 ? k / 255 / 12.92 : ((k / 255 + 0.055) / 1.055) ** 2.4);
+const greyOf = y => { let k = 0; while (k < 255 && lin8(k + 1) <= y) k++; return k; };
+function createTileAuditor(width, height) {
+  const tw = Math.floor(width / 3), th = Math.floor(height / 3), N = width * height;
+  const lumaOf = new Float64Array(N), redOf = new Float64Array(N);
+  const prevLuma = new Float64Array(N), prevRed = new Float64Array(N);
+  const satOf = new Uint8Array(N), prevSat = new Uint8Array(N);
+  const tiles = Array.from({ length: 9 }, () => ({ mean: null, times: { mean: [], luma: [], red: [] } }));
+  let frame = 0;
+  return {
+    push(px) {
+      for (let j = 0, i = 0; j < N; j++, i += 4) {
+        const R = lin8(px[i]), G = lin8(px[i + 1]), B = lin8(px[i + 2]);
+        lumaOf[j] = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+        redOf[j] = 320 * Math.max(0, R - G - B);
+        satOf[j] = R > 0 && R >= 0.8 * (R + G + B) ? 1 : 0;
+      }
+      tiles.forEach((tile, k) => {
+        const x0 = (k % 3) * tw, y0 = Math.floor(k / 3) * th;
+        let sum = 0;
+        const up = [0, 0], down = [0, 0];
+        for (let y = y0; y < y0 + th; y++) {
+          for (let x = x0, j = y * width + x0; x < x0 + tw; x++, j++) {
+            sum += lumaOf[j];
+            if (!frame) continue;
+            const dl = lumaOf[j] - prevLuma[j], dr = redOf[j] - prevRed[j];
+            if (Math.abs(dl) >= 0.1 && Math.min(lumaOf[j], prevLuma[j]) < 0.8) (dl > 0 ? up : down)[0]++;
+            if (Math.abs(dr) >= 20 && (satOf[j] || prevSat[j])) (dr > 0 ? up : down)[1]++;
+          }
+        }
+        if (Math.max(up[0], down[0]) > tw * th / 4) tile.times.luma.push(frame);
+        if (Math.max(up[1], down[1]) > tw * th / 4) tile.times.red.push(frame);
+        const v = sum / (tw * th), s = tile.mean;
+        if (!s) tile.mean = { dir: -1, ext: v };
+        else if (s.dir > 0 ? v > s.ext : v < s.ext) s.ext = v;
+        else if (s.dir > 0 ? s.ext - v >= 0.1 && v < 0.8 : v - s.ext >= 0.1 && s.ext < 0.8) {
+          s.dir = -s.dir; s.ext = v; tile.times.mean.push(frame);
+        }
+      });
+      prevLuma.set(lumaOf); prevRed.set(redOf); prevSat.set(satOf);
+      frame++;
+    },
+    /** 'mean', 'luma' or 'red' (in phase). */
+    maxPerWindow(measure) {
+      let most = 0;
+      for (const { times } of tiles) {
+        const t = times[measure];
+        for (let a = 0, b = 0; b < t.length; b++) { while (t[b] - t[a] >= 60) a++; most = Math.max(most, b - a + 1); }
+      }
+      return most;
+    },
+  };
+}
+/** Per pixel, one of `parts` groups, in random order along each row of each of the limiter's
+ * sub-block columns, as evenly as the row allows (which group takes a remainder is random too): the
+ * groups' pixel counts balance in every sub-block, and nothing is regular. */
+function balancedGroups(width, height, parts, seed) {
+  const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 8) / 16777216;
+  const groups = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let i = 0; i < model.BLOCKS_X; i++) {
+      const xs = [];
+      for (let x = Math.floor(i * width / model.BLOCKS_X); x < Math.floor((i + 1) * width / model.BLOCKS_X); x++) xs.push(x);
+      for (let k = xs.length - 1; k > 0; k--) { const j = Math.floor(rand() * (k + 1)); [xs[k], xs[j]] = [xs[j], xs[k]]; }
+      const shift = Math.floor(rand() * parts);
+      xs.forEach((x, k) => { groups[y * width + x] = (k + shift) % parts; });
+    }
+  }
+  return groups;
+}
+/** Runs paint(t, x, y) -> [r, g, b] through the model at W x H; returns the per-frame hold counts
+ * and the tile auditor of the output. */
+function runPaint(frames, paint) {
+  const lim = model.createLimiter({ width: W, height: H });
+  const tiles = createTileAuditor(W, H);
+  const px = new Uint8Array(W * H * 4);
+  const held = [];
+  for (let t = 0; t < frames; t++) {
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i += 4) {
+        const c = paint(t, x, y);
+        px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = 255;
+      }
+    }
+    const r = lim.step(px, DT);
+    held.push(r.held);
+    tiles.push(r.out);
+  }
+  return { held, tiles };
+}
+
+test('an irregular flash whose small falls balance its large rises pixel for pixel is limited (CORE-3327 r2)', () => {
+  // Half of every sub-block row, at random, strobes black and white at 10 Hz; the other half swings
+  // in counterphase between greys 0.32 and 0.16. As many pixels fall as rise, so the counts net to
+  // nothing, but every field's mean luminance swings between about 0.08 and 0.58 (the "Gaming"
+  // case of openspec/changes/limiter-area-flash-measure).
+  const groups = balancedGroups(W, H, 2, 11), hi = greyOf(0.32), lo = greyOf(0.16);
+  const { held, tiles } = runPaint(120, (t, x, y) => {
+    const on = Math.floor(t / 3) & 1, v = groups[y * W + x] ? (on ? lo : hi) : (on ? 255 : 0);
+    return [v, v, v];
+  });
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('mean') <= 6, `mean luma ${tiles.maxPerWindow('mean')} per 1 s`);
+  assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
+});
+
+test('an irregular saturated-red flash balanced by small red and luma falls is limited (CORE-3327 r2)', () => {
+  // A third of every sub-block row, at random, strobes black and (255, 0, 0) at 10 Hz; a third
+  // swings (110, 0, 0) and (60, 0, 0) in counterphase, netting its red; a third swings greys 0.32
+  // and 0.16 in counterphase, netting its luma. A third of every field flashes saturated red.
+  const groups = balancedGroups(W, H, 3, 17), hi = greyOf(0.32), lo = greyOf(0.16);
+  const { held, tiles } = runPaint(120, (t, x, y) => {
+    const on = Math.floor(t / 3) & 1, k = groups[y * W + x];
+    if (k === 0) return on ? [255, 0, 0] : [0, 0, 0];
+    if (k === 1) return on ? [60, 0, 0] : [110, 0, 0];
+    return on ? [lo, lo, lo] : [hi, hi, hi];
+  });
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
+});
+
+test('a one-pixel checker reversing in place with a static column per sub-block is held (CORE-3327 r2)', () => {
+  // The floor's own pattern (the 1 px checker reversing at 10 Hz) with each sub-block's centre
+  // column held grey: the across scan meets a break and the down scan a still column, so no row is
+  // regular, and every sub-block row nets to nothing.
+  const centre = new Uint8Array(W);
+  for (let i = 0; i < model.BLOCKS_X; i++) centre[(Math.floor(i * W / model.BLOCKS_X) + Math.floor((i + 1) * W / model.BLOCKS_X)) >> 1] = 1;
+  const { held } = runPaint(60, (t, x, y) => {
+    const v = centre[x] ? 128 : (x + y + Math.floor(t / 3)) & 1 ? 255 : 0;
+    return [v, v, v];
+  });
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+});
+
+test('a one-pixel checker with random row phases reversing in place is held (CORE-3327 r2)', () => {
+  // Every row alternates black and white pixel by pixel, each row's phase random, reversing at
+  // 10 Hz: regular across, neither regular nor solid down its centre column.
+  let seed = 3;
+  const phase = Uint8Array.from({ length: H }, () => (((seed = (seed * 1103515245 + 12345) >>> 0) >>> 8) < 1 << 23 ? 0 : 1));
+  const { held } = runPaint(60, (t, x, y) => {
+    const v = (x + phase[y] + Math.floor(t / 3)) & 1 ? 255 : 0;
+    return [v, v, v];
+  });
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+});
+
 test('a strobe that stops settles to its input', () => {
   const spec = { kind: 'square', hz: 10, on: WHITE, off: BLACK, until: 60, after: 'on' };
   let settled = -1;
