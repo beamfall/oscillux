@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "producer": "oscillux",
+  "leg": "android-gles",
+  "release": "v0.2.25",
+  "rev": "0bb559f789cc4a9cd79d63f763d76ac200c7ee9b",
+  "license": "AGPL-3.0-only",
+  "generator": "tools/shader/bundle-legs.mjs android-gles at the pinned rev",
+  "files": [
+    {
+      "path": "AndroidGlesShaders.kt",
+      "sha256": "d5104a0ce7343e5c32e36453d0b6c6faa71f1fc8e6b6f66ebabc57664d54cb74",
+      "bytes": 8178568
+    }
+  ]
+}
