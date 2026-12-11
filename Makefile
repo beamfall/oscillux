@@ -97,6 +97,13 @@ gate: wasi-recipe-test test-wasi
 platform-gate:
 	python3 tools/platform-gate.py "$(CARGO)" $(PLATFORM_GATE_ARGS)
 
+# Every release-set visual's wrapped GLSL 300 leg must compile (CORE-4129); needs glslangValidator.
+.PHONY: shader-compile-check
+shader-compile-check:
+	$(SHADER_PATH)node tools/shader/compile-check.mjs
+
+gate: shader-compile-check
+
 # Optional host check of the JNI glue; requires a JDK and a C compiler. Not part of gate.
 .PHONY: jni-smoke
 jni-smoke:
