@@ -1,0 +1,175 @@
+{
+  "description": "Real catalog violations of tools/shader/derivative-lint.mjs (CORE-4169), held for the follow-up fix. Each entry is a visual id (or library) and line; stale entries fail the lint.",
+  "known": [
+    {
+      "id": "glyph",
+      "line": 299,
+      "reason": "real: aaLine/aaLineCyclic (fwidth) inside per-pixel ray branch; CORE-4438"
+    },
+    {
+      "id": "glyph",
+      "line": 300,
+      "reason": "real: aaLine/aaLineCyclic (fwidth) inside per-pixel ray branch; CORE-4438"
+    },
+    {
+      "id": "glyph",
+      "line": 372,
+      "reason": "real: aaLine/aaLineCyclic (fwidth) inside per-pixel ray branch; CORE-4438"
+    },
+    {
+      "id": "memory-tunnel",
+      "line": 154,
+      "reason": "real: IMG photo read inside per-pixel hit-face branch; CORE-4438"
+    },
+    {
+      "id": "memory-tunnel",
+      "line": 240,
+      "reason": "real: IMG photo read inside per-pixel hit-face branch; CORE-4438"
+    },
+    {
+      "id": "memory-tunnel",
+      "line": 242,
+      "reason": "real: IMG photo read inside per-pixel hit-face branch; CORE-4438"
+    },
+    {
+      "id": "memory-tunnel",
+      "line": 254,
+      "reason": "real: IMG photo read inside per-pixel hit-face branch; CORE-4438"
+    },
+    {
+      "id": "memory-tunnel",
+      "line": 255,
+      "reason": "real: IMG photo read inside per-pixel hit-face branch; CORE-4438"
+    },
+    {
+      "id": "memory-tunnel",
+      "line": 264,
+      "reason": "real: IMG photo read inside per-pixel hit-face branch; CORE-4438"
+    },
+    {
+      "id": "memory-tunnel",
+      "line": 265,
+      "reason": "real: IMG photo read inside per-pixel hit-face branch; CORE-4438"
+    },
+    {
+      "id": "photo-curtain",
+      "line": 183,
+      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
+    },
+    {
+      "id": "photo-curtain",
+      "line": 202,
+      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
+    },
+    {
+      "id": "photo-gallery",
+      "line": 233,
+      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
+    },
+    {
+      "id": "photo-gallery",
+      "line": 246,
+      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
+    },
+    {
+      "id": "photo-glass",
+      "line": 354,
+      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
+    },
+    {
+      "id": "photo-glass",
+      "line": 367,
+      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
+    },
+    {
+      "id": "photo-lens",
+      "line": 238,
+      "reason": "real: IMG photo read inside per-pixel lens-coverage branch; CORE-4438"
+    },
+    {
+      "id": "photo-lens",
+      "line": 246,
+      "reason": "real: IMG photo read inside per-pixel lens-coverage branch; CORE-4438"
+    },
+    {
+      "id": "photo-lens",
+      "line": 269,
+      "reason": "real: IMG photo read inside per-pixel lens-coverage branch; CORE-4438"
+    },
+    {
+      "id": "photo-particles",
+      "line": 228,
+      "reason": "real: IMG photo read after per-particle varying continue; CORE-4438"
+    },
+    {
+      "id": "photo-prism",
+      "line": 261,
+      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
+    },
+    {
+      "id": "photo-prism",
+      "line": 329,
+      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
+    },
+    {
+      "id": "photo-prism",
+      "line": 346,
+      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
+    },
+    {
+      "id": "photo-topo",
+      "line": 164,
+      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
+    },
+    {
+      "id": "photo-topo",
+      "line": 175,
+      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
+    },
+    {
+      "id": "photo-topo",
+      "line": 218,
+      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
+    },
+    {
+      "id": "photo-topo",
+      "line": 225,
+      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
+    },
+    {
+      "id": "photo-topo",
+      "line": 227,
+      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
+    },
+    {
+      "id": "photo-topo",
+      "line": 231,
+      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
+    },
+    {
+      "id": "photo-topo",
+      "line": 232,
+      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
+    },
+    {
+      "id": "photo-topo",
+      "line": 234,
+      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
+    },
+    {
+      "id": "spectrum",
+      "line": 295,
+      "reason": "real: aaLineCyclic (fwidth) inside per-pixel floor-hit branch; CORE-4438"
+    },
+    {
+      "id": "terrain",
+      "line": 257,
+      "reason": "real: aaLineCyclic (fwidth) inside per-pixel surface-normal branch; CORE-4438"
+    },
+    {
+      "id": "terrain",
+      "line": 265,
+      "reason": "real: aaLineCyclic (fwidth) inside per-pixel surface-normal branch; CORE-4438"
+    }
+  ]
+}
