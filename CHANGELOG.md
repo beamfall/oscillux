@@ -17,6 +17,14 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 - Limiter vector `red-pixel-checker-60hz`: one-pixel red detail held to at most 1 red
   transition a second (OSC-0030).
 
+### Fixed
+
+- Memory Tunnel draws the same frame for the same inputs again. Its wall antialiasing called
+  `fwidth()` under branches that differ from pixel to pixel, where GLSL ES 3.00 leaves
+  derivatives undefined, and SwiftShader returned different values on each run near the
+  vanishing point. The widths now come from the ray's distance and angle to the wall
+  (CORE-4144).
+
 ## [0.2.24] - 2026-12-10
 
 ### Added
