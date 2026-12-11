@@ -77,6 +77,75 @@ test('small-area 10 Hz below the area limit passes unchanged', () => {
   assert.equal(held.reduce((a, b) => a + b, 0), 0);
 });
 
+// CORE-3327: moving detail rises in some pixels and falls in others of the same area, so the area's
+// luminance does not change and nothing flashes. A fixed random texture of 2 x 2 px black and white
+// squares drifts right 1 px every 3 frames over the whole frame: every pixel changes several times
+// a second, as many rise as fall in every sub-block, and the frame's mean stays put. Counted per
+// pixel in either direction, it put the whole field over the area limit and held 43% of the frame.
+const DRIFT_TEXTURE = (() => {
+  let seed = 7;
+  return Uint8Array.from({ length: 1024 * 512 }, () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) & 1 ? 255 : 0);
+})();
+const drift = (t, x, y) => DRIFT_TEXTURE[(y >> 1) * 1024 + ((((x - Math.floor(t / 3)) % 2048) + 2048) % 2048 >> 1)];
+/** Runs frames of the drifting texture, with paint(t, x, y) overriding a pixel's grey when it
+ * returns one; returns the per-frame hold counts and an auditor of the output's left half. */
+function runDrift(frames, paint = () => undefined) {
+  const lim = model.createLimiter({ width: W, height: H });
+  const half = createAuditor({ width: W / 2, height: H });
+  const px = new Uint8Array(W * H * 4), left = new Uint8Array(W * H * 2);
+  const held = [];
+  for (let t = 0; t < frames; t++) {
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i += 4) {
+        const v = paint(t, x, y) ?? drift(t, x, y);
+        px[i] = px[i + 1] = px[i + 2] = v; px[i + 3] = 255;
+      }
+    }
+    const r = lim.step(px, DT);
+    held.push(r.held);
+    for (let y = 0; y < H; y++) left.set(r.out.subarray(4 * y * W, 4 * y * W + 2 * W), 2 * y * W);
+    half.push(left, DT);
+    if (paint(t, 0, 0) === undefined) assert.deepEqual(r.out, px, `frame ${t} differs from its input`);
+  }
+  return { held, half };
+}
+
+test('a fine texture drifting over the whole frame is never held (CORE-3327)', () => {
+  const { held } = runDrift(120);
+  assert.equal(held.reduce((a, b) => a + b, 0), 0);
+});
+
+test('a 10 Hz flash over half the frame beside a drifting texture is limited (CORE-3327)', () => {
+  // The left half strobes black and white at 10 Hz (20 transitions a second) while the right half
+  // drifts. The flash reverses the left half's area luminance and is limited as before.
+  const { held, half } = runDrift(180, (t, x) => (x < W / 2 ? (Math.floor(t / 3) & 1 ? 255 : 0) : undefined));
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  const luma = half.maxPerWindow('luma');
+  assert.ok(luma <= 6, `luma ${luma} per 1 s in the flashing half`);
+});
+
+// CORE-3327: a fine regular pattern moving one period a frame looks the same as one reversing in
+// place, so the regular-pattern floor counts it pixel by pixel and moving buys it no relief.
+test('a one-pixel checker drifting a pixel a frame is limited like one reversing in place (CORE-3327)', () => {
+  const lim = model.createLimiter({ width: W, height: H });
+  const audit = createAuditor({ width: W, height: H });
+  const px = new Uint8Array(W * H * 4);
+  const held = [];
+  for (let t = 0; t < 180; t++) {
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i += 4) {
+        const v = (x + y + t) & 1 ? 255 : 0;
+        px[i] = px[i + 1] = px[i + 2] = v; px[i + 3] = 255;
+      }
+    }
+    const r = lim.step(px, DT);
+    held.push(r.held);
+    audit.push(r.out, DT);
+  }
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(audit.maxPerWindow('luma') <= 6, `luma ${audit.maxPerWindow('luma')} per 1 s`);
+});
+
 test('a strobe that stops settles to its input', () => {
   const spec = { kind: 'square', hz: 10, on: WHITE, off: BLACK, until: 60, after: 'on' };
   let settled = -1;
