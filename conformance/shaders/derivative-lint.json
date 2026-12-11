@@ -1,0 +1,65 @@
+{
+  "description": "Existing catalog hits for tools/shader/derivative-lint.mjs (CORE-4169). Each entry lists a visual id (or library) and line number; stale entries fail the lint.",
+  "known": [
+    {
+      "id": "fractal-flight",
+      "line": 247,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "fractal-flight",
+      "line": 248,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "fractal-flight",
+      "line": 249,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "fractal-flight",
+      "line": 250,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "laser-tunnel",
+      "line": 215,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "laser-tunnel",
+      "line": 249,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "laser-tunnel",
+      "line": 251,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "laser-tunnel",
+      "line": 259,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "laser-tunnel",
+      "line": 279,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "laser-tunnel",
+      "line": 287,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "photo-topo",
+      "line": 197,
+      "reason": "existing hit, follow-up needed"
+    },
+    {
+      "id": "strata-ridge",
+      "line": 110,
+      "reason": "existing hit, follow-up needed"
+    }
+  ]
+}
