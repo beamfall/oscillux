@@ -26,51 +26,96 @@ struct SPIRV_Cross_Output
 
 void oscillux_limiter_windows_inner()
 {
-    int2 o = int2(gl_FragCoord.xy);
-    int cols = int(lu_limiter0.x);
-    int rows = int(lu_limiter0.y);
-    uint limit = uint(lu_limiter0.z);
-    uint over = 0u;
-    bool _47 = lu_limiter1.z > 0.0f;
-    bool _54;
-    if (_47)
+    int2 cell = int2(gl_FragCoord.xy);
+    int2 b0 = cell * int2(4, 4);
+    uint mask = 0u;
+    int bc = int(lu_limiter1.z);
+    int br = int(lu_limiter1.w);
+    if ((bc > 0) && (br > 0))
     {
-        _54 = lu_limiter1.w > 0.0f;
-    }
-    else
-    {
-        _54 = _47;
-    }
-    if (_54)
-    {
-        over = uC.Load(int3(o, 0)).z;
-    }
-    else
-    {
-        bool _78 = (o.x + cols) <= 16;
-        bool _87;
-        if (_78)
+        int2 o0 = max(((b0 - int2(bc, br)) + int2(1, 1)), int2(0, 0)) / int2(4, 4);
+        for (int oy = o0.y; (oy <= cell.y) && (mask != 65535u); oy++)
         {
-            _87 = (o.y + rows) <= 9;
-        }
-        else
-        {
-            _87 = _78;
-        }
-        if (_87)
-        {
-            uint sum = 0u;
-            for (int y = o.y; y < (o.y + rows); y++)
+            for (int ox = o0.x; (ox <= cell.x) && (mask != 65535u); ox++)
             {
-                for (int x = o.x; x < (o.x + cols); x++)
+                uint over = uC.Load(int3(int2(ox, oy), 0)).z;
+                if (over == 0u)
                 {
-                    sum += uC.Load(int3(int2(x, y), 0)).x;
+                    continue;
+                }
+                for (int k = 0; k < 16; k++)
+                {
+                    if (((over >> uint(k)) & 1u) == 0u)
+                    {
+                        continue;
+                    }
+                    int2 org = (int2(ox, oy) * int2(4, 4)) + int2(k % 4, k / 4);
+                    int2 lo = max(org, b0) - b0;
+                    int2 hi = min((org + int2(bc, br)), (b0 + int2(4, 4))) - b0;
+                    bool _171 = lo.x >= hi.x;
+                    bool _180;
+                    if (!_171)
+                    {
+                        _180 = lo.y >= hi.y;
+                    }
+                    else
+                    {
+                        _180 = _171;
+                    }
+                    if (_180)
+                    {
+                        continue;
+                    }
+                    uint row = ((1u << uint(hi.x)) - 1u) & (~((1u << uint(lo.x)) - 1u));
+                    for (int j = lo.y; j < hi.y; j++)
+                    {
+                        mask |= (row << uint(4 * j));
+                    }
                 }
             }
-            over = uint(sum > limit);
         }
     }
-    oW = uint4(over, 0u, 0u, 0u);
+    else
+    {
+        int cols = int(lu_limiter0.x);
+        int rows = int(lu_limiter0.y);
+        uint limit = uint(lu_limiter0.z);
+        int _243 = max(((cell.y - rows) + 1), 0);
+        for (int oy_1 = _243; (oy_1 <= cell.y) && (mask == 0u); oy_1++)
+        {
+            int _262 = max(((cell.x - cols) + 1), 0);
+            for (int ox_1 = _262; (ox_1 <= cell.x) && (mask == 0u); ox_1++)
+            {
+                bool _278 = (ox_1 + cols) > 16;
+                bool _287;
+                if (!_278)
+                {
+                    _287 = (oy_1 + rows) > 9;
+                }
+                else
+                {
+                    _287 = _278;
+                }
+                if (_287)
+                {
+                    continue;
+                }
+                uint sum = 0u;
+                for (int y = oy_1; y < (oy_1 + rows); y++)
+                {
+                    for (int x = ox_1; x < (ox_1 + cols); x++)
+                    {
+                        sum += uC.Load(int3(int2(x, y), 0)).x;
+                    }
+                }
+                if (sum > limit)
+                {
+                    mask = 65535u;
+                }
+            }
+        }
+    }
+    oW = uint4((~mask) & 65535u, 0u, 0u, 0u);
 }
 
 SPIRV_Cross_Output oscillux_limiter_windows(SPIRV_Cross_Input stage_input)

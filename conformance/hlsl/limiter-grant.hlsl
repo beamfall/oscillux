@@ -29,86 +29,86 @@ void oscillux_limiter_grant_inner()
     {
         int2 cell = int2(k % 16, k / 16);
         askBits |= uC.Load(int3(cell, 0)).y;
-        bool _77;
+        bool _78;
         if (!over)
         {
-            _77 = uW.Load(int3(cell, 0)).x != 0u;
+            _78 = uW.Load(int3(cell, 0)).x != 65535u;
         }
         else
         {
-            _77 = over;
+            _78 = over;
         }
-        over = _77;
+        over = _78;
     }
     uint now = askBits & 15u;
     uint recent = askBits >> 4u;
     if (now != 0u)
     {
-        bool _95 = (now & 3u) == 0u;
-        bool _101;
-        if (_95)
+        bool _96 = (now & 3u) == 0u;
+        bool _102;
+        if (_96)
         {
-            _101 = (recent & 3u) != 0u;
+            _102 = (recent & 3u) != 0u;
         }
         else
         {
-            _101 = _95;
+            _102 = _96;
         }
-        if (_101)
+        if (_102)
         {
             now |= (((recent & 1u) != 0u) ? 1u : 2u);
         }
-        bool _114 = (now & 12u) == 0u;
-        bool _120;
-        if (_114)
+        bool _115 = (now & 12u) == 0u;
+        bool _121;
+        if (_115)
         {
-            _120 = (recent & 12u) != 0u;
+            _121 = (recent & 12u) != 0u;
         }
         else
         {
-            _120 = _114;
+            _121 = _115;
         }
-        if (_120)
+        if (_121)
         {
             now |= (((recent & 4u) != 0u) ? 4u : 8u);
         }
     }
-    uint4 _136 = now.xxxx & uint4(1u, 2u, 4u, 8u);
-    bool4 asks = bool4(_136.x != uint4(0u, 0u, 0u, 0u).x, _136.y != uint4(0u, 0u, 0u, 0u).y, _136.z != uint4(0u, 0u, 0u, 0u).z, _136.w != uint4(0u, 0u, 0u, 0u).w);
+    uint4 _137 = now.xxxx & uint4(1u, 2u, 4u, 8u);
+    bool4 asks = bool4(_137.x != uint4(0u, 0u, 0u, 0u).x, _137.y != uint4(0u, 0u, 0u, 0u).y, _137.z != uint4(0u, 0u, 0u, 0u).z, _137.w != uint4(0u, 0u, 0u, 0u).w);
     uint4 last = uG.Load(int3(int2(0, 0), 0));
     uint previous = last.y + (((last.x >> 8u) & 1u) * 65025u);
-    uint _162;
+    uint _163;
     if (previous > refill)
     {
-        _162 = previous - refill;
+        _163 = previous - refill;
     }
     else
     {
-        _162 = 0u;
+        _163 = 0u;
     }
-    uint deficit = _162;
-    uint _176;
+    uint deficit = _163;
+    uint _177;
     if (refill > previous)
     {
-        _176 = refill - previous;
+        _177 = refill - previous;
     }
     else
     {
-        _176 = 0u;
+        _177 = 0u;
     }
-    uint credit = min(65025u, (last.w + _176));
+    uint credit = min(65025u, (last.w + _177));
     uint redEarned = ((last.x >> 10u) & 7u) + refill;
     uint redRefill = redEarned / 8u;
-    uint _203;
+    uint _204;
     if (last.z > redRefill)
     {
-        _203 = last.z - redRefill;
+        _204 = last.z - redRefill;
     }
     else
     {
-        _203 = 0u;
+        _204 = 0u;
     }
-    uint redDeficit = _203;
+    uint redDeficit = _204;
     bool lastRedDown = ((last.x >> 9u) & 1u) != 0u;
     bool askUp = over && asks.x;
     bool askDown = over && asks.y;
@@ -116,29 +116,29 @@ void oscillux_limiter_grant_inner()
     bool askRedDown = over && asks.w;
     bool askLuma = askUp || askDown;
     bool askRed = askRedUp || askRedDown;
-    bool _249 = deficit == 0u;
-    bool _259;
-    if (_249)
+    bool _250 = deficit == 0u;
+    bool _260;
+    if (_250)
     {
-        _259 = (!(askUp && askDown)) || (credit >= 65025u);
+        _260 = (!(askUp && askDown)) || (credit >= 65025u);
     }
     else
     {
-        _259 = _249;
+        _260 = _250;
     }
-    bool lumaReady = _259;
+    bool lumaReady = _260;
     bool redReady = redDeficit == 0u;
-    bool _267 = (!askLuma) || lumaReady;
-    bool _274;
-    if (_267)
+    bool _268 = (!askLuma) || lumaReady;
+    bool _275;
+    if (_268)
     {
-        _274 = (!askRed) || redReady;
+        _275 = (!askRed) || redReady;
     }
     else
     {
-        _274 = _267;
+        _275 = _268;
     }
-    bool go = _274;
+    bool go = _275;
     bool grantUp = askUp && go;
     bool grantDown = askDown && go;
     if (grantUp || grantDown)
@@ -146,17 +146,17 @@ void oscillux_limiter_grant_inner()
         deficit = (grantUp && grantDown) ? 130050u : 65025u;
         credit = 0u;
     }
-    bool _296 = askRedUp && go;
-    bool _303;
-    if (_296)
+    bool _297 = askRedUp && go;
+    bool _304;
+    if (_297)
     {
-        _303 = (!askRedDown) || lastRedDown;
+        _304 = (!askRedDown) || lastRedDown;
     }
     else
     {
-        _303 = _296;
+        _304 = _297;
     }
-    bool grantRedUp = _303;
+    bool grantRedUp = _304;
     bool grantRedDown = (askRedDown && go) && (!grantRedUp);
     if (grantRedUp || grantRedDown)
     {

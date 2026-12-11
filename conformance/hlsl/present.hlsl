@@ -144,6 +144,18 @@ float3 presentTonemap(float3 x)
     return clamp(c, 0.0f.xxx, 1.0f.xxx);
 }
 
+float presentVignette(float2 uv, float aspect, float strength)
+{
+    if (strength <= 0.0f)
+    {
+        return 1.0f;
+    }
+    float2 d = uv - 0.5f.xx;
+    float2 q = d * float2(aspect, 1.0f);
+    float r2 = dot(q, q) / (0.25f * ((aspect * aspect) + 1.0f));
+    return 1.0f - (clamp(strength, 0.0f, 1.0f) * clamp(r2, 0.0f, 1.0f));
+}
+
 float3 presentContrast(inout float3 c, float flo, float cap)
 {
     float3 param = c;
@@ -174,19 +186,19 @@ uint presentMix(inout uint h)
 uint3 presentHash(uint3 v)
 {
     uint param = v.x ^ 3984719162u;
-    uint _361 = presentMix(param);
-    uint param_1 = _361 ^ v.y;
-    uint _366 = presentMix(param_1);
-    uint param_2 = _366 ^ v.z;
-    uint _371 = presentMix(param_2);
-    uint k = _371;
+    uint _399 = presentMix(param);
+    uint param_1 = _399 ^ v.y;
+    uint _404 = presentMix(param_1);
+    uint param_2 = _404 ^ v.z;
+    uint _409 = presentMix(param_2);
+    uint k = _409;
     uint param_3 = k ^ 1653909030u;
-    uint _376 = presentMix(param_3);
+    uint _414 = presentMix(param_3);
     uint param_4 = k ^ 3194173762u;
-    uint _381 = presentMix(param_4);
+    uint _419 = presentMix(param_4);
     uint param_5 = k ^ 2843374441u;
-    uint _386 = presentMix(param_5);
-    return uint3(_376, _381, _386);
+    uint _424 = presentMix(param_5);
+    return uint3(_414, _419, _424);
 }
 
 float presentUnit(uint h)
@@ -197,31 +209,31 @@ float presentUnit(uint h)
 float presentDither(float v, float levels, float tri, float rect)
 {
     float q = v * levels;
-    bool _403 = q < 0.0009765625f;
-    bool _411;
-    if (!_403)
+    bool _441 = q < 0.0009765625f;
+    bool _449;
+    if (!_441)
     {
-        _411 = q > (levels - 0.0009765625f);
+        _449 = q > (levels - 0.0009765625f);
     }
     else
     {
-        _411 = _403;
+        _449 = _441;
     }
-    if (_411)
+    if (_449)
     {
-        return (q < 1.0f) ? 0.0f : 1.0f;
+        return (q < (0.5f * levels)) ? 0.0f : 1.0f;
     }
-    bool _420 = q < 1.0f;
-    bool _428;
-    if (!_420)
+    bool _460 = q < 1.0f;
+    bool _468;
+    if (!_460)
     {
-        _428 = q > (levels - 1.0f);
+        _468 = q > (levels - 1.0f);
     }
     else
     {
-        _428 = _420;
+        _468 = _460;
     }
-    float r = _428 ? rect : tri;
+    float r = _468 ? rect : tri;
     return clamp(floor((q + 0.5f) + (pu_post0.w * r)), 0.0f, levels) / levels;
 }
 
@@ -247,7 +259,7 @@ void oscillux_present_inner()
     float wMotion = 0.0f;
     float wFlash = 0.0f;
     int count = int(pu_overlay0.x);
-    float _655;
+    float _695;
     for (int i = 0; i < 8; i++)
     {
         if (i >= count)
@@ -265,13 +277,13 @@ void oscillux_present_inner()
         }
         if (shape.y > 0.0f)
         {
-            _655 = clamp(d / shape.y, 0.0f, 1.0f);
+            _695 = clamp(d / shape.y, 0.0f, 1.0f);
         }
         else
         {
-            _655 = float(d > 0.0f);
+            _695 = float(d > 0.0f);
         }
-        float t = _655;
+        float t = _695;
         float edge = (t * t) * (3.0f - (2.0f * t));
         float w = shape.z * (1.0f - edge);
         float mode = shape.w;
@@ -340,31 +352,35 @@ void oscillux_present_inner()
     float3 param_19 = x;
     float l = presentLum(param_19);
     float mx = max(x.x, max(x.y, x.z));
-    float _863;
+    float _903;
     if (mx > 9.9999997473787516355514526367188e-05f)
     {
-        _863 = clamp((mx - min(x.x, min(x.y, x.z))) / mx, 0.0f, 1.0f);
+        _903 = clamp((mx - min(x.x, min(x.y, x.z))) / mx, 0.0f, 1.0f);
     }
     else
     {
-        _863 = 1.0f;
+        _903 = 1.0f;
     }
-    float chroma = _863;
+    float chroma = _903;
     x = max(l.xxx + ((x - l.xxx) * (pu_present0.x + ((pu_present0.w * (1.0f - chroma)) * (1.0f - chroma)))), 0.0f.xxx);
     float3 param_20 = x;
     float3 c = presentTonemap(param_20);
     float3 param_21 = c;
     c = lerp(c, presentLum(param_21).xxx, wDesat.xxx);
+    float2 param_22 = vUV;
+    float param_23 = aspect;
+    float param_24 = pu_post1.y;
+    c *= presentVignette(param_22, param_23, param_24);
     float4 h = uH.Load(int3(int2(gl_FragCoord.xy), 0));
     if (h.w > 0.5f)
     {
         float keep = max(pu_overlay1.y, pu_overlay2.x * wMotion);
         float stepMax = min(pu_overlay1.z, lerp(1.0f, pu_overlay2.y, wFlash));
         c = lerp(c, h.xyz, keep.xxx);
-        float3 param_22 = c;
-        float y = presentLum(param_22);
-        float3 param_23 = h.xyz;
-        float yh = presentLum(param_23);
+        float3 param_25 = c;
+        float y = presentLum(param_25);
+        float3 param_26 = h.xyz;
+        float yh = presentLum(param_26);
         float hi = yh + stepMax;
         float lo = yh - stepMax;
         if (y > hi)
@@ -379,42 +395,43 @@ void oscillux_present_inner()
             }
         }
     }
-    float3 param_24 = c;
-    float param_25 = flo;
-    float param_26 = cap;
-    float3 _1010 = presentContrast(param_24, param_25, param_26);
-    float3 visual = _1010;
+    float3 param_27 = c;
+    float param_28 = flo;
+    float param_29 = cap;
+    float3 _1060 = presentContrast(param_27, param_28, param_29);
+    float3 visual = _1060;
     float height = pu_overlay3.y;
     uint2 px = uint2(max(vUV * float2(height * aspect, height), 0.0f.xx));
     uint frame = uint(max(pu_post1.x, 0.0f));
-    uint3 param_27 = uint3(px, frame);
-    uint3 hd = presentHash(param_27);
+    uint3 param_30 = uint3(px, frame);
+    uint3 hd = presentHash(param_30);
     float grain = pu_post0.z * (1.0f - pu_overlay3.z);
     if (grain > 0.0f)
     {
-        uint3 param_28 = uint3(px, frame ^ 2654435769u);
-        uint3 hg = presentHash(param_28);
-        uint param_29 = hg.x;
-        uint param_30 = hg.y;
-        c = clamp(c * (1.0f + (grain * ((presentUnit(param_29) + presentUnit(param_30)) - 1.0f))), 0.0f.xxx, 1.0f.xxx);
+        uint3 param_31 = uint3(px, frame ^ 2654435769u);
+        uint3 hg = presentHash(param_31);
+        uint param_32 = hg.x;
+        uint param_33 = hg.y;
+        c = clamp(c * (1.0f + (grain * ((presentUnit(param_32) + presentUnit(param_33)) - 1.0f))), 0.0f.xxx, 1.0f.xxx);
     }
-    float3 _1082;
+    float3 _1132;
     if (grain > 0.0f)
     {
-        float3 param_31 = c;
-        float param_32 = flo;
-        float param_33 = cap;
-        float3 _1091 = presentContrast(param_31, param_32, param_33);
-        _1082 = _1091;
+        float3 param_34 = c;
+        float param_35 = flo;
+        float param_36 = cap;
+        float3 _1141 = presentContrast(param_34, param_35, param_36);
+        _1132 = _1141;
     }
     else
     {
-        _1082 = visual;
+        _1132 = visual;
     }
-    float3 s = _1082;
+    float3 s = _1132;
     float3 lo3 = s * 12.9200000762939453125f;
-    float3 hi3 = (pow(s, 0.4166666567325592041015625f.xxx) * 1.05499994754791259765625f) - 0.054999999701976776123046875f.xxx;
-    float3 e = lerp(hi3, lo3, float3(bool3(s.x <= 0.003130800090730190277099609375f.xxx.x, s.y <= 0.003130800090730190277099609375f.xxx.y, s.z <= 0.003130800090730190277099609375f.xxx.z)));
+    float3 hi3 = (pow(max(s, 0.003130800090730190277099609375f.xxx), 0.4166666567325592041015625f.xxx) * 1.05499994754791259765625f) - 0.054999999701976776123046875f.xxx;
+    bool3 _1167 = bool3(s.x <= 0.003130800090730190277099609375f.xxx.x, s.y <= 0.003130800090730190277099609375f.xxx.y, s.z <= 0.003130800090730190277099609375f.xxx.z);
+    float3 e = float3(_1167.x ? lo3.x : hi3.x, _1167.y ? lo3.y : hi3.y, _1167.z ? lo3.z : hi3.z);
     float levels = pu_overlay0.w;
     if (levels > 0.0f)
     {
@@ -426,44 +443,44 @@ void oscillux_present_inner()
         {
             if (dark)
             {
-                e = ceil(e * levels) / levels.xxx;
+                e = min(ceil(e * levels) / levels.xxx, 1.0f.xxx);
             }
             else
             {
                 if (pu_post0.w > 0.0f)
                 {
-                    uint param_34 = hd.x;
-                    uint param_35 = hd.y;
-                    float tri = (presentUnit(param_34) + presentUnit(param_35)) - 1.0f;
-                    uint param_36 = hd.x;
-                    float rect = presentUnit(param_36) - 0.5f;
-                    float param_37 = e.x;
-                    float param_38 = levels;
-                    float param_39 = tri;
-                    float param_40 = rect;
-                    float param_41 = e.y;
-                    float param_42 = levels;
-                    float param_43 = tri;
-                    float param_44 = rect;
-                    float param_45 = e.z;
-                    float param_46 = levels;
-                    float param_47 = tri;
-                    float param_48 = rect;
-                    e = float3(presentDither(param_37, param_38, param_39, param_40), presentDither(param_41, param_42, param_43, param_44), presentDither(param_45, param_46, param_47, param_48));
+                    uint param_37 = hd.x;
+                    uint param_38 = hd.y;
+                    float tri = (presentUnit(param_37) + presentUnit(param_38)) - 1.0f;
+                    uint param_39 = hd.x;
+                    float rect = presentUnit(param_39) - 0.5f;
+                    float param_40 = e.x;
+                    float param_41 = levels;
+                    float param_42 = tri;
+                    float param_43 = rect;
+                    float param_44 = e.y;
+                    float param_45 = levels;
+                    float param_46 = tri;
+                    float param_47 = rect;
+                    float param_48 = e.z;
+                    float param_49 = levels;
+                    float param_50 = tri;
+                    float param_51 = rect;
+                    e = float3(presentDither(param_40, param_41, param_42, param_43), presentDither(param_44, param_45, param_46, param_47), presentDither(param_48, param_49, param_50, param_51));
                 }
             }
         }
     }
-    float _1206;
+    float _1257;
     if (light || dark)
     {
-        _1206 = 1.0f;
+        _1257 = 1.0f;
     }
     else
     {
-        _1206 = pu_overlay3.x;
+        _1257 = pu_overlay3.x;
     }
-    float alpha = _1206;
+    float alpha = _1257;
     if (pu_overlay1.w > 0.5f)
     {
         e *= alpha;

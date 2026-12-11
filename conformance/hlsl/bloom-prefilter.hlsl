@@ -97,9 +97,14 @@ float3 bloomDown(float2 uv, float2 t, bool karis)
 
 float3 bloomKnee(float3 c, float threshold, float knee)
 {
+    if (threshold <= 0.0f)
+    {
+        return max(c, 0.0f.xxx);
+    }
+    float k = min(knee, threshold);
     float br = max(c.x, max(c.y, c.z));
-    float soft = clamp((br - threshold) + knee, 0.0f, 2.0f * knee);
-    soft = (soft * soft) / ((4.0f * knee) + 9.9999997473787516355514526367188e-06f);
+    float soft = clamp((br - threshold) + k, 0.0f, 2.0f * k);
+    soft = (soft * soft) / ((4.0f * k) + 9.9999997473787516355514526367188e-06f);
     return c * (max(soft, br - threshold) / max(br, 9.9999997473787516355514526367188e-06f));
 }
 

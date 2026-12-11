@@ -149,7 +149,7 @@ void oscillux_limiter_cells_inner()
                 }
                 if (_336)
                 {
-                    over = 1u;
+                    over |= (1u << uint((4 * j_1) + i_2));
                 }
             }
         }
