@@ -27,6 +27,11 @@ Keep docs in `README.md`, `CONTRIBUTING.md`, `LICENSING.md`, `docs/`, `openspec/
 When this repository is checked out inside the Beamfall multi-repo workspace, also follow that
 workspace's `DOCUMENTATION-GOVERNANCE.md` before adding, moving or archiving a doc.
 
+## Corvint context
+
+Before editing, read `corvint context "<task>"` or `corvint impact <path>...`; before choosing tests,
+run `corvint affected --base <origin/main sha>`. **Verify:** `make gate`.
+
 ## Gate
 
 `make gate` is the merge gate. Run it on the exact head before merging. While iterating, run the
