@@ -73,6 +73,8 @@ msl `118863e5ab51463361980ee7a265fc7c3b4447222ce75178936d9ca02d68f4a4`, glsl300
 ## Deferred
 
 - HLSL compiler validation with DXC/FXC (OSC-0024 residual): needs a Windows host.
-- WebGL2 present pass vs model (the web leg of the parity row) is not compared by a check yet;
-  the limiter's WebGL2 leg is (`limiter-check`).
+- WebGL2 present pass vs model (the web leg of the parity row): closed by the CORE-0129 follow-up.
+  `make present-v2-check` now renders the ramp, gradient and ends through the GLSL ES 3.00 pass in
+  the pinned Playwright Chromium and holds every code to at most 1 from the model (SwiftShader,
+  2026-12-11: ramps 0 codes, dithered gradient max 1 code on 1 of 368640 channels, ends exact).
 - 1/255 parity with the retired upstream chain: not a target (see above), owner decision.

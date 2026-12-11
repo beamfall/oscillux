@@ -284,17 +284,18 @@ gate: overlay-vectors-check
 # present-v2-check (CORE-0108, openspec/changes/present-pass-v2/): the present pass's hue error
 # on a saturated-colour ramp and the banding of a dark gradient, v1 against v2, first through the
 # standard-library colour-path model (with present.glsl's fingerprints, the post block and the
-# bloom graph), then through the real pass on Metal, every code compared with the model (required
-# on macOS, skipped elsewhere). present-v2-gpu adds the 1080p chain timing and writes contact
+# bloom graph), then through the real pass on WebGL2 (the GLSL ES 3.00 leg in the pinned Playwright
+# Chromium, every host; CORE-0129) and on Metal (required on macOS, skipped elsewhere), every code
+# compared with the model. present-v2-gpu adds the 1080p chain timing and writes contact
 # sheets to out/present-v2; not part of gate (GPU timing depends on the machine's load).
 .PHONY: present-v2-check present-v2-gpu
-present-v2-check:
+present-v2-check: tools/shader/node_modules
 	node tools/shader/test-present-v2.mjs
 	$(SHADER_PATH)node tools/shader/present-v2-check.mjs
 
 gate: present-v2-check
 
-present-v2-gpu:
+present-v2-gpu: tools/shader/node_modules
 	$(SHADER_PATH)node tools/shader/present-v2-check.mjs --timing --evidence out/present-v2 $(PRESENT_V2_ARGS)
 
 # Optional: verify needs the pinned glslangValidator and spirv-cross (tools/shader/provision.mjs)

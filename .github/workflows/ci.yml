@@ -220,7 +220,7 @@ jobs:
           set +e
           (
             node tools/shader/test-present-v2.mjs &&
-            node tools/shader/present-v2-check.mjs &&
+            node tools/shader/present-v2-check.mjs --no-webgl &&
             node -e "Promise.all([import('./tools/shader/present.mjs'), import('./tools/shader/cdg-layer.mjs')]).then(([m, c]) => { m.presentMSL(); m.presentMSL({ layer: c.cdgPresentLayer() }); for (const s of m.BLOOM_STAGES) m.bloomMSL(s); console.log('present + cdg layer + bloom MSL ABI: PASS'); })"
           ) >"$log" 2>&1
           rc=$?

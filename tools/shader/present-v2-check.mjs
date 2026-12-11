@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// GPU leg of the present pass v2 checks (CORE-0108). Renders the saturated-colour ramp and the
+// GPU legs of the present pass v2 checks (CORE-0108). Renders the saturated-colour ramp and the
 // dark gradient of present-model.mjs through the real present pass, v1 (the 532a4f4
 // shaders/present/present.glsl, kept as conformance/present/present-v1.glsl) and v2 (the working
-// tree), on Metal
-// (present-v2-metal.swift), and measures:
+// tree), on two legs: WebGL2 (the GLSL ES 3.00 pass, presentGLSL300, in the pinned Playwright
+// Chromium; CORE-0129) and Metal (present-v2-metal.swift). Each leg is measured on its own:
 //
 //   hue      the max hue error on 8-bit codes over the ramp, v1 and v2 (no dither)
 //   banding  the dark gradient's longest single-code run and visible step, v1 and v2 (dither 1)
@@ -15,11 +15,15 @@
 //            aberration, grain and dither on (median and p95 of --iterations after 20 warm-up)
 //
 // and fails on present-model.mjs's LIMITS (chainMs only with --timing). --evidence DIR writes
-// the before/after contact sheet and crops of a synthetic HDR scene there. Off macOS it prints the
-// skip and exits 0. On macOS the Metal leg is required: a missing swift or Metal device fails.
+// the before/after contact sheet and crops of a synthetic HDR scene there (Metal leg).
+// The WebGL2 leg runs on every host. By default Chromium renders with SwiftShader
+// (--enable-unsafe-swiftshader); --gpu asks for the hardware backend (ANGLE on Metal on macOS).
+// Timing and the evidence scene are Metal only. The WebGL2 leg is required unless --no-webgl
+// (hosted CI, which installs no Playwright). Off macOS the Metal leg is skipped with a note; on
+// macOS it is required: a missing swift or Metal device fails.
 //
-//   node tools/shader/present-v2-check.mjs [--timing] [--iterations N] [--evidence DIR]
-//                                          [--v1 FILE] [--json FILE]
+//   node tools/shader/present-v2-check.mjs [--gpu | --no-webgl] [--timing] [--iterations N]
+//                                          [--evidence DIR] [--v1 FILE] [--json FILE]
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -33,13 +37,16 @@ import {
 } from './present-model.mjs';
 import {
   BLOOM_BLOCK_SIZE, BLOOM_LEVELS, PRESENT_FUNCTION, PRESENT_HEAD, PRESENT_POST_OFFSET,
-  bloomFunction, bloomLevelSize, bloomMSL, presentBlockSize, presentBloom, presentMSL, presentPost,
+  bloomFunction, bloomLevelSize, bloomMSL, presentBlockSize, presentBloom, presentGLSL300, presentMSL, presentPost,
 } from './present.mjs';
+import { VERTEX_300 } from './wrap.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
 const { values: opts } = parseArgs({
   options: {
+    gpu: { type: 'boolean', default: false },
+    'no-webgl': { type: 'boolean', default: false },
     timing: { type: 'boolean', default: false },
     iterations: { type: 'string', default: '200' },
     evidence: { type: 'string' },
@@ -128,6 +135,18 @@ function presentPass(program, size, a, post, bloom) {
   };
 }
 const SIZES = { R: [RW, RH], G: [GW, GH], E: [EW, EH], S: [SW, SH] };
+const INPUTS = { R: 'ramp', G: 'gradient', E: 'ends' };
+const INPUT_IMAGES = { ramp: rampImage, gradient: gradientImage, ends: endsImage };
+
+// The measured runs, on every leg: [name, program, size, post settings]. Each is one present of
+// the size's input into a fresh target with a zero history.
+const MEASURED = [
+  ['ramp-v1', 'v1', 'R', {}],
+  ['ramp-v2', 'v2', 'R', {}],
+  ['gradient-v1', 'v1', 'G', {}],
+  ['gradient-v2', 'v2', 'G', { dither: 1 }],
+  ['ends-v2', 'v2', 'E', { dither: 1, frame: 5 }],
+];
 
 function chainPasses() {
   const passes = [];
@@ -170,13 +189,8 @@ function render(dir) {
   const out = name => join(dir, `${name}.out`);
   const once = (name, passes, read) => ({ name, warmup: 0, iterations: 1, passes, read: read.map(([texture, o]) => ({ texture, out: out(o) })) });
   const timed = (name, passes, read) => ({ ...once(name, passes, read), warmup: opts.timing ? WARMUP : 0, iterations: opts.timing ? ITERATIONS : 1 });
-  const runs = [
-    once('ramp-v1', [presentPass('v1', 'R', 'ramp', {})], [['outR', 'ramp-v1']]),
-    once('ramp-v2', [presentPass('v2', 'R', 'ramp', {})], [['outR', 'ramp-v2']]),
-    once('gradient-v1', [presentPass('v1', 'G', 'gradient', {})], [['outG', 'gradient-v1']]),
-    once('gradient-v2', [presentPass('v2', 'G', 'gradient', { dither: 1 })], [['outG', 'gradient-v2']]),
-    once('ends-v2', [presentPass('v2', 'E', 'ends', { dither: 1, frame: 5 })], [['outE', 'ends-v2']]),
-  ];
+  const runs = MEASURED.map(([name, program, size, post]) =>
+    once(name, [presentPass(program, size, INPUTS[size], post)], [[`out${size}`, name]]));
   if (scene) {
     runs.push(timed('scene-v1', [presentPass('v1', 'S', 'scene', {})], [['outS', 'scene-v1']]));
     runs.push(timed('scene-v2', [presentPass('v2', 'S', 'scene', { dither: 1, frame: 7 })], [['outS', 'scene-v2']]));
@@ -189,6 +203,124 @@ function render(dir) {
   const images = {};
   for (const r of runs) for (const x of r.read) images[x.out.slice(dir.length + 1, -4)] = read(x.out.slice(dir.length + 1, -4));
   return { ...reply, images };
+}
+
+// ---------- WebGL2 leg ----------
+
+// Runs in the page: draws each run through the GLSL ES 3.00 pass as the web host draws it (an
+// RGBA8 colour target and an RGBA16F history target, the inputs RGBA16F with the linear clamp
+// sampler, as the Metal leg binds them) and returns the colour target's codes, rows top-down.
+function webglPage({ vertex, shaders, inputs, runs, blockSize }) {
+  const fromB64 = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+  const toB64 = u8 => {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  const gl = document.createElement('canvas').getContext('webgl2', { antialias: false });
+  if (!gl) return { fatal: 'no webgl2' };
+  if (!gl.getExtension('EXT_color_buffer_float')) return { fatal: 'no EXT_color_buffer_float' };
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const compile = (type, src) => {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    return sh;
+  };
+  const vs = compile(gl.VERTEX_SHADER, vertex);
+  const programs = {};
+  for (const [name, src] of Object.entries(shaders)) {
+    const p = gl.createProgram();
+    gl.attachShader(p, vs); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, src));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`${name}: ${gl.getProgramInfoLog(p)}`);
+    gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, 'PresentBlock'), 0);
+    gl.useProgram(p);
+    ['uA', 'uB', 'uH'].forEach((n, i) => gl.uniform1i(gl.getUniformLocation(p, n), i));
+    gl.uniform1i(gl.getUniformLocation(p, 'uBloom'), 4);
+    programs[name] = p;
+  }
+  const texture = (internal, w, h, format, type, data = null) => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  };
+  // Input rows are stored top-down; VERTEX_300's vUV has its origin top-left, so row y of the
+  // upload is the row the pass sees at vUV.y = (y + 0.5) / h.
+  const inputTex = Object.fromEntries(Object.entries(inputs).map(([k, { w, h, data }]) =>
+    [k, texture(gl.RGBA16F, w, h, gl.RGBA, gl.FLOAT, new Float32Array(fromB64(data).buffer))]));
+  const quad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const ubo = gl.createBuffer();
+  gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
+  gl.bufferData(gl.UNIFORM_BUFFER, blockSize, gl.DYNAMIC_DRAW);
+  const images = {};
+  for (const run of runs) {
+    const { w, h } = inputs[run.input];
+    const color = texture(gl.RGBA8, w, h, gl.RGBA, gl.UNSIGNED_BYTE);
+    const hist = texture(gl.RGBA16F, w, h, gl.RGBA, gl.HALF_FLOAT);
+    const zero = texture(gl.RGBA16F, w, h, gl.RGBA, gl.HALF_FLOAT);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, hist, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return { fatal: `${run.name}: framebuffer incomplete` };
+    gl.useProgram(programs[run.program]);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, fromB64(run.block));
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
+    const a = inputTex[run.input];
+    [a, a, zero, null, a].forEach((t, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); });
+    gl.viewport(0, 0, w, h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const px = new Uint8Array(w * h * 4);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    // readPixels rows are bottom-up; the metrics read rows top-down, as the Metal leg returns them.
+    const top = new Uint8Array(px.length);
+    for (let r = 0; r < h; r++) top.set(px.subarray(r * w * 4, (r + 1) * w * 4), (h - 1 - r) * w * 4);
+    images[run.name] = toB64(top);
+    for (const t of [color, hist, zero]) gl.deleteTexture(t);
+    gl.deleteFramebuffer(fbo);
+  }
+  const error = gl.getError();
+  if (error) return { fatal: `GL error 0x${error.toString(16)}` };
+  return { renderer, images };
+}
+
+async function renderWebGL() {
+  const v1Source = readFileSync(resolve(ROOT, opts.v1), 'utf8');
+  const b64 = f => Buffer.from(f.buffer, f.byteOffset, f.byteLength).toString('base64');
+  const inputs = Object.fromEntries(Object.entries(INPUTS).map(([size, name]) => {
+    const [w, h] = SIZES[size];
+    return [name, { w, h, data: b64(INPUT_IMAGES[name]()) }];
+  }));
+  const runs = MEASURED.map(([name, program, size, post]) =>
+    ({ name, program, input: INPUTS[size], block: b64(presentBlock(...SIZES[size], post)) }));
+  const args = [...(opts.gpu ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--enable-unsafe-swiftshader']), '--mute-audio'];
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ args });
+  try {
+    const page = await browser.newPage();
+    const reply = await page.evaluate(webglPage, {
+      vertex: VERTEX_300, shaders: { v1: presentGLSL300({ source: v1Source }), v2: presentGLSL300() },
+      inputs, runs, blockSize: presentBlockSize(),
+    });
+    if (reply.fatal) return { skipped: reply.fatal };
+    const images = Object.fromEntries(Object.entries(reply.images).map(([k, v]) => [k, new Uint8Array(Buffer.from(v, 'base64'))]));
+    return { device: reply.renderer, images };
+  } finally {
+    await browser.close();
+  }
 }
 
 // ---------- Metrics ----------
@@ -273,83 +405,105 @@ function writeEvidence(dir, images) {
 
 // ---------- Main ----------
 
-// Off macOS the Metal leg cannot run, so it is skipped. On macOS (the gate host) it is required.
-if (process.platform !== 'darwin') {
-  console.log(`present-v2-check: Metal skipped (${process.platform} host, Metal is macOS only)`);
-  process.exit(0);
-}
-if (spawnSync('swift', ['--version'], { stdio: 'ignore' }).error) {
-  console.error('present-v2-check: FAIL swift not on PATH; the Metal leg is required on macOS');
-  process.exit(1);
-}
-const result = withTempDir('present-v2-check', render);
-if (result.skipped) {
-  console.error(`present-v2-check: FAIL Metal leg did not run (${result.skipped}); it is required on macOS`);
-  process.exit(1);
-}
-const { images } = result;
-const fail = [];
-const report = { device: result.device, v1: opts.v1, limits: LIMITS };
-
-const r1 = rampCodes(images['ramp-v1']), r2 = rampCodes(images['ramp-v2']);
-const rampIn = ramp.map(r => r.x.map(roundHalf));
-report.hue = {
-  v1: hueError(ramp, r1, { levels: 255 }),
-  v2: hueError(ramp, r2, { levels: 255 }),
-};
-report.model = {
-  rampV1: agreement(r1, rampIn.map(x => presentPixel(x, { version: 1 }))),
-  rampV2: agreement(r2, rampIn.map(x => presentPixel(x, { version: 2 }))),
-};
-for (const v of ['v1', 'v2']) delete report.hue[v].worst;
-
-const g1 = gradientRows(images['gradient-v1']), g2 = gradientRows(images['gradient-v2']);
-report.banding = { v1: banding(g1, ideal), v2: banding(g2, ideal) };
-const gWant = (version, dither) => g1.map((row, y) => row.map((_, x) => {
-  const v = roundHalf(gradientValue(x));
-  return presentPixel([v, v, v], { version, dither, px: x, py: y })[0];
-}));
-const flat = rows => rows.flat().map(v => [v]);
-report.model.gradientV1 = agreement(flat(g1), flat(gWant(1, 0)));
-report.model.gradientV2 = agreement(flat(g2), flat(gWant(2, 1)));
-
-let endsOff = 0;
-const ends = images['ends-v2'];
-for (let i = 0; i < EW * EH; i++) {
-  const want = i % EW < EW / 2 ? 0 : 255;
-  for (let c = 0; c < 3; c++) if (ends[i * 4 + c] !== want) endsOff++;
-}
-report.ends = { differing: endsOff, of: EW * EH * 3 };
-if (endsOff) fail.push(`${endsOff} black or white channel(s) off 0 or 255 under the dither`);
-
-const h2 = report.hue.v2, b2 = report.banding.v2;
-if (!(report.hue.v1.max > 20)) fail.push(`the hue metric no longer sees v1's shift (${report.hue.v1.max})`);
-if (h2.max > LIMITS.hueCodes) fail.push(`v2 hue error on codes ${h2.max.toFixed(3)} > ${LIMITS.hueCodes} degrees`);
-if (h2.counted < ramp.length * 0.6) fail.push(`only ${h2.counted} ramp entries counted`);
-if (b2.localStep > LIMITS.bandStep) fail.push(`v2 dithered step ${b2.localStep.toFixed(3)} > ${LIMITS.bandStep} codes`);
-if (b2.maxRun > LIMITS.bandRun) fail.push(`v2 dithered run ${b2.maxRun} > ${LIMITS.bandRun} px`);
-for (const [k, a] of Object.entries(report.model)) if (a.maxCodes > 1) fail.push(`${k}: GPU and model ${a.maxCodes} codes apart`);
-
-if (opts.timing) {
-  report.timing = {
-    what: `GPU time of one command buffer (gpuEndTime - gpuStartTime), ${SW}x${SH}, ${WARMUP} warm-up then ${ITERATIONS} iterations, on ${result.device}`,
-    runs: Object.fromEntries(result.runs.filter(r => r.name.startsWith('scene')).map(r => [r.name, stats(r.gpuMs)])),
+// The hue, banding, ends and model measurements of one leg's images; failures are prefixed with
+// the leg.
+function measure(leg, images, fail) {
+  const out = {};
+  const r1 = rampCodes(images['ramp-v1']), r2 = rampCodes(images['ramp-v2']);
+  const rampIn = ramp.map(r => r.x.map(roundHalf));
+  out.hue = {
+    v1: hueError(ramp, r1, { levels: 255 }),
+    v2: hueError(ramp, r2, { levels: 255 }),
   };
-  const chain = report.timing.runs['scene-v2-chain'];
-  if (chain.median > LIMITS.chainMs) fail.push(`chain median ${chain.median.toFixed(3)} ms > ${LIMITS.chainMs} ms`);
+  out.model = {
+    rampV1: agreement(r1, rampIn.map(x => presentPixel(x, { version: 1 }))),
+    rampV2: agreement(r2, rampIn.map(x => presentPixel(x, { version: 2 }))),
+  };
+  for (const v of ['v1', 'v2']) delete out.hue[v].worst;
+
+  const g1 = gradientRows(images['gradient-v1']), g2 = gradientRows(images['gradient-v2']);
+  out.banding = { v1: banding(g1, ideal), v2: banding(g2, ideal) };
+  const gWant = (version, dither) => g1.map((row, y) => row.map((_, x) => {
+    const v = roundHalf(gradientValue(x));
+    return presentPixel([v, v, v], { version, dither, px: x, py: y })[0];
+  }));
+  const flat = rows => rows.flat().map(v => [v]);
+  out.model.gradientV1 = agreement(flat(g1), flat(gWant(1, 0)));
+  out.model.gradientV2 = agreement(flat(g2), flat(gWant(2, 1)));
+
+  let endsOff = 0;
+  const ends = images['ends-v2'];
+  for (let i = 0; i < EW * EH; i++) {
+    const want = i % EW < EW / 2 ? 0 : 255;
+    for (let c = 0; c < 3; c++) if (ends[i * 4 + c] !== want) endsOff++;
+  }
+  out.ends = { differing: endsOff, of: EW * EH * 3 };
+  const bad = m => fail.push(`${leg}: ${m}`);
+  if (endsOff) bad(`${endsOff} black or white channel(s) off 0 or 255 under the dither`);
+
+  const h2 = out.hue.v2, b2 = out.banding.v2;
+  if (!(out.hue.v1.max > 20)) bad(`the hue metric no longer sees v1's shift (${out.hue.v1.max})`);
+  if (h2.max > LIMITS.hueCodes) bad(`v2 hue error on codes ${h2.max.toFixed(3)} > ${LIMITS.hueCodes} degrees`);
+  if (h2.counted < ramp.length * 0.6) bad(`only ${h2.counted} ramp entries counted`);
+  if (b2.localStep > LIMITS.bandStep) bad(`v2 dithered step ${b2.localStep.toFixed(3)} > ${LIMITS.bandStep} codes`);
+  if (b2.maxRun > LIMITS.bandRun) bad(`v2 dithered run ${b2.maxRun} > ${LIMITS.bandRun} px`);
+  for (const [k, a] of Object.entries(out.model)) if (a.maxCodes > 1) bad(`${k}: GPU and model ${a.maxCodes} codes apart`);
+  return out;
 }
-if (opts.evidence) writeEvidence(resolve(opts.evidence), images);
-if (opts.json) writeFileSync(opts.json, `${JSON.stringify(report, null, 2)}\n`);
 
 const f = (v, d = 3) => v.toFixed(d);
-console.log(`present-v2-check on ${result.device}`);
-console.log(`  hue error on codes (max/mean, degrees): v1 ${f(report.hue.v1.max)}/${f(report.hue.v1.mean)}  v2 ${f(h2.max)}/${f(h2.mean)}  (${h2.counted}/${ramp.length} counted)`);
-console.log(`  banding (max run px, step codes): v1 ${report.banding.v1.maxRun}, ${f(report.banding.v1.localStep)}  v2 ${b2.maxRun}, ${f(b2.localStep)}`);
-console.log(`  ends: ${report.ends.differing}/${report.ends.of} black/white channels off`);
-for (const [k, a] of Object.entries(report.model)) console.log(`  model ${k}: max ${a.maxCodes} code(s), ${a.differing}/${a.of} differ`);
-if (report.timing) for (const [k, t] of Object.entries(report.timing.runs)) console.log(`  ${k}: median ${f(t.median)} ms, p95 ${f(t.p95)} ms, min ${f(t.min)} ms (n ${t.n})`);
+function print(leg, device, r) {
+  const h2 = r.hue.v2, b2 = r.banding.v2;
+  console.log(`present-v2-check ${leg} on ${device}`);
+  console.log(`  hue error on codes (max/mean, degrees): v1 ${f(r.hue.v1.max)}/${f(r.hue.v1.mean)}  v2 ${f(h2.max)}/${f(h2.mean)}  (${h2.counted}/${ramp.length} counted)`);
+  console.log(`  banding (max run px, step codes): v1 ${r.banding.v1.maxRun}, ${f(r.banding.v1.localStep)}  v2 ${b2.maxRun}, ${f(b2.localStep)}`);
+  console.log(`  ends: ${r.ends.differing}/${r.ends.of} black/white channels off`);
+  for (const [k, a] of Object.entries(r.model)) console.log(`  model ${k}: max ${a.maxCodes} code(s), ${a.differing}/${a.of} differ`);
+}
+
+const fail = [];
+const report = { v1: opts.v1, limits: LIMITS, legs: {} };
+
+// WebGL2: every host. A browser without WebGL2 or float render targets fails: the leg is required.
+const web = opts['no-webgl'] ? { off: true } : await renderWebGL();
+if (web.off) {
+  console.log('present-v2-check: WebGL2 skipped (--no-webgl)');
+} else if (web.skipped) {
+  fail.push(`webgl2: leg did not run (${web.skipped})`);
+} else {
+  report.legs.webgl2 = { device: web.device, ...measure('webgl2', web.images, fail) };
+  print('webgl2', web.device, report.legs.webgl2);
+}
+
+// Metal: off macOS it cannot run, so it is skipped. On macOS (the gate host) it is required.
+if (process.platform !== 'darwin') {
+  console.log(`present-v2-check: Metal skipped (${process.platform} host, Metal is macOS only)`);
+} else if (spawnSync('swift', ['--version'], { stdio: 'ignore' }).error) {
+  fail.push('metal: swift not on PATH; the Metal leg is required on macOS');
+} else {
+  const result = withTempDir('present-v2-check', render);
+  if (result.skipped) {
+    fail.push(`metal: leg did not run (${result.skipped}); it is required on macOS`);
+  } else {
+    const { images } = result;
+    const metal = report.legs.metal = { device: result.device, ...measure('metal', images, fail) };
+    if (opts.timing) {
+      metal.timing = {
+        what: `GPU time of one command buffer (gpuEndTime - gpuStartTime), ${SW}x${SH}, ${WARMUP} warm-up then ${ITERATIONS} iterations, on ${result.device}`,
+        runs: Object.fromEntries(result.runs.filter(r => r.name.startsWith('scene')).map(r => [r.name, stats(r.gpuMs)])),
+      };
+      const chain = metal.timing.runs['scene-v2-chain'];
+      if (chain.median > LIMITS.chainMs) fail.push(`metal: chain median ${chain.median.toFixed(3)} ms > ${LIMITS.chainMs} ms`);
+    }
+    if (opts.evidence) writeEvidence(resolve(opts.evidence), images);
+    print('metal', result.device, metal);
+    if (metal.timing) for (const [k, t] of Object.entries(metal.timing.runs)) console.log(`  ${k}: median ${f(t.median)} ms, p95 ${f(t.p95)} ms, min ${f(t.min)} ms (n ${t.n})`);
+  }
+}
+if (opts.json) writeFileSync(opts.json, `${JSON.stringify(report, null, 2)}\n`);
+
 if (fail.length) {
   for (const m of fail) console.error(`FAIL ${m}`);
   process.exit(1);
 }
-console.log('present-v2-check: ok');
+console.log(`present-v2-check: ok (${Object.keys(report.legs).join(', ')})`);

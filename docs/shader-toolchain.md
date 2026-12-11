@@ -352,9 +352,11 @@ grain off and uploads `trailDecay` 0. Hosts leave default host-test bloom, aberr
 `tools/shader/present-model.mjs` is a standard-library model of the colour path.
 `make present-v2-check` (in `make gate`) runs `test-present-v2.mjs` on the model and the shader
 source. It then runs `present-v2-check.mjs`, which renders a saturated-colour ramp, a dark
-gradient and the black and white ends through the real pass on Metal. That check requires the GPU to
-be at most 1 code from the model, a hue error of at most 2 degrees on codes, a banding step of at most 0.1
-codes and runs of at most 32 px. Without a Metal device it prints a skip. `make present-v2-gpu`
+gradient and the black and white ends through the real pass on two legs: WebGL2 (the GLSL ES 3.00
+pass in the pinned Playwright Chromium, SwiftShader by default, `--gpu` for the hardware backend) on
+every host, and Metal. Each leg must be at most 1 code from the model, with a hue error of at most 2
+degrees on codes, a banding step of at most 0.1 codes and runs of at most 32 px. Off macOS the Metal
+leg prints a skip; hosted CI passes `--no-webgl` because it installs no Playwright. `make present-v2-gpu`
 adds timing at 1920x1080 and writes contact sheets to `out/present-v2`.
 
 ## Commands
