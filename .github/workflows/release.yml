@@ -345,6 +345,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release create "${RELEASE_TAG}" "${RUNNER_TEMP}/release-out/"* \
             --title "Oscillux ${RELEASE_TAG}" \
