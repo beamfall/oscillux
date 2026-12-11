@@ -398,6 +398,24 @@ export function recent(s, u, deltaMs) {
   return s > 0 && deltaMs <= Math.fround(COVERAGE_MS) && (u - (s - 1) + UNITS) % UNITS <= RECENT_UNITS;
 }
 
+/** The direction each channel last changed in, as texel stamps w at unit u and directions firing
+ * now (texelFires) give it, at most one per channel: a channel firing now in bits 0..3 as
+ * texelFires, else its newest recent stamp in bits 4..7 (two of the same unit cancel). The two
+ * classes are netted apart, so a pixel that fell recently never offsets one rising now (CORE-3327). */
+export function latestDirections(now, w, u, deltaMs) {
+  let out = 0;
+  for (let c = 0; c < 4; c += 2) {
+    const n = (now >> c) & 3;
+    if (n) { out |= n << c; continue; }
+    const su = (w >> (4 * c)) & 15, sd = (w >> (4 * c + 4)) & 15;
+    const ru = recent(su, u, deltaMs), rd = recent(sd, u, deltaMs);
+    if (ru && rd) {
+      const au = (u - (su - 1) + UNITS) % UNITS, ad = (u - (sd - 1) + UNITS) % UNITS;
+      out |= (au < ad ? 1 : au > ad ? 2 : 0) << (c + 4);
+    } else out |= (ru ? 1 : rd ? 2 : 0) << (c + 4);
+  }
+  return out;
+}
 
 /** Display byte c scaled by k / 255, and a mixed k / 256 of the way to b: the steps a held pixel's
  * colour is searched along (createLimiter, dim). */
@@ -540,9 +558,14 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
   const originOver = new Uint8Array(BLOCKS);
   const osum = new Int32Array((BLOCKS_X + 1) * (BLOCKS_Y + 1));
   const cellOver = new Uint8Array(CELLS);
-  // Per cell and per sub-block: pixels changing in any channel and direction, now or recently.
+  // Per sub-block: pixels changing in any channel and direction, now or recently (the union), and
+  // per channel the pixels whose latest change rose and fell, firing now and recently apart
+  // (latestDirections). A sub-block's area is |rose - fell| summed over the channels and the two
+  // classes, at most the union: moving detail rises and falls in the same area at once and nets
+  // out; a whole area reversing does not (CORE-3327). A cell's area is the sum of its sub-blocks'.
   const area = new Int32Array(CELLS);
   const barea = new Int32Array(BLOCKS);
+  const bnet = new Int32Array(8 * BLOCKS);
   // Summed-area table of barea, (BLOCKS_X + 1) x (BLOCKS_Y + 1).
   const bsum = new Int32Array((BLOCKS_X + 1) * (BLOCKS_Y + 1));
   let lastRedDown = false;
@@ -574,6 +597,7 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     req.fill(0);
     area.fill(0);
     barea.fill(0);
+    bnet.fill(0);
     for (let y = 0; y < H; y++) {
       const by = rowBlock[y];
       for (let x = 0, p = y * W; x < W; x++, p++) {
@@ -584,10 +608,17 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
         for (let d = 0; d < 4; d++) rec |= recent((st >> (4 * d)) & 15, unit, deltaMs) ? 1 << d : 0;
         req[k] |= now | rec << 4;
         if (now || rec) {
-          area[(by >> 2) * GRID_X + (colBlock[x] >> 2)]++;
           barea[k]++;
+          const last = latestDirections(now, st, unit, deltaMs);
+          for (let d = 0; d < 8; d++) bnet[8 * k + d] += (last >> d) & 1;
         }
       }
+    }
+    for (let k = 0; k < BLOCKS; k++) {
+      let net = 0;
+      for (let j = 8 * k; j < 8 * k + 8; j += 2) net += Math.abs(bnet[j] - bnet[j + 1]);
+      barea[k] = Math.min(barea[k], net);
+      area[((k / BLOCKS_X) >> 2) * GRID_X + ((k % BLOCKS_X) >> 2)] += barea[k];
     }
     // Directions firing now, and the channels changed recently: when something fires now, a channel
     // firing nowhere but recent in the area is asked in one direction (up when it rose), so its own

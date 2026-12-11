@@ -10,6 +10,15 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+### Changed
+
+- The frame limiter counts a sub-block's net change of area luminance and red instead of every
+  pixel that changes, so moving detail that rises and falls in the same sub-block is no longer
+  held as a flash (CORE-3327). Hosts re-vendor the `rows` and `reduce` passes and `common.glsl`;
+  no binding or texture format changes. Reversing patterns finer than a sub-block, among them the
+  `red-pixel-checker-60hz` and `fine-checker-10hz` vectors, are no longer limited until a
+  regular-pattern rule lands (OpenSpec change `limiter-area-flash-measure`).
+
 ## [0.2.25] - 2026-12-10
 
 ### Added

@@ -67,6 +67,32 @@ bool limiterRecent(uint s, int unit, float deltaMs) {
     return s > 0u && deltaMs <= COVERAGE_MS && (unit - (int(s) - 1) + 15) % 15 <= 5;
 }
 
+// The direction each channel last changed in (limiter-model.mjs, latestDirections), at most one
+// per channel: a channel firing now in bits 0..3 as limiterFires, else its newest recent stamp in w
+// in bits 4..7 (two of the same unit cancel). The two classes are netted apart (CORE-3327).
+uint limiterLatest(uint now, uint w, int unit, float deltaMs) {
+    uint outBits = 0u;
+    for (int c = 0; c < 4; c += 2) {
+        uint n = (now >> uint(c)) & 3u;
+        if (n != 0u) {
+            outBits |= n << uint(c);
+            continue;
+        }
+        uint su = (w >> uint(4 * c)) & 15u;
+        uint sd = (w >> uint(4 * c + 4)) & 15u;
+        bool ru = limiterRecent(su, unit, deltaMs);
+        bool rd = limiterRecent(sd, unit, deltaMs);
+        if (ru && rd) {
+            int au = (unit - (int(su) - 1) + 15) % 15;
+            int ad = (unit - (int(sd) - 1) + 15) % 15;
+            outBits |= (au < ad ? 1u : au > ad ? 2u : 0u) << uint(c + 4);
+        } else {
+            outBits |= (ru ? 1u : rd ? 2u : 0u) << uint(c + 4);
+        }
+    }
+    return outBits;
+}
+
 // The audit counter's step on a tracker (extreme, distance, rising) for value v: returns
 // (extreme', distance', rising', change), change 1 rising, -1 falling, 0 none. A change of at least
 // stepSize whose darker side is below dark is a transition: against the direction from the extreme

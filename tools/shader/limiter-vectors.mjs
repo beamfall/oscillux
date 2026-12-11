@@ -61,7 +61,8 @@ export const CASES = [
   { name: 'red-linear-saturation-10hz', frames: 120, signal: { kind: 'square', hz: 10, on: [120, 50, 0], off: [0, 50, 120] } },
   // Red over a third of every sub-block: diluted in the block mean (CORE-1616).
   { name: 'red-stripes-10hz', frames: 90, signal: { kind: 'stripes', hz: 10, every: 3, width: 1, on: [110, 0, 0], off: K, bg: K } },
-  // One-pixel red checker inverting every frame: every 2x2 mean is constant (OSC-0030).
+  // One-pixel red checker inverting every frame: every 2x2 mean is constant (OSC-0030). Since
+  // CORE-3327 its sub-blocks net to nothing and it is not held (a known gap); the legs still match.
   { name: 'red-pixel-checker-60hz', frames: 90, width: 128, height: 72, signal: { kind: 'checker', hz: 30, size: [1 / 128, 1 / 72], on: [160, 0, 0], off: K } },
   { name: 'red-dark-10hz-half', frames: 90, signal: { kind: 'square', hz: 10, on: [200, 0, 0], off: [90, 0, 0], rect: [0, 0, 0.5, 1], bg: K } },
   { name: 'tv-half-field-10hz', frames: 120, geometry: 'tv', signal: { kind: 'square', hz: 10, on: W, off: K, rect: [0.25, 1 / 3, 0.6875, 13 / 18], bg: K } },
@@ -71,6 +72,7 @@ export const CASES = [
   { name: 'phone-field-10hz', frames: 90, geometry: 'phone', signal: { kind: 'square', hz: 10, on: W, off: K, rect: [0.25, 0.25, 0.5, 0.75], bg: K } },
   { name: 'checker-half-cell-10hz', frames: 120, signal: { kind: 'checker', hz: 10, size: [1 / 32, 1 / 18], on: W, off: K } },
   { name: 'odd-size-checker-10hz', frames: 90, width: 331, height: 193, signal: { kind: 'checker', hz: 10, size: [0.05, 0.07], on: W, off: G } },
+  // 4 px checker: not held since CORE-3327, as above.
   { name: 'fine-checker-10hz', frames: 90, width: 640, height: 360, signal: { kind: 'checker', hz: 10, size: [4 / 640, 4 / 360], on: W, off: K } },
   // limiter-dim-hold: a held pixel shows the input dimmed. Colours with no grey in them, over a
   // drifting background, so the legs agree on the scaled and raised colours.

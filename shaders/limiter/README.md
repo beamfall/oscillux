@@ -146,8 +146,8 @@ of the size shown. The entry point is `oscillux_limiter_<pass>`.
 
 | # | Pass | Size | Textures | Outputs |
 |---|---|---|---|---|
-| 1 | `rows` | 64 x frame height | `uFrame`, `uTrack` (previous), `uHist` (previous output) | `oR` = (count, directions firing now \| recent directions << 4, 0, 0): per sub-block column and pixel row, the pixels whose tracker fires now or fired within the coverage interval, in any channel and direction |
-| 2 | `reduce` | 64 x 36 | `uRows` | `oS`, the same layout summed over the sub-block; a sub-block requests each direction one of its pixels fires in now |
+| 1 | `rows` | 64 x frame height | `uFrame`, `uTrack` (previous), `uHist` (previous output) | `oR` = (count, directions firing now \| recent directions << 4, luma counts, red counts): per sub-block column and pixel row, the pixels whose tracker fires now or fired within the coverage interval, in any channel and direction, and in bytes 0 to 3 of `z` (luma) and `w` (red) those whose latest change in that channel rose now, fell now, rose recently and fell recently |
+| 2 | `reduce` | 64 x 36 | `uRows` | `oS` = (net area, directions, 0, 0) over the sub-block: \|rose - fell\| summed over channels and over now and recent, at most the count; a sub-block requests each direction one of its pixels fires in now |
 | 3 | `cells` | 16 x 9 | `uS` | `oC` = (count, requests, over origins, 0): the cell's pixel count, directions firing now and recent directions << 4, and with a sub-block window bit 4 j + i set when the window with its origin i sub-blocks right of and j below the cell's first counts more than the limit |
 | 4 | `windows` | 16 x 9 | `uC` | `oW` = (released sub-blocks, 0, 0, 0): bit 4 j + i set when the cell's sub-block i right of and j below its first lies inside no window that counts more than the limit; with cell windows all 16 bits clear when the cell lies inside one |
 | 5 | `grant` | 1 x 1 | `uC`, `uW`, `uG` (previous) | `oG` = (admitted bits \| held bits << 4 \| second luma token << 8 \| last red grant was down << 9 \| red refill remainder << 10, luma token deficit, red token deficit, luma credit) |
@@ -211,6 +211,14 @@ Pixels flash together whichever way and in whichever channel they change, so the
 count of pixels changing in any channel and direction; over the limit, every direction is over
 (WCAG's combined area; until v0.2.9 opposite-phase patches and adjacent luma and red patches
 passed, Codex rounds 12 and 13).
+
+Since CORE-3327 a sub-block counts the net change of its area luminance and red, not every pixel
+that changes: per channel, the pixels whose latest change rose less those that fell, firing now
+and recently apart, summed and at most the pixels changing. Moving detail rises and falls inside
+the same sub-block at once and nets out; a whole area reversing, a flash whose edge has moved, and
+opposite-phase patches of a sub-block or more do not. Reversing patterns finer than a sub-block
+net out too and are not limited until a regular-pattern rule lands (the change
+`limiter-area-flash-measure`).
 
 ## Flash measure
 
