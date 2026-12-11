@@ -284,11 +284,12 @@ test('a one-pixel checker reversing in place with a static column per sub-block 
   // regular, and every sub-block row nets to nothing.
   const centre = new Uint8Array(W);
   for (let i = 0; i < model.BLOCKS_X; i++) centre[(Math.floor(i * W / model.BLOCKS_X) + Math.floor((i + 1) * W / model.BLOCKS_X)) >> 1] = 1;
-  const { held } = runPaint(60, (t, x, y) => {
+  const { held, tiles } = runPaint(60, (t, x, y) => {
     const v = centre[x] ? 128 : (x + y + Math.floor(t / 3)) & 1 ? 255 : 0;
     return [v, v, v];
   });
   assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
 });
 
 test('a one-pixel checker with random row phases reversing in place is held (CORE-3327 r2)', () => {
@@ -296,11 +297,53 @@ test('a one-pixel checker with random row phases reversing in place is held (COR
   // 10 Hz: regular across, neither regular nor solid down its centre column.
   let seed = 3;
   const phase = Uint8Array.from({ length: H }, () => (((seed = (seed * 1103515245 + 12345) >>> 0) >>> 8) < 1 << 23 ? 0 : 1));
-  const { held } = runPaint(60, (t, x, y) => {
+  const { held, tiles } = runPaint(60, (t, x, y) => {
     const v = (x + phase[y] + Math.floor(t / 3)) & 1 ? 255 : 0;
     return [v, v, v];
   });
   assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
+});
+
+test('a one-pixel checker whose pixels reverse up to two frames apart is limited (CORE-3327 r3)', () => {
+  // The floor's own pattern reversing at 10 Hz, each pixel at random 0, 1 or 2 frames late: no row
+  // stays regular, and within each frame as many pixels rise as fall, yet over each 100 ms most of
+  // the area flashes in phase.
+  const groups = balancedGroups(W, H, 3, 17);
+  const { held, tiles } = runPaint(120, (t, x, y) => {
+    const v = (x + y + Math.floor((t + 3 - groups[y * W + x]) / 3)) & 1 ? 255 : 0;
+    return [v, v, v];
+  });
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
+});
+
+test('a slow flash balanced by a counterphase grey swing is limited (CORE-3327 r3)', () => {
+  // A fifth of every sub-block row strobes black and white at 3.75 Hz, a fifth swings greys 0.32
+  // and 0.16 in counterphase, the rest stays grey: the counts net, the mean luminance does not.
+  const groups = balancedGroups(W, H, 5, 23), hi = greyOf(0.32), lo = greyOf(0.16);
+  const { held, tiles } = runPaint(120, (t, x, y) => {
+    const on = Math.floor(t / 8) & 1, k = groups[y * W + x], v = k === 0 ? (on ? 255 : 0) : k === 1 ? (on ? lo : hi) : 90;
+    return [v, v, v];
+  });
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('mean') <= 6, `mean luma ${tiles.maxPerWindow('mean')} per 1 s`);
+});
+
+test('a saturated-red flash balanced by desaturating red in counterphase is limited (CORE-3327 r3)', () => {
+  // A fifth of every sub-block row strobes black and (255, 0, 0) at 3.75 Hz, a fifth swings
+  // (255, 0, 0) and (255, 90, 90) in counterphase (a red fall the red tracker sizes), a fifth swings
+  // greys in counterphase to net the luma, the rest stays grey.
+  const groups = balancedGroups(W, H, 5, 23), hi = greyOf(0.32), lo = greyOf(0.16);
+  const { held, tiles } = runPaint(120, (t, x, y) => {
+    const on = Math.floor(t / 8) & 1, k = groups[y * W + x];
+    if (k === 0) return on ? [255, 0, 0] : [0, 0, 0];
+    if (k === 1) return on ? [255, 90, 90] : [255, 0, 0];
+    const v = k === 2 ? (on ? lo : hi) : 90;
+    return [v, v, v];
+  });
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
 });
 
 test('a strobe that stops settles to its input', () => {

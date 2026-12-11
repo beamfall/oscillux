@@ -73,10 +73,25 @@ content changes many pixels but does not reverse an area's luminance.
   4 px checker (CORE-2515) are held exactly as before (their vectors are unchanged), and a 1 px
   checker drifting a pixel a frame is held like one reversing in place. Net-area relief applies
   only to texture that is irregular or below the thresholds' contrast.
-- **Gaming.** Netting counts pixels, not luminance: in a sub-block where as many pixels fall by
-  just over a step as rise to white, the area's mean rises by far more than a step and nets to
-  zero. Content that does this regularly meets the floor; irregular content of that kind is left
-  to the ADR-0232 review.
+- **Gaming (r3).** The r2 review showed that netting counts alone admits four flashes the
+  per-pixel limiter held: in a sub-block where as many pixels fall by just over a step as rise to
+  white, or red falls as little as saturated red rises, the counts net and the area's mean still
+  swings at 10 Hz; a 1 px checker with random row phases or a static column per sub-block breaks
+  the floor's exact alternation and nets to nothing. Three rules close them:
+  - *Light check.* A sub-block's netted pixels firing now must change the light no more than their
+    net count can: the signed sum of their luma sizes (and red sizes) under a step past |rose -
+    fell| times full scale. Otherwise the sub-block counts its union. Sizes are the trackers' own
+    distances from their references, so this is the general-flash and red-flash measure itself.
+  - *Reversal.* A pixel that fires one way with an opposite stamp no older than 4 units (of 15 a
+    second), or holds near stamps of both, is flashing itself, not passed by moving detail: it is
+    not netted. Moving detail crosses a pixel once; 4 units keeps a 2 px texture drifting 1 px
+    every 3 frames unheld.
+  - *Concurrent area.* However a window nets, its pixels firing now in one direction (luma up,
+    luma down, red up, red down; netted pixels and the whole floor) flash together, so a window
+    is also over when one direction's count is over the limit. With sub-block windows the sum is
+    exact; with cell windows each cell gives its largest direction, which counts at least as much.
+  A red change no tracker sizes (the chromaticity step, or a red memory the tracker lost) is not
+  netted.
 - **Residual motion cost (partial relief, accepted).** Netting helps only detail finer than a
   sub-block that moves slowly enough for its rising and falling edges to balance inside a
   sub-block in each class. A model probe at 320x180 (random black and white texture, 120 frames)
@@ -94,7 +109,16 @@ content changes many pixels but does not reverse an area's luminance.
 
 1. Ratifying the ADR-0232 amendment (drafted in core-private) and its reviewed safety argument.
 2. Window-scale netting for the <1.5% held target on Space Flight and Ocean Glide (separate P2).
-3. `limiter-check --metal` and `limiter.mjs --check` with the pinned glslang 16.6.0.
+3. `limiter-check --metal` and `limiter.mjs --check` with the pinned glslang 16.6.0. Homebrew's
+   16.7.0 reproduces every r2 HLSL golden byte for byte.
+4. **Staggered per-pixel flashing (r3 residual).** A 1 px checker whose pixels reverse 0 to 2
+   frames apart at 3.75 Hz stays under the reversal window and never fires one direction over the
+   limit in one frame: under r3 about a third of a tile's output pixels each still change more than
+   3 times a second, though in-phase area transitions stay within 6 (the per-pixel limiter: none).
+   The same per-pixel measure reads 37% for the drifting texture the change exists to pass, so it
+   is the price of motion tolerance, not of these rules; it needs the safety review's ruling.
+5. The pixel auditor (`limiter-audit.mjs`) still nets counts the r2 way; recent classes net counts
+   only (no stored sizes).
 
 ## Acceptance evidence
 
@@ -104,6 +128,10 @@ content changes many pixels but does not reverse an area's luminance.
   model: 43% held); a 10 Hz flash over half the frame beside it is still limited to 6 luma
   transitions a second; a 1 px checker drifting a pixel a frame is held (fails on net area without
   the floor). Every other model test passes unchanged, the fine-pattern cases included.
+- r3: the r2 review's four attacks (irregular luma and red balancing, a checker with random row
+  phases, a checker with a static column) and three more (a checker staggered by up to 2 frames,
+  a 3.75 Hz luma balance over a fifth of the area, saturated red balanced by desaturating red) are
+  held, each also held by the per-pixel limiter, while the drifting texture is still never held.
 
 ## Hosts
 

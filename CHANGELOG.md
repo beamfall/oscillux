@@ -19,7 +19,13 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
   alternating direction at an even spacing, across and down) keeps the per-pixel count as a
   floor, so reversing and drifting patterns finer than a sub-block are limited exactly as before
   and every vector is unchanged. The pixel auditor counts the same net area (OpenSpec change
-  `limiter-area-flash-measure`).
+  `limiter-area-flash-measure`). A sub-block nets only while its pixels' tracker sizes net as well,
+  a pixel that reversed within 4 coverage units or whose red change is unsized is counted alone,
+  and a window is also over when its pixels firing now in one direction exceed the limit, so
+  balanced luma and red flashes and checkers that break the floor are held as before (CORE-3327
+  r3). Hosts also re-vendor the `cells` and `windows` passes; the `rows`, `reduce` and `cells`
+  outputs repack their spare channels. Four frame vectors use a new `balanced` signal kind
+  (`limiter-signals.mjs`), which a host that renders the vectors' signals itself must add.
 
 ## [0.2.25] - 2026-12-10
 
