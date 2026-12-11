@@ -403,17 +403,17 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float ndh = saturate(dot(seaN, halfVec));
         float nVar = dot(dndx, dndx) + dot(dndy, dndy) * (seaTravel * seaTravel) + seaRippleVar;
         const float a0 = 0.055;
-        float a2 = clamp(a0 * a0 + 0.75 * nVar, a0 * a0, 0.5);
+        float a2 = clamp(a0 * a0 + 1.0 * nVar, a0 * a0, 0.5);
         float denom = ndh * ndh * (a2 - 1.0) + 1.0;
         float ndf = a2 / (3.14159265 * denom * denom);
-        float specMask = (0.4 + 0.6 * seaPath) * (1.0 + 1.2 * u.treble);
-        // Fold the band-limited specular into the water colour before holding
-        // luminance so crests glint warm gold without pumping pixel brightness,
-        // then add a soft, energy-bounded glint lift on top.
-        col += sunCol * ndf * 0.08 * specMask;
+        float specMask = (0.35 + 0.65 * seaPath) * (1.0 + 1.0 * u.treble);
+        // Fold a soft warm sheen into the water colour before holding luminance,
+        // then add the energy-conserving band-limited crest glint on top so
+        // coherent crests stay bright near-white while high-variance ripples blur out.
+        col += sunCol * ndf * 0.03 * specMask;
         col *= pow(max(seaLm, 1e-4) / max(luma(col), 1e-4), 0.85);
-        float glintLift = ndf * 0.008 * specMask;
-        col += sunCol * (glintLift / (1.0 + glintLift * 8.0));
+        float glintLift = ndf * 0.03 * specMask;
+        col += sunCol * (glintLift / (1.0 + glintLift * 0.02));
     }
 
     // aerial perspective: warm haze toward the sun, thicker near the water
