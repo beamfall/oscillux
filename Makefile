@@ -117,6 +117,7 @@ shader-test:
 	node tools/shader/test-content-rule.mjs
 	node tools/shader/test-karaoke-zip.mjs
 	node tools/shader/test-android-gles.mjs
+	node tools/shader/test-render-luma.mjs
 
 gate: shader-test
 
