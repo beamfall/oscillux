@@ -15,9 +15,12 @@
 // --audio loud replaces beat-lint's clock values with a loud, full-band mix on the same beat:
 // spectrum 0.9 falling to 0.68 across the bins plus the kick, bass, mid and treble near full
 // scale, as a live rock master drives the mapper. --max-held F fails (exit 3) any visual whose
-// largest held fraction of pixels in a frame exceeds F; held pixels show the input dimmed (the
-// previous frame until v0.2.9), so a large held fraction shows as flattened regions and ghosts
-// (CORE-2409). --max-luma N fails (exit 4) any visual
+// mean held fraction of pixels over the run exceeds F, and --max-held-peak F any visual whose
+// largest held fraction in one frame exceeds F; held pixels show the input dimmed (the previous
+// frame until v0.2.9), so a large held fraction shows as flattened regions and ghosts (CORE-2409,
+// CORE-3280); --allow-held id1,id2 reports those visuals over a held budget without failing them,
+// and fails any that is within it (a stale entry). --held-only runs the limiter model alone, without the pixel auditors and the
+// pattern auditors, for a held-budget check (no red, luma or pattern verdict). --max-luma N fails (exit 4) any visual
 // whose own output, before the limiter, makes more than N large-area luma transitions in a second
 // or any large-area red transition: a visual should keep within the general flash limit itself
 // (WCAG: 3 flashes, so 6 transitions, a second) rather than lean on the limiter, whose holds show
@@ -35,13 +38,14 @@
 // pass's tone map, and both fail when any selected visual was not measured over every frame.
 //
 //   node tools/shader/limiter-red-audit.mjs [manifest.json ... | --release] [--only id1,id2] [--beats 12]
-//        [--jobs 6] [--audio lint|loud] [--max-held F] [--max-luma N] [--max-pattern-frames N] [--out out/limiter-red-audit]
+//        [--jobs 6] [--audio lint|loud] [--held-only] [--max-held F] [--max-held-peak F] [--allow-held id1,id2] [--max-luma N] [--max-pattern-frames N] [--out out/limiter-red-audit]
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { lintAudioAt, renderOne, setUp } from './beat-lint.mjs';
+import { heldBudgetVerdict } from './held-budget.mjs';
 import { loadManifest, loadReleaseSet, mergeVisualSets, safetyFields } from './manifest.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -56,6 +60,9 @@ const { values: opts, positionals } = parseArgs({
     jobs: { type: 'string', default: '6' },
     audio: { type: 'string', default: 'lint' },
     'max-held': { type: 'string', default: '' },
+    'max-held-peak': { type: 'string', default: '' },
+    'held-only': { type: 'boolean', default: false },
+    'allow-held': { type: 'string', default: '' },
     'max-luma': { type: 'string', default: '' },
     'max-pattern-frames': { type: 'string', default: '' },
     release: { type: 'boolean', default: false },
@@ -68,6 +75,9 @@ const FRAMES = Math.round(parseInt(opts.beats, 10) * FPS * 60 / BPM);
 const OUT = opts.out ? resolve(opts.out) : join(ROOT, 'out', 'limiter-red-audit');
 const ONLY = opts.only.split(',').filter(Boolean);
 const MAX_HELD = opts['max-held'] === '' ? Infinity : Number(opts['max-held']);
+const MAX_HELD_PEAK = opts['max-held-peak'] === '' ? Infinity : Number(opts['max-held-peak']);
+const HELD_ONLY = opts['held-only'];
+const ALLOW_HELD = opts['allow-held'].split(',').filter(Boolean);
 const MAX_LUMA = opts['max-luma'] === '' ? Infinity : Number(opts['max-luma']);
 const MAX_PATTERN_FRAMES = opts['max-pattern-frames'] === '' ? Infinity : Number(opts['max-pattern-frames']);
 const SAFETY = opts['check-safety'] || opts['write-safety'];
@@ -75,8 +85,12 @@ if (SAFETY && !(FRAMES >= FPS)) {
   console.error('limiter-red-audit: safety data needs at least a second of frames (--beats)');
   process.exit(64);
 }
-if (!['lint', 'loud'].includes(opts.audio) || !(MAX_HELD >= 0) || !(MAX_LUMA >= 0) || !(MAX_PATTERN_FRAMES >= 0)) {
-  console.error('limiter-red-audit: --audio must be lint or loud, --max-held a fraction, and --max-luma/--max-pattern-frames counts');
+if (!['lint', 'loud'].includes(opts.audio) || !(MAX_HELD >= 0) || !(MAX_HELD_PEAK >= 0) || !(MAX_LUMA >= 0) || !(MAX_PATTERN_FRAMES >= 0)) {
+  console.error('limiter-red-audit: --audio must be lint or loud, --max-held/--max-held-peak fractions, and --max-luma/--max-pattern-frames counts');
+  process.exit(64);
+}
+if (HELD_ONLY && (SAFETY || Number.isFinite(MAX_LUMA) || Number.isFinite(MAX_PATTERN_FRAMES))) {
+  console.error('limiter-red-audit: --held-only measures held pixels only; it takes no safety, --max-luma or --max-pattern-frames');
   process.exit(64);
 }
 const manifests = positionals.length
@@ -86,7 +100,7 @@ const ORIGIN = 'http://limiter-audit.test';
 const MODULES = ['limiter-model.mjs', 'limiter-geometry.mjs', 'limiter-audit.mjs', 'limiter-pattern.mjs'];
 
 // In the page: the model and all auditors on every rendered frame.
-async function attach({ W, H }) {
+async function attach({ W, H, heldOnly, safety }) {
   const { createLimiter } = await import('/limiter-model.mjs');
   const { createAuditor } = await import('/limiter-audit.mjs');
   const { createPatternAuditor } = await import('/limiter-pattern.mjs');
@@ -131,6 +145,12 @@ async function attach({ W, H }) {
         lumaDeltaMax: 0, band: { upper: [0, 0], center: [0, 0], lower: [0, 0] } };
       window.lint.onFrame = px => {
         const r = s.lim.step(px, 1 / 60);
+        s.held += r.held / (W * H);
+        s.heldMax = Math.max(s.heldMax, r.held / (W * H));
+        s.heldMaxPx = Math.max(s.heldMaxPx, r.held);
+        s.fromPrev += r.stats.fromPrev;
+        s.frames++;
+        if (heldOnly) return;
         s.inA.push(px, 1 / 60);
         s.outA.push(r.out, 1 / 60);
         s.patIn.push(px);
@@ -138,10 +158,9 @@ async function attach({ W, H }) {
         if (redOver(r.stats)) s.redOver++;
         const o = s.outLim.step(r.out, 1 / 60).stats;
         if (redOver(o)) s.redOverOut++;
-        s.held += r.held / (W * H);
-        s.heldMax = Math.max(s.heldMax, r.held / (W * H));
-        s.heldMaxPx = Math.max(s.heldMaxPx, r.held);
-        s.fromPrev += r.stats.fromPrev;
+        // The safety measures only when a safety verdict is asked for: the field scan is the
+        // slowest step of a frame.
+        if (!safety) return;
         const m = luminance(px, s.Y, s.spare.pop() ?? new Float64Array((W + 1) * (H + 1)));
         for (const p of s.recent) s.lumaDeltaMax = Math.max(s.lumaDeltaMax, fieldDeltaMax(m.sum, p.sum));
         s.recent.push(m); if (s.recent.length > SPAN) s.spare.push(s.recent.shift().sum);
@@ -150,19 +169,25 @@ async function attach({ W, H }) {
           if (s.prev) s.band[b][1] += Math.abs(m[b] - s.prev[b]);
         }
         s.prev = m;
-        s.frames++;
       };
       window.audit.state = s;
     },
     finish() {
       const s = window.audit.state;
       window.lint.onFrame = null;
+      const held = { heldMean: +(s.held / s.frames).toFixed(4), heldMeanPx: s.held * W * H / s.frames,
+        heldMax: +s.heldMax.toFixed(4), heldMaxPx: s.heldMaxPx, fromPrev: s.fromPrev, pixels: s.pixels, frames: s.frames };
+      if (heldOnly) {
+        const none = { exceedFrames: 0, maxArea: 0, maxAreaOrientation: 'none' };
+        return { redIn: 0, redOut: 0, lumaIn: 0, lumaOut: 0, redOverFrames: 0, redOverOutFrames: 0, redOutAt: [],
+          ...held, lumaDeltaMax: 0, patternIn: none, patternOut: none };
+      }
       return {
         redIn: s.inA.maxPerWindow('red'), redOut: s.outA.maxPerWindow('red'),
         lumaIn: s.inA.maxPerWindow('luma'), lumaOut: s.outA.maxPerWindow('luma'),
         redOverFrames: s.redOver, redOverOutFrames: s.redOverOut,
-        redOutAt: [...s.outA.transitions[2], ...s.outA.transitions[3], ...s.outA.transitions[5]].sort((a, b) => a - b), heldMean: +(s.held / s.frames).toFixed(4),
-        heldMax: +s.heldMax.toFixed(4), heldMaxPx: s.heldMaxPx, fromPrev: s.fromPrev, pixels: s.pixels, frames: s.frames,
+        redOutAt: [...s.outA.transitions[2], ...s.outA.transitions[3], ...s.outA.transitions[5]].sort((a, b) => a - b),
+        ...held,
         lumaDeltaMax: s.lumaDeltaMax,
         bands: Object.fromEntries(Object.entries(s.band).map(([b, [l, d]]) => [b, { mean: l / s.frames, change: d / Math.max(1, s.frames - 1) }])),
         patternIn: s.patIn.summary(),
@@ -244,8 +269,8 @@ async function main() {
     }));
   });
   const merged = mergeVisualSets(sets);
-  const unknown = ONLY.filter(id => !merged.some(v => v.id === id));
-  if (unknown.length) { console.error(`limiter-red-audit: --only names no visual: ${unknown.join(', ')}`); process.exit(64); }
+  const unknown = [...ONLY, ...ALLOW_HELD].filter(id => !merged.some(v => v.id === id));
+  if (unknown.length) { console.error(`limiter-red-audit: --only or --allow-held names no visual: ${unknown.join(', ')}`); process.exit(64); }
   const visuals = merged.filter(v => !ONLY.length || ONLY.includes(v.id));
   const audio = Array.from({ length: FRAMES }, (_, fr) => (opts.audio === 'loud' ? loudAudioAt : lintAudioAt)(fr, BPM));
   const results = new Array(visuals.length);
@@ -262,7 +287,7 @@ async function main() {
     });
     await page.goto(`${ORIGIN}/`);
     await page.evaluate(setUp, { W, H });
-    await page.evaluate(attach, { W, H });
+    await page.evaluate(attach, { W, H, heldOnly: HELD_ONLY, safety: SAFETY });
     renderer ||= await page.evaluate(() => {
       const gl = window.lint.gl, ext = gl.getExtension('WEBGL_debug_renderer_info');
       return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
@@ -297,11 +322,15 @@ async function main() {
     `luma over 6 transitions/s: ${count(r => r.lumaIn > 6)} in, ${count(r => r.lumaOut > 6)} out; ` +
     `spatial pattern exceed frames: ${count(r => r.patternIn.exceedFrames > 0)} in, ${count(r => r.patternOut.exceedFrames > 0)} out; ` +
     `${results.length - ok.length} compile failures. Report in ${join(OUT, 'report.json')}`);
-  // Raw counts against the budget: a rounded fraction could pass a few pixels over it.
-  const overHeld = ok.filter(r => r.heldMaxPx > MAX_HELD * r.pixels);
-  for (const r of overHeld) console.log(`${r.id.padEnd(22)} HELD ${r.heldMax} of the pixels in one frame, over --max-held ${MAX_HELD}`);
-  if (Number.isFinite(MAX_HELD)) {
-    console.log(`${opts.audio} audio: largest held fraction ${Math.max(0, ...ok.map(r => r.heldMax))}, budget ${MAX_HELD}`);
+  const budgeted = Number.isFinite(MAX_HELD) || Number.isFinite(MAX_HELD_PEAK);
+  const held = heldBudgetVerdict(ok, { maxHeld: MAX_HELD, maxHeldPeak: MAX_HELD_PEAK }, budgeted ? ALLOW_HELD.filter(id => visuals.some(v => v.id === id)) : []);
+  for (const f of held.allowed) console.log(`${f.id.padEnd(22)} held (allowed by --allow-held) ${f.reason}`);
+  for (const f of held.failures) console.log(`${f.id.padEnd(22)} HELD ${f.reason}`);
+  for (const id of held.stale) console.log(`${id.padEnd(22)} STALE --allow-held entry: within the held budget, remove it`);
+  const overHeld = [...held.failures, ...held.stale];
+  if (budgeted) {
+    console.log(`${opts.audio} audio: largest mean held fraction ${Math.max(0, ...ok.map(r => r.heldMean))} (budget ${MAX_HELD}), ` +
+      `largest held fraction in a frame ${Math.max(0, ...ok.map(r => r.heldMax))} (budget ${MAX_HELD_PEAK})`);
   }
   const flashing = Number.isFinite(MAX_LUMA) ? ok.filter(r => r.lumaIn > MAX_LUMA || r.redIn > 0) : [];
   for (const r of flashing) console.log(`${r.id.padEnd(22)} FLASHES luma/s ${r.lumaIn} red/s ${r.redIn} before the limiter, over --max-luma ${MAX_LUMA} or any red`);
@@ -315,7 +344,7 @@ async function main() {
   const overBudget = ok.filter(r => r.redOut > 1 || r.lumaOut > 6);
   for (const r of overBudget) console.log(`${r.id.padEnd(22)} OUTPUT red/s ${r.redOut} luma/s ${r.lumaOut}, over 1 red or 6 luma a second`);
   if (overBudget.length) process.exit(2);
-  if (results.length > ok.length && (Number.isFinite(MAX_HELD) || Number.isFinite(MAX_LUMA) || Number.isFinite(MAX_PATTERN_FRAMES))) process.exit(3);
+  if (results.length > ok.length && (Number.isFinite(MAX_HELD) || Number.isFinite(MAX_HELD_PEAK) || Number.isFinite(MAX_LUMA) || Number.isFinite(MAX_PATTERN_FRAMES))) process.exit(3);
   process.exit(overBudget.length ? 2 : overHeld.length ? 3 : flashing.length ? 4 : overPattern.length ? 6 : 0);
 }
 

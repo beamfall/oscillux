@@ -351,17 +351,19 @@ limiter-check: tools/shader/node_modules
 
 gate: limiter-check
 
-# Hold budget (CORE-2409, openspec/specs/visual-defaults/spec.md): the release-leg Particles
-# (the release set, as the glsl300 bundle ships it; CORE-2760) through the limiter model under the red
-# audit's loud audio holds at most 20% of the pixels in any frame (measured 2026-11-19: 14.3% peak
-# with limiter-dim-hold, 13.6% on the v0.2.9 tree; recorded for v0.2.9: 19% peak, 13% mean,
-# after the limiter gained the half-offset windows, a fifth recent unit and one area count across
-# channels, and Particles was calmed to match; what remains is particles crossing black, which the
-# per-pixel trackers count as flashes; until v0.2.9 the budget was 5% of sub-blocks, with
-# sub-block trackers that missed changes). Needs Playwright Chromium.
+# Hold budget (CORE-2409, CORE-2670, CORE-3280; openspec/specs/visual-defaults/spec.md and
+# docs/shader-toolchain.md "Visual content rule"): every visual, the catalog and the originals,
+# through the limiter model under the red audit's loud audio holds at most 5% of the pixels on
+# average over the run and at most 20% in any one frame. Until CORE-3280 only Particles was
+# checked, and only for the per-frame peak (19% peak, 13% mean recorded for v0.2.9), so
+# visuals that pumped luminance on the beat ghosted unnoticed. Measured 2026-12-11 over 32 beats
+# (Apple M2 Max): every visual but HELD_ALLOW within budget. HELD_ALLOW lists visuals still over
+# it, each with the ticket that fixes it; the check fails on an entry that has come within
+# budget, so remove it then. Needs Playwright Chromium.
+HELD_ALLOW := velvet-blinds,shoji-shadows# CORE-3279
 .PHONY: limiter-hold-check
 limiter-hold-check: tools/shader/node_modules
-	node tools/shader/limiter-red-audit.mjs --release --only particles --audio loud --max-held 0.20 --jobs 1
+	node tools/shader/limiter-red-audit.mjs --audio loud --held-only --max-held 0.05 --max-held-peak 0.20 --allow-held $(HELD_ALLOW) --jobs 4
 
 gate: limiter-hold-check
 
