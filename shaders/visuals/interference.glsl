@@ -37,8 +37,12 @@ vec3 visual(vec2 uv, VisualUniforms u) {
     // rates are constant so the phase stays continuous for hours; loudness
     // drives brightness below, never the phase (a level-scaled elapsed time
     // jumps further the longer the track plays).
-    float surge = u.beatCount + smoothstep(0.0, 0.45, u.beatPhase);
-    float clock = u.time * 0.25 + surge * 0.36;
+    // The wave is periodic in clock with period 1, so each unbounded term is
+    // reduced by a whole number of cycles (4 s of time, 25 beats) first; a
+    // float32 sum of hours of time and thousands of beats would otherwise
+    // round adjacent frames to the same phase.
+    float surge = mod(u.beatCount, 25.0) + smoothstep(0.0, 0.45, u.beatPhase);
+    float clock = mod(u.time, 4.0) * 0.25 + surge * 0.36;
     float wt = clock * 6.2831853;
 
     vec2 S = vec2(0.0);   // complex wave sum
