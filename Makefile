@@ -13,9 +13,41 @@ TARGETS := \
 	x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
 	wasm32-unknown-unknown wasm32-wasip1
 
-.PHONY: gate spdx licenses fmt clippy test targets msrv
+OSCILLUX_GIT_COMMON_DIR := $(shell git -C $(CURDIR) rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 
-gate: spdx licenses fmt clippy test targets msrv
+# Sibling core checkout whose script/gate-slot.py holds the machine-wide gate slot (CORE-1470,
+# CORE-1587). Override with CORE_REPO=... or BEAMFALL_SERVER_REPO; otherwise probe sibling
+# layouts and the main checkout's sibling (via git-common-dir, so linked worktrees find it too).
+CORE_REPO ?= $(or $(BEAMFALL_SERVER_REPO),$(patsubst %/script/gate-slot.py,%,$(firstword $(wildcard ../beamfall/script/gate-slot.py ../../beamfall/script/gate-slot.py ../../../beamfall/script/gate-slot.py ../../../../beamfall/script/gate-slot.py $(if $(OSCILLUX_GIT_COMMON_DIR),$(abspath $(dir $(OSCILLUX_GIT_COMMON_DIR))../beamfall)/script/gate-slot.py)))))
+GATE_SLOT = $(CORE_REPO)/script/gate-slot.py
+GATE_MAKE = $(MAKE) --no-print-directory $(addprefix -f ,$(abspath $(MAKEFILE_LIST)))
+GATE_CHEAP_CHECKS = spdx licenses fmt gate-slot-test
+GATE_BODY = clippy test targets msrv
+
+.PHONY: gate gate-body gate-slot-test spdx licenses fmt clippy test targets msrv
+
+# Full gate (CORE-1587, CORE-1470): runs the seconds-long deterministic checks first, one at a
+# time, and stops at the first red; then runs gate-body under core's machine-wide gate slot
+# (script/gate-slot.py), so one full gate runs on the machine at a time across repositories. A
+# waiting gate prints the holder (repository, head, pid, elapsed time) and its queue position;
+# BEAMFALL_GATE_SLOT_NOWAIT=1 stops with GATE_SLOT_BUSY (make reports Error 69);
+# `python3 $(CORE_REPO)/script/gate-slot.py --status` shows the queue. A gate started under a
+# slot holder (`python3 <core>/script/gate-slot.py -- corvint-tasks gate run ...`) re-enters
+# without queueing. Without a core checkout the gate says so and runs without the slot. This
+# repository takes no gate lock of its own, so the slot comes before any lock. Only `make gate`
+# queues; narrow targets do not. tools/test_gate_slot.py proves the order, wait, refusal, re-entry
+# and no-core fallback.
+gate:
+	@for check in $(GATE_CHEAP_CHECKS); do $(GATE_MAKE) $$check || exit $$?; done
+	@if [ -n "$(CORE_REPO)" ] && [ -f "$(GATE_SLOT)" ]; then \
+	  exec python3 "$(GATE_SLOT)" -- $(GATE_MAKE) gate-body; \
+	else \
+	  echo "gate: no core checkout found (set CORE_REPO); running without the machine gate slot" >&2; \
+	  exec $(GATE_MAKE) gate-body; \
+	fi
+
+gate-slot-test:
+	PYTHONDONTWRITEBYTECODE=1 CORE_REPO="$(CORE_REPO)" python3 -m unittest discover -s tools -p 'test_gate_slot.py'
 
 spdx:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_check_spdx.py'
@@ -52,7 +84,7 @@ abi-check:
 abi-snapshot:
 	OSCILLUX_UPDATE_ABI_SNAPSHOT=1 $(CARGO) test -p oscillux-ffi --test abi_snapshot
 
-gate: abi-check
+GATE_BODY += abi-check
 
 # Host per-frame budget for DSP, limiter, mapping, packing, beat tracking and adaptive levels in the
 # release profile, and the CD+G presenter's worst-case CPU time; thresholds and noise policy are in
@@ -63,7 +95,7 @@ bench:
 	python3 tools/cargo-llvm.py "$(CARGO)" bench -p oscillux-ffi --bench frame_budget
 	python3 tools/cargo-llvm.py "$(CARGO)" bench -p oscillux-ffi --bench cdg_present_budget
 
-gate: bench
+GATE_BODY += bench
 
 # Set ARTIFACT_TARGETS=apple,wasm for a host-local subset; default requires all SDKs.
 ARTIFACT_TARGETS ?= apple,android,windows,wasm
@@ -75,7 +107,7 @@ packaging-test:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_artifacts.py'
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_platform_gate.py'
 
-gate: packaging-test
+GATE_BODY += packaging-test
 
 # Executes the conformance vectors on wasm32-wasip1; requires wasmtime on PATH.
 .PHONY: test-wasi wasi-recipe-test
@@ -86,7 +118,7 @@ wasi-recipe-test:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_wasi_recipe.py'
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_cargo_llvm.py'
 
-gate: wasi-recipe-test test-wasi
+GATE_BODY += wasi-recipe-test test-wasi
 
 # Links every shipped Apple and Android library and runs conformance vectors on macOS, iOS and
 # tvOS simulators and an Android emulator it creates and deletes, plus the npm package under Node
@@ -102,7 +134,7 @@ platform-gate:
 shader-compile-check:
 	$(SHADER_PATH)node tools/shader/compile-check.mjs
 
-gate: shader-compile-check
+GATE_BODY += shader-compile-check
 
 # Optional host check of the JNI glue; requires a JDK and a C compiler. Not part of gate.
 .PHONY: jni-smoke
@@ -128,7 +160,7 @@ shader-test:
 	node tools/shader/test-android-gles.mjs
 	node tools/shader/test-render-luma.mjs
 
-gate: shader-test
+GATE_BODY += shader-test
 
 # The Apple host's MP3+G reader (hosts/apple/Sources/KaraokeZip.swift) on the web reader's cases
 # (tools/shader/test-karaoke-zip.mjs). Needs swiftc (macOS); not part of gate.
@@ -145,7 +177,7 @@ karaoke-zip-swift:
 dsp-v2-vectors-check:
 	python3 -I tools/dsp-v2-vectors.py --check
 
-gate: dsp-v2-vectors-check
+GATE_BODY += dsp-v2-vectors-check
 
 # Mapping vectors: fails when the independent model tools/mapping-vectors.py does not reproduce
 # every TypeScript slot and packed byte of conformance/packing/reference.json, or would write a
@@ -155,7 +187,7 @@ gate: dsp-v2-vectors-check
 mapping-vectors-check:
 	python3 -I tools/mapping-vectors.py --check
 
-gate: mapping-vectors-check
+GATE_BODY += mapping-vectors-check
 
 # visual-uniforms.v1 goldens (docs/visual-uniforms.md): fails when a vendored AudioFrame input in
 # conformance/uniforms/inputs/ differs from its provenance sha256 or tools/uniforms-vectors.py
@@ -165,7 +197,7 @@ gate: mapping-vectors-check
 uniforms-vectors-check:
 	python3 -I tools/uniforms-vectors.py --check
 
-gate: uniforms-vectors-check
+GATE_BODY += uniforms-vectors-check
 
 # DSP descriptors (conformance/dsp/README.md): fails when conformance/dsp/descriptors/ differs
 # from what the independent standard-library oracle tools/dsp-descriptors-vectors.py writes,
@@ -174,7 +206,7 @@ gate: uniforms-vectors-check
 dsp-descriptors-vectors-check:
 	python3 -I tools/dsp-descriptors-vectors.py --check
 
-gate: dsp-descriptors-vectors-check
+GATE_BODY += dsp-descriptors-vectors-check
 
 # Synthetic music scores, beat tracker and adaptive level vectors
 # (conformance/dsp/music/README.md): fails when the committed scores or conformance/dsp/music/beat/
@@ -186,7 +218,7 @@ dsp-music-vectors-check:
 	python3 -I tools/dsp-beat-vectors.py --check
 	python3 -I tools/dsp-agc-vectors.py --check
 
-gate: dsp-music-vectors-check
+GATE_BODY += dsp-music-vectors-check
 
 # Transition scheduler vectors (conformance/transition/README.md): fails when
 # conformance/transition/reference.json differs from what the independent standard-library model
@@ -197,14 +229,14 @@ transition-vectors-check:
 	python3 -I tools/transition-vectors.py --check
 	node tools/shader/test-transition.mjs
 
-gate: transition-vectors-check
+GATE_BODY += transition-vectors-check
 
 # Frame-window decisions and streaks replayed by the Rust conformance test.
 .PHONY: window-governor-vectors-check
 window-governor-vectors-check:
 	python3 -I tools/window-governor-vectors.py --check
 
-gate: window-governor-vectors-check
+GATE_BODY += window-governor-vectors-check
 
 # Switch-transition vectors (conformance/switch-transition/README.md): fails when
 # conformance/switch-transition/vectors.json differs from what the independent standard-library
@@ -217,7 +249,7 @@ switch-transition-check: tools/shader/node_modules
 	python3 -I tools/switch-transition-vectors.py --check
 	$(SHADER_PATH)node tools/shader/switch-transition-check.mjs
 
-gate: switch-transition-check
+GATE_BODY += switch-transition-check
 
 # Photo slideshow (conformance/slideshow/README.md): fails when conformance/slideshow/vectors.json
 # differs from what the independent standard-library model tools/slideshow-vectors.py writes or
@@ -231,7 +263,7 @@ slideshow-check: tools/shader/node_modules
 	python3 -I tools/slideshow-vectors.py --check
 	$(SHADER_PATH)node tools/shader/slideshow-check.mjs
 
-gate: slideshow-check
+GATE_BODY += slideshow-check
 
 # Transition checks (tools/shader/transition-check.mjs): every
 # transition's endpoints and pops, then the web host's switch timing, quantised start, warm
@@ -249,7 +281,7 @@ transition-check: tools/shader/node_modules host-bundle host-wasm
 dsp-beat-v4-vectors-check:
 	python3 -I tools/dsp-beat-v4-vectors.py --check
 
-gate: dsp-beat-v4-vectors-check
+GATE_BODY += dsp-beat-v4-vectors-check
 
 # Reaction sampler beat-to-photon harness (crates/oscillux-core/tests/reaction_photon.rs): onsets in
 # the first frame after each click at 30/60/120 Hz, beat pulse peak against the true beat at 60 Hz
@@ -260,7 +292,7 @@ REACTION_DSP ?= 3
 reaction-photon:
 	OSCILLUX_REACTION_DSP=$(REACTION_DSP) $(CARGO) test --release -p oscillux-core --test reaction_photon -- --ignored --nocapture --test-threads 1
 
-gate: reaction-photon
+GATE_BODY += reaction-photon
 
 # Reaction vectors (conformance/reaction/README.md): fails when the independent model
 # tools/reaction-vectors.py would write a different conformance/reaction/vectors.json. The
@@ -269,7 +301,7 @@ gate: reaction-photon
 reaction-vectors-check:
 	python3 -I tools/reaction-vectors.py --check
 
-gate: reaction-vectors-check
+GATE_BODY += reaction-vectors-check
 
 # Beat grid vectors (conformance/beatgrid/README.md): fails when the committed scores and grids
 # differ from what the independent standard-library oracle tools/beatgrid-vectors.py writes.
@@ -278,7 +310,7 @@ gate: reaction-vectors-check
 beatgrid-vectors-check:
 	python3 -I tools/beatgrid-vectors.py --check
 
-gate: beatgrid-vectors-check
+GATE_BODY += beatgrid-vectors-check
 
 # Overlay vectors (OSC-OVERLAY, conformance/overlay/README.md): fails when
 # conformance/packing/overlay-uniforms.json or conformance/limiter/overlay-sequences.json differ
@@ -289,7 +321,7 @@ overlay-vectors-check:
 	python3 -I tools/overlay-uniforms-vectors.py --check
 	python3 -I tools/limiter-overlay-vectors.py --check
 
-gate: overlay-vectors-check
+GATE_BODY += overlay-vectors-check
 
 # present-v2-check (CORE-0108, openspec/changes/present-pass-v2/): the present pass's hue error
 # on a saturated-colour ramp and the banding of a dark gradient, v1 against v2, first through the
@@ -303,7 +335,7 @@ present-v2-check: tools/shader/node_modules
 	node tools/shader/test-present-v2.mjs
 	$(SHADER_PATH)node tools/shader/present-v2-check.mjs
 
-gate: present-v2-check
+GATE_BODY += present-v2-check
 
 present-v2-gpu: tools/shader/node_modules
 	$(SHADER_PATH)node tools/shader/present-v2-check.mjs --timing --evidence out/present-v2 $(PRESENT_V2_ARGS)
@@ -321,7 +353,6 @@ ifeq ($(origin SHADER_TOOLS),undefined)
 ifneq ($(OSCILLUX_BUILD_DIR),)
 OSCILLUX_BUILD_DIRS := $(OSCILLUX_BUILD_DIR)
 else
-OSCILLUX_GIT_COMMON_DIR := $(shell git -C $(CURDIR) rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 OSCILLUX_BUILD_DIRS := $(if $(OSCILLUX_GIT_COMMON_DIR),$(abspath $(dir $(OSCILLUX_GIT_COMMON_DIR))../../.oscillux-build)) $(HOME)/projects/.oscillux-build
 endif
 SHADER_TOOLS := $(firstword $(wildcard $(addsuffix /$(SPIRV_CROSS_BIN_SUBDIR),$(OSCILLUX_BUILD_DIRS))))
@@ -356,7 +387,7 @@ shader-beat-lint: tools/shader/node_modules
 parity-test:
 	node tools/parity/test-analyze.mjs
 
-gate: parity-test
+GATE_BODY += parity-test
 
 parity-reference: tools/shader/node_modules
 	node tools/parity/reference.mjs --write
@@ -377,7 +408,7 @@ limiter-check: tools/shader/node_modules
 	$(SHADER_PATH)node tools/shader/limiter.mjs --check
 	$(SHADER_PATH)node tools/shader/limiter-check.mjs --metal
 
-gate: limiter-check
+GATE_BODY += limiter-check
 
 # Hold budget (CORE-2409, CORE-2670, CORE-3280; openspec/specs/visual-defaults/spec.md and
 # docs/shader-toolchain.md "Visual content rule"): every visual, the catalog and the originals,
@@ -393,7 +424,7 @@ HELD_ALLOW := velvet-blinds,shoji-shadows# CORE-3279
 limiter-hold-check: tools/shader/node_modules
 	node tools/shader/limiter-red-audit.mjs --audio loud --held-only --max-held 0.05 --max-held-peak 0.20 --allow-held $(HELD_ALLOW) --jobs 4
 
-gate: limiter-hold-check
+GATE_BODY += limiter-hold-check
 
 # Source flash budget: every release-leg visual (the release set, CORE-2760) keeps within the general
 # flash limit on its own, before the limiter, under the red audit's loud audio: at most 6
@@ -461,14 +492,14 @@ host-ios-device: host-bundle hosts/apple/OscilluxHost.xcodeproj
 .PHONY: cdg-vectors-check
 cdg-vectors-check:
 	python3 -I tools/cdg-vectors.py --check
-gate: cdg-vectors-check
+GATE_BODY += cdg-vectors-check
 
 # The presentation oracle (conformance/cdg-present/README.md) regenerates the presenter's frame
 # digests the same way.
 .PHONY: cdg-present-vectors-check
 cdg-present-vectors-check:
 	python3 -I tools/cdg-present-vectors.py --check
-gate: cdg-present-vectors-check
+GATE_BODY += cdg-present-vectors-check
 
 # CD+G lyric composite (shaders/cdg/): compiles it for WebGL2 and Metal and measures the 4.5:1
 # lyric contrast over every bundled visual headlessly. Needs the shader-render toolchain; not
@@ -489,3 +520,6 @@ cdg-host-check: tools/shader/node_modules host-bundle host-wasm
 .PHONY: web-host-check
 web-host-check: tools/shader/node_modules host-bundle host-wasm
 	node tools/shader/web-host-check.mjs $(WEB_HOST_ARGS)
+
+# Declared after every GATE_BODY += line so Make expands the full prerequisite list.
+gate-body: $(GATE_BODY)

@@ -38,6 +38,18 @@ run `corvint affected --base <origin/main sha>`. **Verify:** `make gate`.
 focused target instead (`make fmt clippy test`, `make spdx`, `make shader-test`, one
 `cargo test --test <name>`).
 
+**`make gate` takes the machine gate slot** (CORE-1587, CORE-1470): it runs the fast deterministic
+checks (`spdx`, `licenses`, `fmt`, `gate-slot-test`) first and stops at the first red, then runs
+`gate-body` under core's machine-wide slot (`$(CORE_REPO)/script/gate-slot.py`, resolved via
+`CORE_REPO`, `BEAMFALL_SERVER_REPO`, or the sibling `beamfall` checkout). A waiting gate prints
+the holder and its queue position, so callers do not need to check for other gates first;
+`python3 <core>/script/gate-slot.py --status` shows the queue and `BEAMFALL_GATE_SLOT_NOWAIT=1`
+refuses with `GATE_SLOT_BUSY` (exit 69) instead of waiting. When a wrapper with a timeout runs the
+gate (e.g. landings), wrap it as `python3 <core>/script/gate-slot.py -- corvint-tasks gate run ...`
+so the wait happens before the timeout starts; the inner `make gate` re-enters without queueing
+again. Without a core checkout (standalone clone, CI), `make gate` prints that it runs without the
+machine gate slot and runs. Narrow targets do not queue.
+
 ## Spec-driven changes (OpenSpec)
 
 New or changed behaviour needs an OpenSpec change in `openspec/changes/<id>/` committed before the
