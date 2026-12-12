@@ -19,6 +19,7 @@ mod config;
 mod descriptors;
 mod features;
 mod fft;
+mod integrated;
 mod offline;
 mod v2;
 mod wav;
@@ -39,6 +40,7 @@ pub use descriptors::{
     channel_weight, k_weighting, Biquad, Descriptors, DESCRIPTOR_MAX_CHANNELS,
     LOUDNESS_MIN_RATE_HZ, LUFS_FLOOR,
 };
+pub use integrated::integrated_loudness;
 pub use offline::{analyze_pcm_chunks, analyze_wav, PcmChunk};
 pub use wav::decode_wav_mono;
 

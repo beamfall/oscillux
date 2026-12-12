@@ -97,7 +97,7 @@ pub struct Biquad {
 
 impl Biquad {
     /// Transposed direct form II.
-    fn run(&self, x: f64, state: &mut [f64; 2]) -> f64 {
+    pub(super) fn run(&self, x: f64, state: &mut [f64; 2]) -> f64 {
         let y = self.b[0] * x + state[0];
         state[0] = flush(self.b[1] * x - self.a[0] * y + state[1]);
         state[1] = flush(self.b[2] * x - self.a[1] * y);
@@ -380,7 +380,7 @@ impl DescriptorState {
     }
 }
 
-fn flush(value: f64) -> f64 {
+pub(super) fn flush(value: f64) -> f64 {
     if value.abs() < TINY {
         0.0
     } else {
