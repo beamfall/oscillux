@@ -14,8 +14,12 @@ Metal where available) against the vectors.
   with a step of 20 on WCAG's 320 * max(0, R - G - B) scale for saturated red (R / (R + G + B) >=
   0.8 in linear light). A tracker fires when the pixel has moved a full step back from its extreme
   or onward from the level at its last transition, so a change spread over many frames counts
-  once it adds up. WCAG 2.2's extra u'v' rule
-  for red is not modelled.
+  once it adds up. WCAG 2.2's extra u'v' rule for red is modelled (CORE-2935): a change between a
+  saturated red and a colour more than 0.2 apart in CIE 1976 u'v' also counts as a red transition,
+  and so toward the window limit (for example `red-green-dim-10hz`, (60, 0, 0) to (0, 60, 0)). Each
+  non-black 8-bit colour has an integer u'v' code in 2^-14 units; a possible step is a squared code
+  distance over 10683798 and a definite step one over 10791225 (the "Red chromaticity codes"
+  requirement in `openspec/specs/frame-limiter/spec.md`).
 - The area of a direction is the number of pixels whose tracker fires now or fired within the
   coverage interval (1/15 s, in 16.7 ms units). The frame is reduced to 64 x 36 sub-blocks (16 x 9
   cells of 4 x 4) only to sum those counts; the counts are exact, so a change over any share of a
@@ -85,6 +89,11 @@ A host that does not know its device class uses `wcag`.
 
 - `width`, `height`: from 64 x 36 to 8192 x 8192; the model refuses other sizes
   (`shaders/limiter/README.md`, "Frame size").
+- `reset` (optional): `{ at, seed }`. At frame `at` the host starts a new limiter, as it does after
+  a Frame change: every pixel's trackers are seeded (`seed` is `"zero"` or `"black"`, as
+  `startTexel` in `tools/shader/limiter-model.mjs`), the grant is fully spent (G fully spent) and
+  the clock restarts. Replaying a case without it gives different grant words (`black-start-sat-orange`
+  needs 271 on frame 76, not 6159).
 - `signal`: the synthetic frame source, rendered by `tools/shader/limiter-signals.mjs`
   (`renderSignal`). `dt` is 1/60 s and the model's default `maxFlashHz` is 3.
 - `window`: `windowOf(geometry, width, height)`; a case with `cellWindows: true` has `bcols` and
