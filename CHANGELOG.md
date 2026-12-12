@@ -10,6 +10,13 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+### Changed
+
+- `cover-drift` eases to a new cover over a few seconds instead of swapping in one frame: it blends
+  with the previous frame at time constant `2 * trailDecay` s (default `trailDecay` 0.4, now a
+  tunable; 0, the Reduce Motion value, keeps the hard swap) (CORE-3393,
+  openspec/changes/cover-drift-cover-ease/).
+
 ## [0.2.26] - 2026-12-11
 
 ### Added
