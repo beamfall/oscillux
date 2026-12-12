@@ -77,7 +77,7 @@ class WasiRecipeTests(unittest.TestCase):
             'limiter_properties', 'limiter_regions', 'core2_ffi', 'limiter_ffi', 'realtime_paths',
             'ffi_robustness', 'dsp_descriptors', 'reaction_vectors', 'beatgrid_vectors',
             'beatgrid_ffi', 'cdg_vectors', 'cdg_realtime', 'cdg_ffi', 'cdg_present',
-            'window_governor_vectors', 'window_governor_ffi',
+            'window_governor_vectors', 'window_governor_ffi', 'sonic_record',
         })
         self.assertEqual(execute.call_args.args[2], {'selected': 'environment'})
 

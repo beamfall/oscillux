@@ -398,6 +398,13 @@ def wasm(stage, dist):
     render = build("wasm32-wasip1", "oscillux-cdg-render", WASI_RUSTFLAGS) / "oscillux-cdg-render.wasm"
     shutil.copyfile(render, dist / "oscillux-cdg-render.wasm")
     size["cdgRenderBytes"] = render.stat().st_size
+    # The sonic profile command servers run on decoded excerpts (crates/oscillux-sonic, CORE-3072).
+    sonic = build("wasm32-wasip1", "oscillux-sonic", WASI_RUSTFLAGS) / "oscillux-sonic.wasm"
+    shutil.copyfile(sonic, dist / "oscillux-sonic.wasm")
+    size["sonicBytes"] = sonic.stat().st_size
+    # The bare WASI commands carry no files, so their licence and notice texts ship beside them.
+    legal(stage / "wasi-legal")
+    zip_tree(stage / "wasi-legal", dist / "oscillux-wasi-legal.zip")
     return size
 
 

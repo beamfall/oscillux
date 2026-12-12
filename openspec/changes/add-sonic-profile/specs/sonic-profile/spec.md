@@ -44,3 +44,22 @@ lie close together.
 
 - **WHEN** two otherwise identical profiles differ only by a major key and its relative minor
 - **THEN** their key angle components are equal and only the mode component differs
+
+### Requirement: Server-runnable sonic analysis command
+
+Oscillux SHALL ship `oscillux-sonic.wasm`, a `wasm32-wasip1` command that reads interleaved
+little-endian `f32` PCM on stdin and, for `profile-v1 --rate HZ --channels N`, writes the sonic
+profile as 32 little-endian binary64 values in the documented order. The release manifest SHALL
+list it with its SHA-256 and size, and the licence and notice texts SHALL ship beside it.
+
+#### Scenario: Same bytes on every target
+
+- **WHEN** the committed fixture excerpt is analysed on the host, on wasm32-wasip1 with the
+  shipped code generation, and on the Apple and Android platform-gate targets
+- **THEN** every run produces the committed record bits
+
+#### Scenario: Unanalysable input
+
+- **WHEN** stdin is not a whole number of samples, or the input is under 0.5 s, below 16 kHz or
+  has no channels
+- **THEN** the command writes no record and exits with status 1

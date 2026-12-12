@@ -42,6 +42,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oscillux-sonic"
+version = "0.2.26"
+dependencies = [
+ "oscillux-core",
+]
+
+[[package]]
 name = "oscillux-wasm"
 version = "0.2.26"
 dependencies = [

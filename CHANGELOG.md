@@ -10,6 +10,14 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+### Added
+
+- The `oscillux-sonic.wasm` release asset (CORE-3072, openspec/changes/add-sonic-profile/): a WASI
+  command that reads interleaved little-endian `f32` PCM on stdin and, for `profile-v1 --rate HZ
+  --channels N`, writes the offline sonic profile as 32 little-endian binary64 values (layout in
+  `crates/oscillux-sonic/src/lib.rs`). Servers such as Beamfall run it in-process. The licence and
+  notice texts for the bare WASI commands ship beside them as `oscillux-wasi-legal.zip`.
+
 ### Changed
 
 - `cover-drift` eases to a new cover over a few seconds instead of swapping in one frame: it blends

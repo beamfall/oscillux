@@ -23,7 +23,7 @@ PORTABLE = ('core2_early', 'core2_boundaries', 'core2_vectors', 'dsp_streaming',
             'limiter_properties', 'limiter_regions', 'core2_ffi', 'limiter_ffi', 'realtime_paths',
             'ffi_robustness', 'dsp_descriptors', 'reaction_vectors', 'beatgrid_vectors',
             'beatgrid_ffi', 'cdg_vectors', 'cdg_present', 'cdg_realtime', 'cdg_ffi',
-            'window_governor_vectors', 'window_governor_ffi')
+            'window_governor_vectors', 'window_governor_ffi', 'sonic_record')
 
 
 def environment(cargo, environ, system):
@@ -32,8 +32,8 @@ def environment(cargo, environ, system):
     if not shutil.which('wasmtime', path=env['PATH']):
         raise RuntimeError('test-wasi requires wasmtime on PATH')
     env['CARGO_TARGET_WASM32_WASIP1_RUNNER'] = 'wasmtime'
-    # The shipped oscillux-cdg-render.wasm is built with wasm SIMD (tools/artifacts.py); test the
-    # same code generation.
+    # The shipped oscillux-cdg-render.wasm and oscillux-sonic.wasm are built with wasm SIMD
+    # (tools/artifacts.py); test the same code generation.
     env['CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS'] = '-C target-feature=+simd128'
     return env
 

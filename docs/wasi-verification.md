@@ -22,7 +22,8 @@ The command executes all workspace library unit tests and these portable integra
 binaries: `core2_early`, `core2_boundaries`, `core2_vectors`, `dsp_streaming`,
 `dsp_conformance`, `dsp_descriptors`, `limiter_vectors`, `limiter_safety`,
 `limiter_properties`, `limiter_regions`, `core2_ffi`, `limiter_ffi`, `realtime_paths`,
-`ffi_robustness`, `cdg_vectors`, `cdg_realtime` and `cdg_ffi`.
+`ffi_robustness`, `cdg_vectors`, `cdg_realtime`, `cdg_ffi` and `sonic_record` (the
+`oscillux-sonic` record bits, so the shipped WASI command's code generation is checked).
 Keep this list current when adding portable integration tests. It does not execute
 `header_layout` (which creates temporary files and invokes a host C compiler),
 `header_matches_exports` (which reads repository source files), or doctests. Those

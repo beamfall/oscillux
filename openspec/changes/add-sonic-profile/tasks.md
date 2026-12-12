@@ -8,4 +8,5 @@
 - [ ] Log-mel band means, spread, onset rate and pulse clarity, with conformance vectors
 - [ ] `sonic_profile` and `sonic_vector_v1` with the documented layout and version tag
 - [ ] FFI and wasm exports; cross-platform determinism check on the packed vector
-- [ ] Server-runnable artifact in the release manifest (CORE-3072)
+- [x] Server-runnable artifact in the release manifest (CORE-3072): `oscillux-sonic.wasm`
+      (`profile-v1`); a `vector-v1` format follows `sonic_vector_v1`

@@ -32,6 +32,10 @@ Nothing is published, signed or tagged by this command.
 - WASM: the npm tarball contains wasm-bindgen web ES modules, TypeScript types,
   wasm, and the C layout header. The manifest records raw and gzip wasm sizes;
   the enforced budget is at most 100 KiB gzip. No npm registry access is needed to consume it.
+- WASI commands: `oscillux-cdg-render.wasm` and `oscillux-sonic.wasm` are bare `wasm32-wasip1`
+  commands built with wasm SIMD, for servers that run them in a WebAssembly runtime. The manifest
+  records their sizes (`details.wasm.cdgRenderBytes`, `details.wasm.sonicBytes`) and checksums;
+  their licence and notice texts ship as `oscillux-wasi-legal.zip`.
 
 Every binary archive embeds LICENSE, LICENSING.md, THIRD-PARTY-NOTICES.md, SPDX.txt and registry
 third-party attribution/licence texts. These are copied; packaging never changes
@@ -44,7 +48,8 @@ a successful new run. Consumers must use the current manifest, not glob dist.
 
 `make release-assets` assembles a complete local release bundle in `dist/release`
 (`RELEASE_OUT`) from a clean checkout: the `apple,android,wasm` binary artifacts
-(`oscillux-xcframework.zip`, `oscillux.aar`, `oscillux-wasm.tgz`, `oscillux-cdg-render.wasm`),
+(`oscillux-xcframework.zip`, `oscillux.aar`, `oscillux-wasm.tgz`, `oscillux-cdg-render.wasm`,
+`oscillux-sonic.wasm`, `oscillux-wasi-legal.zip`),
 the deterministically zipped shader legs (`oscillux-glsl300.zip`, `oscillux-msl.zip`,
 `oscillux-android-gles.zip`), the tagged manifest (`oscillux-vX.Y.Z.manifest.json`,
 defaulting to `v` + Cargo workspace version or `RELEASE_TAG`), and `SHA256SUMS` over every

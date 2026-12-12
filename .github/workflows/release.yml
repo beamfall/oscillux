@@ -241,7 +241,7 @@ jobs:
             "$(rustup which cargo)" fetch --locked &&
             python3 tools/artifacts.py --targets apple,android,wasm &&
             mkdir -p "${RUNNER_TEMP}/release-mac" &&
-            cp dist/oscillux-xcframework.zip dist/oscillux.aar dist/oscillux-wasm.tgz dist/oscillux-cdg-render.wasm dist/manifest.json "${RUNNER_TEMP}/release-mac/"
+            cp dist/oscillux-xcframework.zip dist/oscillux.aar dist/oscillux-wasm.tgz dist/oscillux-cdg-render.wasm dist/oscillux-sonic.wasm dist/oscillux-wasi-legal.zip dist/manifest.json "${RUNNER_TEMP}/release-mac/"
           ) >"$log" 2>&1
           rc=$?
           set -e

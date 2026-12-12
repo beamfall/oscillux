@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "oscillux-sonic"
+description = "Analyses decoded PCM into the offline sonic profile (WASI command)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+oscillux-core = { path = "../oscillux-core" }
