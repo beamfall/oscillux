@@ -23,7 +23,8 @@ PORTABLE = ('core2_early', 'core2_boundaries', 'core2_vectors', 'dsp_streaming',
             'limiter_properties', 'limiter_regions', 'core2_ffi', 'limiter_ffi', 'realtime_paths',
             'ffi_robustness', 'dsp_descriptors', 'reaction_vectors', 'beatgrid_vectors',
             'beatgrid_ffi', 'cdg_vectors', 'cdg_present', 'cdg_realtime', 'cdg_ffi',
-            'window_governor_vectors', 'window_governor_ffi', 'sonic_record')
+            'window_governor_vectors', 'window_governor_ffi', 'sonic_record',
+            'dsp_sonic_vector')
 
 
 def environment(cargo, environ, system):

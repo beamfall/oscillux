@@ -27,6 +27,7 @@ mod profile;
 mod spectral;
 mod tempo;
 mod v2;
+mod vector;
 mod wav;
 
 pub use agc::{Agc, AgcConfig, Levels};
@@ -52,6 +53,10 @@ pub use offline::{analyze_pcm_chunks, analyze_wav, PcmChunk};
 pub use profile::{sonic_profile, SonicProfile, SONIC_MEL_BANDS};
 pub use spectral::{spectral_summary, stereo_width, SpectralSummary};
 pub use tempo::{estimate_tempo, Tempo, TEMPO_MAX_BPM, TEMPO_MIN_BPM};
+pub use vector::{
+    sonic_vector_v1, KEY_WEIGHT, LOUDNESS_WEIGHT, SONIC_VECTOR_V1_DIMS, SPECTRAL_WEIGHT,
+    TEMPO_WEIGHT, TIMBRE_REFERENCE, TIMBRE_WEIGHT,
+};
 pub use wav::decode_wav_mono;
 
 /// Frame flag: this segment started later than one gap tolerance after the previous frame.

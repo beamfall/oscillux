@@ -49,7 +49,8 @@ lie close together.
 
 Oscillux SHALL ship `oscillux-sonic.wasm`, a `wasm32-wasip1` command that reads interleaved
 little-endian `f32` PCM on stdin and, for `profile-v1 --rate HZ --channels N`, writes the sonic
-profile as 32 little-endian binary64 values in the documented order. The release manifest SHALL
+profile as 32 little-endian binary64 values in the documented order; for `vector-v1` it writes
+`sonic_vector_v1` of the same profile as 32 little-endian binary32 values. The release manifest SHALL
 list it with its SHA-256 and size, and the licence and notice texts SHALL ship beside it.
 
 #### Scenario: Same bytes on every target

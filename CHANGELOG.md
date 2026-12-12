@@ -17,6 +17,11 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
   --channels N`, writes the offline sonic profile as 32 little-endian binary64 values (layout in
   `crates/oscillux-sonic/src/lib.rs`). Servers such as Beamfall run it in-process. The licence and
   notice texts for the bare WASI commands ship beside them as `oscillux-wasi-legal.zip`.
+- `dsp::sonic_vector_v1` packs a `SonicProfile` into the 32-value `sonic-v1` vector servers store
+  and compare by cosine (CORE-3071): tempo on an octave-folded circle, key on the circle of fifths
+  with relative keys sharing an angle, analytic z-scores for loudness and spectral shape, and mel
+  timbre relative to a pink-noise reference. `oscillux-sonic vector-v1 --rate HZ --channels N`
+  writes it as 32 little-endian binary32 values.
 
 ### Changed
 

@@ -4,9 +4,10 @@
 //! generation), the Apple simulators and the Android emulator, so the same input gives the same
 //! bytes on every target.
 
-use oscillux_core::dsp::sonic_profile;
+use oscillux_core::dsp::{sonic_profile, sonic_vector_v1};
 use oscillux_sonic::{
-    decode_f32le, profile_v1, profile_v1_values, PROFILE_V1_BYTES, PROFILE_V1_FIELDS,
+    decode_f32le, profile_v1, profile_v1_values, vector_v1, PROFILE_V1_BYTES, PROFILE_V1_FIELDS,
+    VECTOR_V1_BYTES, VECTOR_V1_DIMS,
 };
 
 /// The sample rate the Beamfall server decodes excerpts at.
@@ -90,6 +91,36 @@ fn the_record_matches_the_committed_bits() {
         "values: {:?}",
         bits.iter().map(|b| f64::from_bits(*b)).collect::<Vec<_>>()
     );
+}
+
+/// `f32::to_bits` of the committed `vector-v1` record of the same fixture.
+const EXPECTED_VECTOR: [u32; VECTOR_V1_DIMS] = [
+    0x3ecca225, 0xbe837674, 0x239e7f3e, 0x3e8fb021, 0x3e8fb021, 0xbdbd4366, 0xbec4e610, 0xbe177915,
+    0x3d8adf59, 0xbd381aca, 0xbdaaaaab, 0xbe6d516d, 0x3ebc9eb0, 0x3ed70a3d, 0x3ed70a3d, 0xbe7ad76c,
+    0x3e282850, 0x3e04dd4f, 0xbc75773b, 0xbd0e7bf7, 0xbd83c4a7, 0xbdf00895, 0xbdea2191, 0xbdf2e29e,
+    0xbdf16e48, 0xbdda253d, 0xbdcfe654, 0xbdba4024, 0xbd9f1fa8, 0xbd86a79c, 0xbd5654d6, 0xbd16a144,
+];
+
+#[test]
+fn the_vector_record_matches_the_committed_bits() {
+    let record = vector_v1(&fixture(8), RATE, 2).unwrap();
+    assert_eq!(record.len(), VECTOR_V1_BYTES);
+    let bits: Vec<u32> = record
+        .chunks_exact(4)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .collect();
+    assert_eq!(bits, EXPECTED_VECTOR, "{:#010x?}", bits);
+}
+
+#[test]
+fn the_vector_record_is_the_packed_profile() {
+    let pcm = fixture(8);
+    let packed = sonic_vector_v1(&sonic_profile(&pcm, RATE, 2).unwrap());
+    let record = vector_v1(&pcm, RATE, 2).unwrap();
+    for (slot, value) in record.chunks_exact(4).zip(packed) {
+        assert_eq!(slot, value.to_le_bytes());
+    }
+    assert!(vector_v1(&pcm, RATE, 0).is_none());
 }
 
 #[test]

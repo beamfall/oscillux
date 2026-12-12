@@ -2,24 +2,36 @@
 //! `oscillux-sonic`: reads decoded PCM on stdin and writes its offline sonic profile to stdout.
 //!
 //! ```text
-//! oscillux-sonic profile-v1 --rate HZ --channels N
+//! oscillux-sonic profile-v1|vector-v1 --rate HZ --channels N
 //! ```
 //!
 //! Stdin is interleaved little-endian `f32` samples of one whole file (or excerpt). Stdout is one
-//! `profile-v1` record ([`oscillux_sonic`] documents the layout). Exit status 0 on success, 1 when
+//! record of the named format ([`oscillux_sonic`] documents both layouts). Exit status 0 on success, 1 when
 //! the input cannot be read or analysed, 2 on a usage error. Built for `wasm32-wasip1` so a server
 //! can run it in a WebAssembly runtime with no file or network access.
 
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-use oscillux_sonic::{decode_f32le, profile_v1};
+use oscillux_sonic::{decode_f32le, profile_v1, vector_v1};
 
-fn parse(args: &[String]) -> Result<(u32, usize), String> {
-    let (format, flags) = args.split_first().ok_or("missing format; use profile-v1")?;
-    if format != "profile-v1" {
-        return Err(format!("unknown format {format}; use profile-v1"));
-    }
+/// The record formats this command writes.
+#[derive(Clone, Copy)]
+enum Format {
+    ProfileV1,
+    VectorV1,
+}
+
+fn parse(args: &[String]) -> Result<(Format, u32, usize), String> {
+    const USE: &str = "use profile-v1 or vector-v1";
+    let (format, flags) = args
+        .split_first()
+        .ok_or_else(|| format!("missing format; {USE}"))?;
+    let format = match format.as_str() {
+        "profile-v1" => Format::ProfileV1,
+        "vector-v1" => Format::VectorV1,
+        _ => return Err(format!("unknown format {format}; {USE}")),
+    };
     let (mut rate, mut channels) = (None, None);
     let mut it = flags.iter();
     while let Some(flag) = it.next() {
@@ -32,14 +44,14 @@ fn parse(args: &[String]) -> Result<(u32, usize), String> {
         }
     }
     match (rate, channels) {
-        (Some(rate), Some(channels)) => Ok((rate, channels)),
+        (Some(rate), Some(channels)) => Ok((format, rate, channels)),
         _ => Err("--rate and --channels are required".into()),
     }
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (rate, channels) = match parse(&args) {
+    let (format, rate, channels) = match parse(&args) {
         Ok(options) => options,
         Err(message) => {
             eprintln!("oscillux-sonic: {message}");
@@ -56,7 +68,11 @@ fn main() -> ExitCode {
         return ExitCode::from(1);
     };
     drop(bytes);
-    let Some(record) = profile_v1(&pcm, rate, channels) else {
+    let record = match format {
+        Format::ProfileV1 => profile_v1(&pcm, rate, channels).map(|r| r.to_vec()),
+        Format::VectorV1 => vector_v1(&pcm, rate, channels).map(|r| r.to_vec()),
+    };
+    let Some(record) = record else {
         eprintln!("oscillux-sonic: input not analysable (needs 1+ channels, whole frames, 16 kHz+, over 0.5 s)");
         return ExitCode::from(1);
     };
