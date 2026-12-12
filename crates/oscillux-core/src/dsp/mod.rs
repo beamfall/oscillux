@@ -21,6 +21,7 @@ mod features;
 mod fft;
 mod integrated;
 mod offline;
+mod tempo;
 mod v2;
 mod wav;
 
@@ -42,6 +43,7 @@ pub use descriptors::{
 };
 pub use integrated::{integrated_loudness, loudness_range};
 pub use offline::{analyze_pcm_chunks, analyze_wav, PcmChunk};
+pub use tempo::{estimate_tempo, Tempo, TEMPO_MAX_BPM, TEMPO_MIN_BPM};
 pub use wav::decode_wav_mono;
 
 /// Frame flag: this segment started later than one gap tolerance after the previous frame.
