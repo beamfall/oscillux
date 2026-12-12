@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import sys
 import plistlib
 import shutil
@@ -20,7 +21,195 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SPDX = "AGPL-3.0-only"
 BINDGEN = "0.2.130"
+PINNED_NDK = "28.2.13676358"
+VALID_TARGETS = ("apple", "android", "windows", "wasm")
 WASI_RUSTFLAGS = ("-C", "target-feature=+simd128")
+
+
+def ndk_host_tag():
+    return "darwin-x86_64" if platform.system() == "Darwin" else "linux-x86_64"
+
+
+def _version_key(name):
+    return tuple((1, int(part)) if part.isdigit() else (0, part) for part in name.split("."))
+
+
+def _is_valid_ndk(path):
+    ndk = Path(path)
+    if not (ndk.is_dir() and (ndk / "source.properties").is_file()):
+        return False
+    bin_dir = ndk / "toolchains/llvm/prebuilt" / ndk_host_tag() / "bin"
+    return all((bin_dir / tool).is_file() for tool in (
+        "aarch64-linux-android21-clang",
+        "armv7a-linux-androideabi21-clang",
+        "llvm-strip",
+    ))
+
+
+def _default_android_sdk_roots(home=None):
+    home = Path.home() if home is None else Path(home)
+    if platform.system() == "Darwin":
+        return [
+            Path("/opt/homebrew/share/android-commandlinetools"),
+            Path("/usr/local/share/android-commandlinetools"),
+            home / "Library/Android/sdk",
+        ]
+    if platform.system() == "Linux":
+        return [
+            home / "Android/Sdk",
+            Path("/opt/android-sdk"),
+            Path("/usr/local/lib/android/sdk"),
+        ]
+    return []
+
+
+def resolve_ndk(env=None, sdk_roots=None):
+    """Locate the Android NDK from env vars or standard SDK locations, or fail naming ANDROID_NDK_HOME."""
+    env = os.environ if env is None else env
+    for var in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "ANDROID_NDK"):
+        raw = env.get(var)
+        if raw:
+            candidate = Path(raw)
+            if _is_valid_ndk(candidate):
+                return candidate
+            raise RuntimeError(
+                f"{var}={raw!r} is not a valid Android NDK (missing source.properties or LLVM toolchain); "
+                f"set ANDROID_NDK_HOME to an NDK installation (qualified with {PINNED_NDK}, see docs/packaging.md)"
+            )
+    roots = []
+    for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        raw = env.get(var)
+        if raw:
+            roots.append(Path(raw))
+    roots.extend(_default_android_sdk_roots() if sdk_roots is None else [Path(p) for p in sdk_roots])
+    seen = set()
+    unique_roots = []
+    for root in roots:
+        if root not in seen:
+            seen.add(root)
+            unique_roots.append(root)
+    # Prefer the qualified NDK revision across all candidate SDK roots before falling back.
+    for root in unique_roots:
+        pinned = root / "ndk" / PINNED_NDK
+        if _is_valid_ndk(pinned):
+            return pinned
+    for root in unique_roots:
+        ndk_parent = root / "ndk"
+        if ndk_parent.is_dir():
+            for child in sorted(ndk_parent.iterdir(), key=lambda p: _version_key(p.name), reverse=True):
+                if _is_valid_ndk(child):
+                    return child
+        bundle = root / "ndk-bundle"
+        if _is_valid_ndk(bundle):
+            return bundle
+    raise RuntimeError(
+        f"Android NDK not found; set ANDROID_NDK_HOME to an NDK installation "
+        f"(qualified with {PINNED_NDK}, see docs/packaging.md)"
+    )
+
+
+def _javac_major_version(text):
+    match = re.search(r"javac\s+(\d+)(?:\.(\d+))?", text)
+    if not match:
+        return None
+    major = int(match.group(1))
+    if major == 1 and match.group(2):
+        return int(match.group(2))
+    return major
+
+
+def _javac_works(path):
+    javac = Path(path)
+    if not (javac.is_file() and os.access(javac, os.X_OK)):
+        return False
+    try:
+        result = subprocess.run([str(javac), "-version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    except OSError:
+        return False
+    if result.returncode != 0:
+        return False
+    major = _javac_major_version(result.stdout)
+    return major is not None and major >= 9
+
+
+def _default_jdk_homes():
+    homes = []
+    if platform.system() == "Darwin":
+        java_home_helper = Path("/usr/libexec/java_home")
+        if java_home_helper.is_file() and os.access(java_home_helper, os.X_OK):
+            try:
+                result = subprocess.run([str(java_home_helper)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                if result.returncode == 0 and result.stdout.strip():
+                    homes.append(Path(result.stdout.strip()))
+            except OSError:
+                pass
+        homes.extend([
+            Path("/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"),
+            Path("/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"),
+            Path("/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home"),
+            Path("/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"),
+            Path("/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"),
+            Path("/usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home"),
+        ])
+        jvm_root = Path("/Library/Java/JavaVirtualMachines")
+        if jvm_root.is_dir():
+            for child in sorted(jvm_root.iterdir(), reverse=True):
+                homes.append(child / "Contents/Home")
+        homes.append(Path("/Applications/Android Studio.app/Contents/jbr/Contents/Home"))
+    elif platform.system() == "Linux":
+        jvm_root = Path("/usr/lib/jvm")
+        if jvm_root.is_dir():
+            homes.extend(sorted(jvm_root.iterdir(), reverse=True))
+    return homes
+
+
+def resolve_javac(env=None, jdk_homes=None):
+    """Locate a JDK 9+ javac from JAVA_HOME, PATH or standard JDK homes, or fail naming JAVA_HOME."""
+    env = os.environ if env is None else env
+    javac_name = "javac.exe" if platform.system() == "Windows" else "javac"
+    java_home = env.get("JAVA_HOME")
+    if java_home:
+        candidate = Path(java_home) / "bin" / javac_name
+        if _javac_works(candidate):
+            return candidate
+        raise RuntimeError(
+            f"JAVA_HOME={java_home!r} does not provide a working JDK 9+ javac; "
+            f"set JAVA_HOME to a JDK 9+ installation (see docs/packaging.md)"
+        )
+    candidates = []
+    deferred_stub = None
+    on_path = shutil.which("javac", path=env.get("PATH", ""))
+    if on_path:
+        if platform.system() == "Darwin" and on_path == "/usr/bin/javac":
+            deferred_stub = Path(on_path)
+        else:
+            candidates.append(Path(on_path))
+    for home in (_default_jdk_homes() if jdk_homes is None else [Path(p) for p in jdk_homes]):
+        candidates.append(home / "bin" / javac_name)
+    if deferred_stub is not None:
+        candidates.append(deferred_stub)
+    seen = set()
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        if _javac_works(candidate):
+            return candidate
+    raise RuntimeError(
+        "JDK 9+ javac not found; set JAVA_HOME to a JDK 9+ installation (see docs/packaging.md)"
+    )
+
+
+def resolve_wasm_bindgen(env=None):
+    """Locate wasm-bindgen and confirm it matches the pinned version."""
+    env = os.environ if env is None else env
+    exe = shutil.which("wasm-bindgen", path=env.get("PATH", ""))
+    if not exe:
+        raise RuntimeError(f"wasm-bindgen CLI not found on PATH; install pinned {BINDGEN} (see docs/packaging.md)")
+    version = subprocess.check_output([exe, "--version"], text=True).strip()
+    if version != "wasm-bindgen " + BINDGEN:
+        raise RuntimeError(f"wasm-bindgen CLI must match pinned {BINDGEN} (got {version!r})")
+    return Path(exe)
 
 def crate_version():
     """The workspace crate version, so the npm package matches the C header and Cargo.toml."""
@@ -152,11 +341,9 @@ def apple(stage, dist):
 
 
 def android(stage, dist):
-    ndk = os.environ.get("ANDROID_NDK_HOME")
-    if not ndk:
-        raise RuntimeError("Android requires ANDROID_NDK_HOME and JDK javac (see docs/packaging.md)")
-    host = "darwin-x86_64" if platform.system() == "Darwin" else "linux-x86_64"
-    toolchain = Path(ndk) / "toolchains/llvm/prebuilt" / host
+    ndk = resolve_ndk()
+    javac = resolve_javac()
+    toolchain = ndk / "toolchains/llvm/prebuilt" / ndk_host_tag()
     aar = stage / "aar"
     legal(aar / "assets/oscillux")
     (aar / "AndroidManifest.xml").write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.oscillux"><uses-sdk android:minSdkVersion="21"/></manifest>\n')
@@ -170,7 +357,7 @@ def android(stage, dist):
         run(compiler, "-shared", "-fPIC", "-Wl,--build-id=none", "-Wl,--strip-debug", "-I", ROOT / "ffi/include", ROOT / "packaging/android/oscillux_jni.c", "-L", library.parent, "-loscillux", "-o", destination / "liboscillux_jni.so")
     classes = stage / "classes"
     classes.mkdir()
-    run("javac", "--release", "8", "-d", classes, ROOT / "packaging/android/Oscillux.java")
+    run(javac, "--release", "8", "-d", classes, ROOT / "packaging/android/Oscillux.java")
     zip_tree(classes, aar / "classes.jar")
     shutil.copytree(ROOT / "ffi/include", aar / "headers")
     zip_tree(aar, dist / "oscillux.aar")
@@ -194,13 +381,11 @@ def windows(stage, dist):
 
 
 def wasm(stage, dist):
-    version = subprocess.check_output(["wasm-bindgen", "--version"], text=True).strip()
-    if version != "wasm-bindgen " + BINDGEN:
-        raise RuntimeError("wasm-bindgen CLI must match pinned " + BINDGEN)
+    bindgen = resolve_wasm_bindgen()
     library = build("wasm32-unknown-unknown", "oscillux-wasm")
     package = stage / "npm"
     # The name and producers sections are debug metadata, about 6 KiB of the gzip budget.
-    run("wasm-bindgen", "--target", "web", "--out-name", "oscillux", "--out-dir", package,
+    run(bindgen, "--target", "web", "--out-name", "oscillux", "--out-dir", package,
         "--remove-name-section", "--remove-producers-section", library / "oscillux_wasm.wasm")
     legal(package)
     shutil.copyfile(ROOT / "ffi/include/oscillux.h", package / "oscillux.h")
@@ -236,10 +421,12 @@ def build_receipt(targets):
         receipt["xcode"] = output("xcodebuild", "-version")
         receipt["appleSdks"] = {sdk: output("xcrun", "--sdk", sdk, "--show-sdk-version") for sdk in ("macosx", "iphoneos", "iphonesimulator", "appletvos", "appletvsimulator")}
     if "android" in targets:
-        receipt["ndk"] = (Path(os.environ["ANDROID_NDK_HOME"]) / "source.properties").read_text().strip()
-        receipt["javac"] = output("javac", "-version")
+        ndk = resolve_ndk()
+        javac = resolve_javac()
+        receipt["ndk"] = (ndk / "source.properties").read_text().strip()
+        receipt["javac"] = output(str(javac), "-version")
     if "wasm" in targets:
-        receipt["wasmBindgen"] = output("wasm-bindgen", "--version")
+        receipt["wasmBindgen"] = output(str(resolve_wasm_bindgen()), "--version")
     return receipt
 
 
@@ -248,8 +435,19 @@ def main():
     parser.add_argument("--targets", default="apple,android,windows,wasm")
     args = parser.parse_args()
     targets = args.targets.split(",")
-    if len(set(targets)) != len(targets) or any(t not in ("apple", "android", "windows", "wasm") for t in targets):
+    if len(set(targets)) != len(targets) or any(t not in VALID_TARGETS for t in targets):
         parser.error("select unique comma-separated apple,android,windows,wasm targets")
+    # Fail fast before slow cross-compiles if the tree is dirty or required SDKs are missing.
+    if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True).strip():
+        raise RuntimeError("commit source changes before producing a revision-bound artifact manifest")
+    if "android" in targets:
+        ndk = resolve_ndk()
+        javac = resolve_javac()
+        os.environ["ANDROID_NDK_HOME"] = str(ndk)
+        print(f"artifacts: using Android NDK {ndk}", file=sys.stderr)
+        print(f"artifacts: using javac {javac}", file=sys.stderr)
+    if "wasm" in targets:
+        resolve_wasm_bindgen()
     # A failed build must not leave an older manifest claiming success.
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)

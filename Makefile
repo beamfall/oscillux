@@ -99,12 +99,22 @@ GATE_BODY += bench
 
 # Set ARTIFACT_TARGETS=apple,wasm for a host-local subset; default requires all SDKs.
 ARTIFACT_TARGETS ?= apple,android,windows,wasm
-.PHONY: artifacts packaging-test
+# Build every release asset (binary artifacts + zipped shader legs + tagged manifest + SHA256SUMS)
+# into $(RELEASE_OUT) from a clean checkout. Locates Android NDK and JDK automatically, or fails
+# naming ANDROID_NDK_HOME or JAVA_HOME. Nothing is tagged or published.
+RELEASE_TARGETS ?= apple,android,wasm
+RELEASE_LEGS ?= glsl300,msl,android-gles
+RELEASE_OUT ?= dist/release
+.PHONY: artifacts release-assets packaging-test
 artifacts:
 	python3 tools/artifacts.py --targets $(ARTIFACT_TARGETS)
 
+release-assets:
+	$(SHADER_PATH)python3 tools/release-assets.py --targets "$(RELEASE_TARGETS)" --legs "$(RELEASE_LEGS)" --out "$(RELEASE_OUT)" $(if $(RELEASE_TAG),--tag "$(RELEASE_TAG)")
+
 packaging-test:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_artifacts.py'
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_release_assets.py'
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_platform_gate.py'
 
 GATE_BODY += packaging-test
