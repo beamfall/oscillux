@@ -23,6 +23,8 @@ mod integrated;
 mod key;
 mod mel;
 mod offline;
+mod profile;
+mod spectral;
 mod tempo;
 mod v2;
 mod wav;
@@ -47,6 +49,8 @@ pub use integrated::{integrated_loudness, loudness_range};
 pub use key::{estimate_key, Key};
 pub use mel::log_mel_bands;
 pub use offline::{analyze_pcm_chunks, analyze_wav, PcmChunk};
+pub use profile::{sonic_profile, SonicProfile, SONIC_MEL_BANDS};
+pub use spectral::{spectral_summary, stereo_width, SpectralSummary};
 pub use tempo::{estimate_tempo, Tempo, TEMPO_MAX_BPM, TEMPO_MIN_BPM};
 pub use wav::decode_wav_mono;
 

@@ -21,6 +21,10 @@ pub struct Tempo {
     pub bpm: f64,
     /// Autocorrelation at the chosen lag relative to lag 0, in `[0, 1]`.
     pub confidence: f64,
+    /// Pulse clarity: how far the autocorrelation peak stands above the mean autocorrelation over
+    /// the whole lag range, `(peak - mean) / (1 - mean)`, in `[0, 1]`. A steady pulse reads near
+    /// 1, a smeared or random envelope near 0.
+    pub clarity: f64,
 }
 
 /// Estimate the tempo of `onset`, an onset-strength envelope sampled at `frame_rate_hz`.
@@ -84,7 +88,15 @@ pub fn estimate_tempo(onset: &[f64], frame_rate_hz: f64) -> Option<Tempo> {
             refined += (0.5 * (a - c) / denom).clamp(-0.5, 0.5);
         }
     }
+    let range = (max_lag - min_lag + 1) as f64;
+    let range_mean = (min_lag..=max_lag).map(at).sum::<f64>() / range;
+    let clarity = if range_mean < 1.0 {
+        ((at(best) - range_mean) / (1.0 - range_mean)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     Some(Tempo {
+        clarity,
         bpm: (frame_rate_hz * 60.0 / refined).clamp(TEMPO_MIN_BPM, TEMPO_MAX_BPM),
         confidence: at(best).clamp(0.0, 1.0),
     })
