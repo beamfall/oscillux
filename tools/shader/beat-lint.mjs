@@ -11,7 +11,8 @@
 //   node tools/shader/beat-lint.mjs [manifest.json ...] [--only id1,id2] [--bpm 120]
 //        [--beats 12] [--jobs 6] [--out out/beat-lint]
 //
-// The manifests default to the host bundle's (originals first, merged as bundle-hosts.mjs does).
+// The manifests default to the host bundle's (originals first, merged as bundle-hosts.mjs does),
+// and the measured manifests are stated in stdout and report.json.
 // A visual passes when one signal has |r| >= R_MIN at a peak lag of at most one frame and a
 // swing of at least its SWING_MIN, and it never flashes more than three times in a second
 // (WCAG 2.2 general flash: a pair of opposing changes of 0.1 or more in mean relative luminance
@@ -32,10 +33,10 @@
 
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { loadManifest, mergeVisualSets } from './manifest.mjs';
+import { loadManifest, mergeVisualSets, RELEASE_CATALOG, RELEASE_ORIGINALS } from './manifest.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -82,7 +83,11 @@ const OUT = opts.out ? resolve(opts.out) : join(ROOT, 'out', 'beat-lint');
 const ONLY = opts.only.split(',').filter(Boolean);
 const manifestPaths = positionals.length
   ? positionals
-  : ['shaders/originals/manifest.json', 'shaders/manifest.json'].map(p => join(ROOT, p));
+  : [RELEASE_ORIGINALS, RELEASE_CATALOG].map(p => join(ROOT, p));
+const displayPath = p => {
+  const abs = resolve(p), rel = relative(ROOT, abs);
+  return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.replaceAll('\\', '/') : abs;
+};
 
 // The lint's audio at frame `fr` on a `bpm` clock that starts on a downbeat. Integer frame
 // arithmetic keeps every beat on its exact frame.
@@ -309,7 +314,8 @@ async function main() {
   const failed = settled.find(r => r.status === 'rejected');
   if (failed) throw failed.reason;
 
-  writeFileSync(join(OUT, 'report.json'), JSON.stringify({ bpm: BPM, beats: BEATS, width: W, height: H, results }, null, 2));
+  const manifests = manifestPaths.map(displayPath);
+  writeFileSync(join(OUT, 'report.json'), JSON.stringify({ manifests, bpm: BPM, beats: BEATS, width: W, height: H, results }, null, 2));
   let fail = 0, env = 0;
   const fmt = s => `r=${String(s.r).padStart(6)} lag=${String(s.lag).padStart(3)} swing=${s.swing.toFixed(4)}`;
   for (const r of results) {
@@ -318,7 +324,8 @@ async function main() {
     if (r.error) { console.log(`${r.id.padEnd(20)} ${r.flag}\n  ${r.error.split('\n')[0]}`); continue; }
     console.log(`${r.id.padEnd(20)} ${r.flag.padEnd(13)} luma ${fmt(r.luma)}  motion ${fmt(r.motion)}  Y-swing=${r.lumSwing.toFixed(3)} flashes/s=${r.flashes}`);
   }
-  console.log(`\n${results.length} visuals at ${BPM} BPM over ${BEATS} beats: ${fail} failure(s), ` +
+  console.log(`\nmanifests: ${manifests.join(', ')}`);
+  console.log(`${results.length} visuals at ${BPM} BPM over ${BEATS} beats: ${fail} failure(s), ` +
     `${env} environment error(s), ${results.filter(r => r.flag === 'ambient').length} ambient. ` +
     `Report in ${join(OUT, 'report.json')}`);
   process.exit(fail ? 2 : env ? 3 : 0);

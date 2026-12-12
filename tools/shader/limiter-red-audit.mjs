@@ -30,6 +30,8 @@
 // `make visual-flash-check` runs the source flash budget.
 //
 // --release audits the release legs' visual set (manifest.mjs releaseSet) instead of manifests.
+// Without --release or manifest paths, the audit defaults to the host bundle (originals merged
+// over the catalog); the measured manifests are stated in stdout and report.json.
 // With it, --check-safety fails (exit 5) any visual whose measured photosensitivity data exceeds
 // the safety block shaders/manifest.json declares for it (manifest.mjs; CORE-3417), or whose
 // declared text-safe band is not measured dark and steady, and --write-safety writes the measured
@@ -41,12 +43,12 @@
 //        [--jobs 6] [--audio lint|loud] [--held-only] [--max-held F] [--max-held-peak F] [--allow-held id1,id2] [--max-luma N] [--max-pattern-frames N] [--out out/limiter-red-audit]
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { lintAudioAt, renderOne, setUp } from './beat-lint.mjs';
 import { heldBudgetVerdict } from './held-budget.mjs';
-import { loadManifest, loadReleaseSet, mergeVisualSets, safetyFields } from './manifest.mjs';
+import { loadManifest, loadReleaseSet, mergeVisualSets, RELEASE_CATALOG, RELEASE_ORIGINALS, safetyFields } from './manifest.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -93,9 +95,17 @@ if (HELD_ONLY && (SAFETY || Number.isFinite(MAX_LUMA) || Number.isFinite(MAX_PAT
   console.error('limiter-red-audit: --held-only measures held pixels only; it takes no safety, --max-luma or --max-pattern-frames');
   process.exit(64);
 }
+if (opts.release && positionals.length) {
+  console.error('limiter-red-audit: --release takes no manifest path arguments');
+  process.exit(64);
+}
 const manifests = positionals.length
   ? positionals
-  : ['shaders/originals/manifest.json', 'shaders/manifest.json'].map(p => join(ROOT, p));
+  : [RELEASE_ORIGINALS, RELEASE_CATALOG].map(p => join(ROOT, p));
+const displayPath = p => {
+  const abs = resolve(p), rel = relative(ROOT, abs);
+  return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.replaceAll('\\', '/') : abs;
+};
 const ORIGIN = 'http://limiter-audit.test';
 const MODULES = ['limiter-model.mjs', 'limiter-geometry.mjs', 'limiter-audit.mjs', 'limiter-pattern.mjs'];
 
@@ -303,8 +313,15 @@ async function main() {
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(parseInt(opts.jobs, 10) || 1, visuals.length)) }, job));
 
+  const measuredManifests = opts.release ? [RELEASE_CATALOG, RELEASE_ORIGINALS] : manifests.map(displayPath);
+  const manifestLine = opts.release
+    ? `release set (${RELEASE_CATALOG} with ${RELEASE_ORIGINALS} overrides)`
+    : measuredManifests.join(', ');
   mkdirSync(OUT, { recursive: true });
-  writeFileSync(join(OUT, 'report.json'), JSON.stringify({ renderer, width: W, height: H, bpm: BPM, audio: opts.audio, frames: FRAMES, results }, null, 2));
+  writeFileSync(join(OUT, 'report.json'), JSON.stringify({
+    renderer, manifests: measuredManifests, ...(opts.release ? { release: true } : {}),
+    width: W, height: H, bpm: BPM, audio: opts.audio, frames: FRAMES, results,
+  }, null, 2));
   const ok = results.filter(r => !r.error);
   for (const r of results) {
     if (r.error) { console.log(`${r.id.padEnd(22)} COMPILE-FAIL ${r.error}`); continue; }
@@ -313,9 +330,10 @@ async function main() {
         `luma/s in ${r.lumaIn} out ${r.lumaOut}  held ${r.heldMean}  from previous ${r.fromPrev}`);
     } else if (r.fromPrev) console.log(`${r.id.padEnd(22)} held ${r.heldMean}  from previous ${r.fromPrev}`);
   }
+  console.log(`\nrenderer: ${renderer}`);
+  console.log(`manifests: ${manifestLine}`);
   if (SAFETY) safety(results);
   const count = f => ok.filter(f).length;
-  console.log(`\nrenderer: ${renderer}`);
   console.log(`${results.length} visuals, ${FRAMES} frames each at ${W} x ${H}: ` +
     `${count(r => r.redIn > 0)} show large-area red transitions unlimited (max ${Math.max(0, ...ok.map(r => r.redIn))}/s), ` +
     `${count(r => r.redOut > 0)} after the limiter; ${count(r => r.redOverFrames > 0)} trip the red area gate (${count(r => r.redOverOutFrames > 0)} with the limiter's output); ` +
