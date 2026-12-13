@@ -10,6 +10,8 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+## [0.2.27] - 2026-12-12
+
 ### Changed
 
 - `cover-drift` eases to a new cover over a few seconds instead of swapping in one frame: it blends
