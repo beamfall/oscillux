@@ -1,57 +1,55 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Red audit of the visual catalog through the frame flash limiter (CORE-0125). Renders each
-// bundled visual with beat-lint.mjs's renderer and beat clock (WebGL2 under Playwright Chromium on
-// the hardware GPU where there is one, else SwiftShader; 480 x 270, 60 fps, the visual's default palette and params, tonemapped RGBA8).
+// Red audit of the visual catalog through the frame flash limiter (CORE-0125, CORE-3328).
+// Renders each bundled visual under WebGL2 (Playwright Chromium on the hardware GPU where there
+// is one, else SwiftShader) through the shared present pass (shaders/present/present.glsl,
+// per-visual post tuning, bloom chain when enabled, sRGB encode, dither and temporal history) at
+// --size WxH (default 480x270) and either a fixed 60 Hz step or a recorded host dt trace
+// (--dt-trace).
 // Each frame goes through the reference model (limiter-model.mjs, WCAG geometry, bit-identical to
 // the GPU passes by conformance/limiter/frame/) and the independent pixel auditor
-// (limiter-audit.mjs, WCAG field) runs on both the input and the limiter's output. Per visual it
-// reports the most large-area red and luma transitions in any 1 s window, input and output (exit
-// 2 when the output exceeds 1 red or 6 luma transitions a second);
-// the frames where the model found red over the area limit, on the input and (a second model
-// instance) on the limiter's output; the output auditor's red transition frames; and the mean
-// and largest held fraction; and the held pixels that took the limiter's last fallback, a mix from
-// the previous output (`fromPrev`, limiter-local-hold).
+// (limiter-audit.mjs, WCAG field), pattern auditor (limiter-pattern.mjs) and region-mean luma
+// auditor (audit-metrics.mjs) run on both the input and the limiter's output.
 //
-// --audio loud replaces beat-lint's clock values with a loud, full-band mix on the same beat:
-// spectrum 0.9 falling to 0.68 across the bins plus the kick, bass, mid and treble near full
-// scale, as a live rock master drives the mapper. --max-held F fails (exit 3) any visual whose
-// mean held fraction of pixels over the run exceeds F, and --max-held-peak F any visual whose
-// largest held fraction in one frame exceeds F; held pixels show the input dimmed (the previous
-// frame until v0.2.9), so a large held fraction shows as flattened regions and ghosts (CORE-2409,
-// CORE-3280); --allow-held id1,id2 reports those visuals over a held budget without failing them,
-// and fails any that is within it (a stale entry). --held-only runs the limiter model alone, without the pixel auditors and the
-// pattern auditors, for a held-budget check (no red, luma or pattern verdict). --max-luma N fails (exit 4) any visual
-// whose own output, before the limiter, makes more than N large-area luma transitions in a second
-// or any large-area red transition: a visual should keep within the general flash limit itself
-// (WCAG: 3 flashes, so 6 transitions, a second) rather than lean on the limiter, whose holds show
-// as flattened regions. --max-pattern-frames N fails (exit 6) any visual whose limiter output
-// exceeds N frames with a spatial grating triggering tools/shader/limiter-pattern.mjs. The full
-// audit is optional, not part of gate; `make limiter-hold-check` is, and
-// `make visual-flash-check` runs the source flash budget.
+// Per visual it reports:
+//   - overFrames and overByDirection ({ lumaUp, lumaDown, redUp, redDown })
+//   - heldMean, heldMax, heldMaxPx, fromPrev, and heldOutsideOver (Mean/Max/MaxPx/Frames)
+//   - regionLumaIn and regionLumaOut (max 1/3 x 1/3 viewing-field mean luma transitions/s)
+//   - redIn, redOut, lumaIn, lumaOut, redOverFrames, redOverOutFrames, patternIn, patternOut
 //
-// --release audits the release legs' visual set (manifest.mjs releaseSet) instead of manifests.
-// Without --release or manifest paths, the audit defaults to the host bundle (originals merged
-// over the catalog); the measured manifests are stated in stdout and report.json.
-// With it, --check-safety fails (exit 5) any visual whose measured photosensitivity data exceeds
-// the safety block shaders/manifest.json declares for it (manifest.mjs; CORE-3417), or whose
-// declared text-safe band is not measured dark and steady, and --write-safety writes the measured
-// values into that block (maxFlashHz and maxLuminanceDelta rounded up; textSafeZone the band
-// measured dark and steady), for review in the diff. Both render through the shipped present
-// pass's tone map, and both fail when any selected visual was not measured over every frame.
+// --audio lint|loud|breakbeat|drop|rock selects the beat clock, loud full-band mix, or a short
+// real-music clip analyzed through Oscillux DSP v4, mapper and reaction sampler; --audio-clip
+// FILE loads a custom JSON audio clip. --dt-trace FILE (or `web`) replays recorded host frame
+// intervals. --size WxH renders at a player's canvas size.
 //
-//   node tools/shader/limiter-red-audit.mjs [manifest.json ... | --release] [--only id1,id2] [--beats 12]
-//        [--jobs 6] [--audio lint|loud] [--held-only] [--max-held F] [--max-held-peak F] [--allow-held id1,id2] [--max-luma N] [--max-pattern-frames N] [--out out/limiter-red-audit]
+//   node tools/shader/limiter-red-audit.mjs [manifest.json ... | --release] [--only id1,id2]
+//        [--beats 12] [--bpm 120] [--size 480x270] [--dt-trace FILE|web] [--jobs 6]
+//        [--audio lint|loud|breakbeat|drop|rock] [--audio-clip FILE] [--held-only]
+//        [--max-held F] [--max-held-peak F] [--allow-held id1,id2] [--max-luma N]
+//        [--max-pattern-frames N] [--out out/limiter-red-audit]
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { lintAudioAt, renderOne, setUp } from './beat-lint.mjs';
+import { AUDIO_CLIPS, loadAudioClip, sampleClipAt } from './audio-clips.mjs';
+import { parseDtTrace, parseSize, resolveFrameSchedule } from './audit-metrics.mjs';
+import { lintAudioAt, setUp } from './beat-lint.mjs';
 import { heldBudgetVerdict } from './held-budget.mjs';
 import { loadManifest, loadReleaseSet, mergeVisualSets, RELEASE_CATALOG, RELEASE_ORIGINALS, safetyFields } from './manifest.mjs';
+import {
+  BLOOM_BLOCK_SIZE, BLOOM_LEVELS, PRESENT_HEAD, PRESENT_POST_OFFSET, bloomLevelSize,
+  bloomGLSL300, presentBlockSize, presentGLSL300,
+} from './present.mjs';
+import { VERTEX_300 } from './wrap.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
+const WEB_TRACE_PATH = join(HERE, 'traces', 'web-player-dt.json');
+const USAGE = 'usage: limiter-red-audit.mjs [manifest.json ... | --release] [--only id1,id2] [--beats 12] [--bpm 120]\n' +
+  '       [--size 480x270] [--dt-trace FILE|web] [--jobs 6] [--audio lint|loud|breakbeat|drop|rock]\n' +
+  '       [--audio-clip FILE] [--held-only] [--max-held F] [--max-held-peak F] [--allow-held id1,id2]\n' +
+  '       [--max-luma N] [--max-pattern-frames N] [--check-safety | --write-safety] [--out DIR]';
+
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -59,8 +57,11 @@ const { values: opts, positionals } = parseArgs({
     only: { type: 'string', default: '' },
     bpm: { type: 'string', default: '120' },
     beats: { type: 'string', default: '12' },
+    size: { type: 'string', default: '480x270' },
+    'dt-trace': { type: 'string', default: '' },
     jobs: { type: 'string', default: '6' },
     audio: { type: 'string', default: 'lint' },
+    'audio-clip': { type: 'string', default: '' },
     'max-held': { type: 'string', default: '' },
     'max-held-peak': { type: 'string', default: '' },
     'held-only': { type: 'boolean', default: false },
@@ -70,10 +71,17 @@ const { values: opts, positionals } = parseArgs({
     release: { type: 'boolean', default: false },
     'check-safety': { type: 'boolean', default: false },
     'write-safety': { type: 'boolean', default: false },
+    help: { type: 'boolean', default: false },
   },
 });
-const W = 480, H = 270, FPS = 60, BPM = Number(opts.bpm);
-const FRAMES = Math.round(parseInt(opts.beats, 10) * FPS * 60 / BPM);
+if (opts.help) { console.log(USAGE); process.exit(0); }
+
+let W, H;
+try { [W, H] = parseSize(opts.size); }
+catch (e) { console.error(`limiter-red-audit: ${e.message}`); process.exit(64); }
+
+const FPS = 60, BPM = Number(opts.bpm), BEATS = parseInt(opts.beats, 10);
+const FRAMES = Math.round(BEATS * FPS * 60 / BPM);
 const OUT = opts.out ? resolve(opts.out) : join(ROOT, 'out', 'limiter-red-audit');
 const ONLY = opts.only.split(',').filter(Boolean);
 const MAX_HELD = opts['max-held'] === '' ? Infinity : Number(opts['max-held']);
@@ -83,12 +91,18 @@ const ALLOW_HELD = opts['allow-held'].split(',').filter(Boolean);
 const MAX_LUMA = opts['max-luma'] === '' ? Infinity : Number(opts['max-luma']);
 const MAX_PATTERN_FRAMES = opts['max-pattern-frames'] === '' ? Infinity : Number(opts['max-pattern-frames']);
 const SAFETY = opts['check-safety'] || opts['write-safety'];
-if (SAFETY && !(FRAMES >= FPS)) {
-  console.error('limiter-red-audit: safety data needs at least a second of frames (--beats)');
+const AUDIO_MODES = ['lint', 'loud', ...AUDIO_CLIPS];
+
+if (!(BPM > 0) || !(BEATS > 0) || !(FRAMES > 0)) {
+  console.error('limiter-red-audit: --bpm and --beats must be positive');
   process.exit(64);
 }
-if (!['lint', 'loud'].includes(opts.audio) || !(MAX_HELD >= 0) || !(MAX_HELD_PEAK >= 0) || !(MAX_LUMA >= 0) || !(MAX_PATTERN_FRAMES >= 0)) {
-  console.error('limiter-red-audit: --audio must be lint or loud, --max-held/--max-held-peak fractions, and --max-luma/--max-pattern-frames counts');
+if (!opts['audio-clip'] && !AUDIO_MODES.includes(opts.audio)) {
+  console.error(`limiter-red-audit: --audio must be one of ${AUDIO_MODES.join(', ')}`);
+  process.exit(64);
+}
+if (!(MAX_HELD >= 0) || !(MAX_HELD_PEAK >= 0) || !(MAX_LUMA >= 0) || !(MAX_PATTERN_FRAMES >= 0)) {
+  console.error('limiter-red-audit: --max-held/--max-held-peak must be fractions, and --max-luma/--max-pattern-frames counts');
   process.exit(64);
 }
 if (HELD_ONLY && (SAFETY || Number.isFinite(MAX_LUMA) || Number.isFinite(MAX_PATTERN_FRAMES))) {
@@ -99,6 +113,23 @@ if (opts.release && positionals.length) {
   console.error('limiter-red-audit: --release takes no manifest path arguments');
   process.exit(64);
 }
+
+let tracePath = '', traceDts = null;
+if (opts['dt-trace']) {
+  tracePath = opts['dt-trace'] === 'web' ? WEB_TRACE_PATH : resolve(opts['dt-trace']);
+  try {
+    traceDts = parseDtTrace(readFileSync(tracePath, 'utf8'));
+  } catch (e) {
+    console.error(`limiter-red-audit: --dt-trace ${tracePath}: ${e.message}`);
+    process.exit(64);
+  }
+}
+const schedule = resolveFrameSchedule({ frames: FRAMES, fps: FPS, beats: BEATS, bpm: BPM, dts: traceDts });
+if (SAFETY && !(schedule.durationSec >= 1)) {
+  console.error('limiter-red-audit: safety data needs at least a second of frames (--beats)');
+  process.exit(64);
+}
+
 const manifests = positionals.length
   ? positionals
   : [RELEASE_ORIGINALS, RELEASE_CATALOG].map(p => join(ROOT, p));
@@ -107,24 +138,295 @@ const displayPath = p => {
   return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.replaceAll('\\', '/') : abs;
 };
 const ORIGIN = 'http://limiter-audit.test';
-const MODULES = ['limiter-model.mjs', 'limiter-geometry.mjs', 'limiter-audit.mjs', 'limiter-pattern.mjs'];
+const MODULES = new Map([
+  ['limiter-model.mjs', join(HERE, 'limiter-model.mjs')],
+  ['limiter-geometry.mjs', join(HERE, 'limiter-geometry.mjs')],
+  ['limiter-audit.mjs', join(HERE, 'limiter-audit.mjs')],
+  ['limiter-pattern.mjs', join(HERE, 'limiter-pattern.mjs')],
+  ['audit-metrics.mjs', join(HERE, 'audit-metrics.mjs')],
+  ['present-post.mjs', join(HERE, 'present-post.mjs')],
+  ['overlay.js', join(ROOT, 'hosts', 'web', 'overlay.js')],
+]);
+
+// In the page: compiles the shared present pass and bloom chain once per page, and sets up the
+// RGBA8 + RGBA16F history targets plus the 5 bloom mip targets.
+async function setUpPresent({
+  W, H, vertex, presentFrag, bloomFrags, blockSize, bloomBlockSize, bloomLevels,
+  bloomLevelSizes, presentHead, presentPostOffset,
+}) {
+  const { DEFAULT_CONFIG, packOverlay } = await import('/overlay.js');
+  const { presentBloom, presentPostFromVisual } = await import('/present-post.mjs');
+  const { gl, quad } = window.lint;
+
+  const compile = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      if (gl.isContextLost()) throw new Error('webgl context lost');
+      throw new Error(gl.getShaderInfoLog(s));
+    }
+    return s;
+  };
+  const link = (vs, fs) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      if (gl.isContextLost()) throw new Error('webgl context lost');
+      throw new Error(gl.getProgramInfoLog(p));
+    }
+    return p;
+  };
+  const vs = compile(gl.VERTEX_SHADER, vertex);
+  const vsFbo = compile(gl.VERTEX_SHADER, vertex.replace('gl_Position = vec4(aPos, 0.0, 1.0);',
+    'gl_Position = vec4(aPos.x, -aPos.y, 0.0, 1.0);'));
+
+  const presentProg = link(vs, compile(gl.FRAGMENT_SHADER, presentFrag));
+  gl.useProgram(presentProg);
+  gl.uniformBlockBinding(presentProg, gl.getUniformBlockIndex(presentProg, 'PresentBlock'), 0);
+  gl.uniform1i(gl.getUniformLocation(presentProg, 'uA'), 0);
+  gl.uniform1i(gl.getUniformLocation(presentProg, 'uB'), 1);
+  gl.uniform1i(gl.getUniformLocation(presentProg, 'uH'), 2);
+  gl.uniform1i(gl.getUniformLocation(presentProg, 'uBloom'), 4);
+
+  const bloomProgs = {};
+  for (const [stage, frag] of Object.entries(bloomFrags)) {
+    const p = link(vsFbo, compile(gl.FRAGMENT_SHADER, frag));
+    gl.useProgram(p);
+    gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, 'BloomBlock'), 0);
+    gl.uniform1i(gl.getUniformLocation(p, 'uSrc'), 0);
+    if (stage === 'prefilter') gl.uniform1i(gl.getUniformLocation(p, 'uSrcB'), 1);
+    bloomProgs[stage] = p;
+  }
+
+  const mkTex = (internal, w, h, format, type, filter = gl.LINEAR) => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  };
+  const mkFbo = attachments => {
+    const f = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    attachments.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+    if (attachments.length > 1) gl.drawBuffers(attachments.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`present target incomplete (0x${status.toString(16)})`);
+    return f;
+  };
+
+  const colorTex = mkTex(gl.RGBA8, W, H, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
+  const hist = [0, 1].map(() => {
+    const t = mkTex(gl.RGBA16F, W, H, gl.RGBA, gl.HALF_FLOAT, gl.NEAREST);
+    const f = mkFbo([t]);
+    const screenFbo = mkFbo([colorTex, t]);
+    return { t, clearFbo: f, screenFbo };
+  });
+  const bloomTargets = bloomLevelSizes.map(([bw, bh]) => {
+    const t = mkTex(gl.RGBA16F, bw, bh, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR);
+    const f = mkFbo([t]);
+    return { w: bw, h: bh, t, f };
+  });
+
+  const presentUbo = gl.createBuffer();
+  gl.bindBuffer(gl.UNIFORM_BUFFER, presentUbo);
+  gl.bufferData(gl.UNIFORM_BUFFER, blockSize, gl.DYNAMIC_DRAW);
+  const bloomUbo = gl.createBuffer();
+  gl.bindBuffer(gl.UNIFORM_BUFFER, bloomUbo);
+  gl.bufferData(gl.UNIFORM_BUFFER, bloomBlockSize, gl.DYNAMIC_DRAW);
+
+  const presentBlock = new Float32Array(blockSize / 4);
+  const overlayBytes = new Uint8Array(presentBlock.buffer, presentHead, presentPostOffset - presentHead);
+  const px = new Uint8Array(W * H * 4);
+
+  window.lint.present = {
+    compile, link, vs, vsFbo, presentProg, bloomProgs, hist, bloomTargets,
+    presentUbo, bloomUbo, presentBlock, overlayBytes, presentPostOffset, bloomLevels,
+    px, DEFAULT_CONFIG, packOverlay, presentBloom, presentPostFromVisual,
+    bindQuad() {
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    },
+  };
+}
+
+// In the page: renders one visual through the real present pass (with bloom when enabled, post
+// tuning, dither and temporal history) using `dts` and `times`, invoking window.lint.onFrame.
+function renderWithPresent({ v, audio, dts, times, W, H }) {
+  const { gl, img, present } = window.lint;
+  const {
+    compile, link, vsFbo, presentProg, bloomProgs, hist, bloomTargets,
+    presentUbo, bloomUbo, presentBlock, overlayBytes, presentPostOffset, bloomLevels,
+    px, DEFAULT_CONFIG, packOverlay, presentBloom, presentPostFromVisual, bindQuad,
+  } = present;
+
+  let prog;
+  try {
+    prog = link(vsFbo, compile(gl.FRAGMENT_SHADER, v.fragment));
+  } catch (e) {
+    if (gl.isContextLost() || e.message === 'null' || e.message === '') return { error: 'webgl context lost' };
+    return { error: String(e.message || e).slice(0, 600) };
+  }
+
+  const target = () => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, W, H, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    for (const [k, val] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, val);
+    const f = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    return { t, f };
+  };
+
+  let a = target(), b = target();
+  const fail = why => {
+    gl.deleteProgram(prog);
+    for (const t of [a, b]) { gl.deleteTexture(t.t); gl.deleteFramebuffer(t.f); }
+    const lost = gl.isContextLost();
+    for (let i = 0; i < 16 && gl.getError() !== gl.NO_ERROR; i++);
+    return { error: lost ? 'webgl context lost' : why };
+  };
+  if (gl.isContextLost()) return fail('webgl context lost');
+  for (const t of [a, b]) {
+    if (!t.t || !t.f) return fail('render target not allocated');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.f);
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) return fail(`render target incomplete (0x${status.toString(16)})`);
+  }
+
+  for (const h of hist) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, h.clearFbo);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  gl.useProgram(prog);
+  bindQuad();
+  const U = n => gl.getUniformLocation(prog, n);
+  gl.uniform2f(U('u.resolution'), W, H);
+  gl.uniform1f(U('u.sensitivity'), 1);
+  gl.uniform1f(U('u.param0'), v.params[0]); gl.uniform1f(U('u.param1'), v.params[1]); gl.uniform1f(U('u.param2'), v.params[2]);
+  gl.uniform1f(U('u.trailDecay'), v.trailDecay);
+  gl.uniform4f(U('u.accent'), 0.15, 0.9, 0.72, 1);
+  gl.uniform4f(U('u.motion'), 0, 0, 0, 0);
+  gl.uniform4f(U('u.palette'), ...v.palette);
+  gl.uniform4f(U('u.presentation0'), 0, 1, 0, 0);
+  gl.uniform4f(U('u.presentation1'), 1, 0, 0, 0);
+  gl.uniform4f(U('u.safeRect'), 0.05, 0.05, 0.05, 0.05);
+  gl.uniform1i(U('uImage'), 0);
+  gl.uniform1i(U('uPrev'), 1);
+  const names = ['amplitude', 'bass', 'mid', 'treble', 'beat', 'beatPhase', 'onset', 'bassImpact', 'level',
+    'spectralCentroid', 'flux', 'beatCount', 'barPhase', 'downbeat'];
+  const loc = Object.fromEntries(names.map(k => [k, U('u.' + k)]));
+  const locTime = U('u.time'), locDt = U('u.dt'), locSpec = U('u.spectrum[0]');
+
+  const setupError = gl.getError();
+  if (setupError !== gl.NO_ERROR) return fail(`webgl setup error 0x${setupError.toString(16)}`);
+
+  const bloomOn = (v.post?.bloomStrength ?? 0) > 0;
+  let histIdx = 0;
+
+  for (let fr = 0; fr < audio.length; fr++) {
+    const au = audio[fr];
+    const dt = dts[fr];
+    const visualDt = Math.min(0.1, Math.max(1e-6, dt));
+    gl.disable(gl.BLEND);
+    gl.useProgram(prog);
+    bindQuad();
+    gl.uniform1f(locTime, times[fr]);
+    gl.uniform1f(locDt, visualDt);
+    for (const k of names) gl.uniform1f(loc[k], au[k]);
+    gl.uniform4fv(locSpec, new Float32Array(au.spectrum));
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, img);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, a.t);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.f);
+    gl.viewport(0, 0, W, H);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    [a, b] = [b, a];
+
+    const { post, bloomThreshold } = presentPostFromVisual(v.post, { dither: 1, frame: fr, reducedMotion: false });
+    if (bloomOn) {
+      const drawBloom = (stage, srcTex, srcB, srcW, srcH, dst) => {
+        gl.useProgram(bloomProgs[stage]);
+        bindQuad();
+        gl.bindBuffer(gl.UNIFORM_BUFFER, bloomUbo);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, presentBloom(srcW, srcH, { threshold: bloomThreshold }));
+        gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, bloomUbo);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+        if (srcB) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, srcB); }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
+        gl.viewport(0, 0, dst.w, dst.h);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      };
+      gl.disable(gl.BLEND);
+      drawBloom('prefilter', a.t, a.t, W, H, bloomTargets[0]);
+      for (let k = 1; k < bloomLevels; k++) {
+        const src = bloomTargets[k - 1];
+        drawBloom('down', src.t, null, src.w, src.h, bloomTargets[k]);
+      }
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      for (let k = bloomLevels - 2; k >= 0; k--) {
+        const src = bloomTargets[k + 1];
+        drawBloom('up', src.t, null, src.w, src.h, bloomTargets[k]);
+      }
+      gl.disable(gl.BLEND);
+    }
+
+    presentBlock.set([1, 1, 1, 0], 0);
+    packOverlay({
+      ...DEFAULT_CONFIG,
+      viewport_width: W,
+      viewport_height: H,
+      frame_interval_ms: Math.min(1000, Math.max(1e-3, dt * 1000)),
+      reduced_motion: false,
+    }, [], overlayBytes);
+    presentBlock.set(post, presentPostOffset / 4);
+
+    gl.useProgram(presentProg);
+    bindQuad();
+    gl.bindBuffer(gl.UNIFORM_BUFFER, presentUbo);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, presentBlock);
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, presentUbo);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a.t);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, a.t);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, hist[histIdx].t);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, bloomOn ? bloomTargets[0].t : a.t);
+
+    const dst = hist[histIdx ^ 1];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.screenFbo);
+    gl.viewport(0, 0, W, H);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    histIdx ^= 1;
+
+    if (window.lint.onFrame) window.lint.onFrame(px, fr, dt);
+  }
+
+  const glError = gl.getError();
+  if (glError !== gl.NO_ERROR || gl.isContextLost()) return fail(`webgl error 0x${glError.toString(16)}`);
+  gl.deleteProgram(prog);
+  for (const t of [a, b]) { gl.deleteTexture(t.t); gl.deleteFramebuffer(t.f); }
+  return { ok: true };
+}
 
 // In the page: the model and all auditors on every rendered frame.
 async function attach({ W, H, heldOnly, safety }) {
   const { createLimiter } = await import('/limiter-model.mjs');
   const { createAuditor } = await import('/limiter-audit.mjs');
   const { createPatternAuditor } = await import('/limiter-pattern.mjs');
-  // Over is one flag for every direction: a frame is red-over only where red pixels fire in it too,
-  // so luma-only activity is not labelled red (Codex round 14).
-  // Red is asked of the grant when it fires now or, with something else firing, changed recently.
+  const { countHeldOutsideOver, createRegionLumaAuditor, subBlockLookup } = await import('/audit-metrics.mjs');
   const redOver = st => st.over[2] && (st.asked & 12) !== 0;
-  // Safety measures (CORE-3417): the largest change in mean relative luminance of a WCAG field
-  // window (a third by a third, at every pixel origin) against each of the frames within the
-  // coverage interval before it, and each band's mean relative luminance and frame-to-frame
-  // change. Rows come bottom-up from readPixels: the upper band is the last third of the rows.
   const lin = Float64Array.from({ length: 256 }, (_, k) => { const c = k / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
   const SPAN = 4, fw = Math.round(W / 3), fh = Math.round(H / 3), R = W + 1;
-  // The largest |mean(a) - mean(b)| over every field-sized window, from two summed-area tables.
   function fieldDeltaMax(a, b) {
     let m = 0;
     for (let y = 0; y + fh <= H; y++) {
@@ -145,31 +447,57 @@ async function attach({ W, H, heldOnly, safety }) {
     const box = (x, y, w, h) => (sum[(y + h) * (W + 1) + x + w] - sum[y * (W + 1) + x + w] - sum[(y + h) * (W + 1) + x] + sum[y * (W + 1) + x]) / (w * h);
     return { sum, lower: box(0, 0, W, fh), center: box(0, fh, W, fh), upper: box(0, H - fh, W, fh) };
   }
+  const { colBlock, rowBlock } = subBlockLookup(W, H);
   window.audit = {
     start() {
-      const s = { lim: createLimiter({ width: W, height: H }), inA: createAuditor({ width: W, height: H }),
-        outA: createAuditor({ width: W, height: H }), outLim: createLimiter({ width: W, height: H }),
-        patIn: createPatternAuditor({ width: W, height: H }), patOut: createPatternAuditor({ width: W, height: H }),
+      const s = {
+        lim: createLimiter({ width: W, height: H }),
+        inA: heldOnly ? null : createAuditor({ width: W, height: H }),
+        outA: heldOnly ? null : createAuditor({ width: W, height: H }),
+        outLim: heldOnly ? null : createLimiter({ width: W, height: H }),
+        patIn: heldOnly ? null : createPatternAuditor({ width: W, height: H }),
+        patOut: heldOnly ? null : createPatternAuditor({ width: W, height: H }),
+        regIn: heldOnly ? null : createRegionLumaAuditor({ width: W, height: H }),
+        regOut: heldOnly ? null : createRegionLumaAuditor({ width: W, height: H }),
+        overFrames: 0,
+        overByDirection: { lumaUp: 0, lumaDown: 0, redUp: 0, redDown: 0 },
+        heldOutsideOverSum: 0, heldOutsideOverMax: 0, heldOutsideOverMaxPx: 0, heldOutsideOverFrames: 0,
         redOver: 0, redOverOut: 0, held: 0, heldMax: 0, heldMaxPx: 0, fromPrev: 0, pixels: W * H, frames: 0,
         Y: new Float64Array(W * H), spare: [], recent: [], prev: null,
-        lumaDeltaMax: 0, band: { upper: [0, 0], center: [0, 0], lower: [0, 0] } };
-      window.lint.onFrame = px => {
-        const r = s.lim.step(px, 1 / 60);
-        s.held += r.held / (W * H);
-        s.heldMax = Math.max(s.heldMax, r.held / (W * H));
+        lumaDeltaMax: 0, band: { upper: [0, 0], center: [0, 0], lower: [0, 0] },
+      };
+      window.lint.onFrame = (px, _fr, dt) => {
+        const r = s.lim.step(px, dt);
+        const isOver = r.stats.over.some(Boolean);
+        if (isOver) {
+          s.overFrames++;
+          if (r.stats.asked & 1) s.overByDirection.lumaUp++;
+          if (r.stats.asked & 2) s.overByDirection.lumaDown++;
+          if (r.stats.asked & 4) s.overByDirection.redUp++;
+          if (r.stats.asked & 8) s.overByDirection.redDown++;
+        }
+        const outside = r.held > 0 ? countHeldOutsideOver(px, r.out, r.overMap, W, H, colBlock, rowBlock) : 0;
+        if (outside > 0) {
+          s.heldOutsideOverFrames++;
+          s.heldOutsideOverSum += outside / s.pixels;
+          s.heldOutsideOverMax = Math.max(s.heldOutsideOverMax, outside / s.pixels);
+          s.heldOutsideOverMaxPx = Math.max(s.heldOutsideOverMaxPx, outside);
+        }
+        s.held += r.held / s.pixels;
+        s.heldMax = Math.max(s.heldMax, r.held / s.pixels);
         s.heldMaxPx = Math.max(s.heldMaxPx, r.held);
         s.fromPrev += r.stats.fromPrev;
         s.frames++;
         if (heldOnly) return;
-        s.inA.push(px, 1 / 60);
-        s.outA.push(r.out, 1 / 60);
+        s.inA.push(px, dt);
+        s.outA.push(r.out, dt);
+        s.regIn.push(px, dt);
+        s.regOut.push(r.out, dt);
         s.patIn.push(px);
         s.patOut.push(r.out);
         if (redOver(r.stats)) s.redOver++;
-        const o = s.outLim.step(r.out, 1 / 60).stats;
+        const o = s.outLim.step(r.out, dt).stats;
         if (redOver(o)) s.redOverOut++;
-        // The safety measures only when a safety verdict is asked for: the field scan is the
-        // slowest step of a frame.
         if (!safety) return;
         const m = luminance(px, s.Y, s.spare.pop() ?? new Float64Array((W + 1) * (H + 1)));
         for (const p of s.recent) s.lumaDeltaMax = Math.max(s.lumaDeltaMax, fieldDeltaMax(m.sum, p.sum));
@@ -185,16 +513,33 @@ async function attach({ W, H, heldOnly, safety }) {
     finish() {
       const s = window.audit.state;
       window.lint.onFrame = null;
-      const held = { heldMean: +(s.held / s.frames).toFixed(4), heldMeanPx: s.held * W * H / s.frames,
-        heldMax: +s.heldMax.toFixed(4), heldMaxPx: s.heldMaxPx, fromPrev: s.fromPrev, pixels: s.pixels, frames: s.frames };
+      const held = {
+        heldMean: +(s.held / s.frames).toFixed(4),
+        heldMeanPx: s.held * W * H / s.frames,
+        heldMax: +s.heldMax.toFixed(4),
+        heldMaxPx: s.heldMaxPx,
+        fromPrev: s.fromPrev,
+        overFrames: s.overFrames,
+        overByDirection: s.overByDirection,
+        heldOutsideOverMean: +(s.heldOutsideOverSum / s.frames).toFixed(4),
+        heldOutsideOverMax: +s.heldOutsideOverMax.toFixed(4),
+        heldOutsideOverMaxPx: s.heldOutsideOverMaxPx,
+        heldOutsideOverFrames: s.heldOutsideOverFrames,
+        pixels: s.pixels,
+        frames: s.frames,
+      };
       if (heldOnly) {
         const none = { exceedFrames: 0, maxArea: 0, maxAreaOrientation: 'none' };
-        return { redIn: 0, redOut: 0, lumaIn: 0, lumaOut: 0, redOverFrames: 0, redOverOutFrames: 0, redOutAt: [],
-          ...held, lumaDeltaMax: 0, patternIn: none, patternOut: none };
+        return {
+          redIn: 0, redOut: 0, lumaIn: 0, lumaOut: 0, regionLumaIn: 0, regionLumaOut: 0,
+          redOverFrames: 0, redOverOutFrames: 0, redOutAt: [],
+          ...held, lumaDeltaMax: 0, patternIn: none, patternOut: none,
+        };
       }
       return {
         redIn: s.inA.maxPerWindow('red'), redOut: s.outA.maxPerWindow('red'),
         lumaIn: s.inA.maxPerWindow('luma'), lumaOut: s.outA.maxPerWindow('luma'),
+        regionLumaIn: s.regIn.maxPerWindow(1), regionLumaOut: s.regOut.maxPerWindow(1),
         redOverFrames: s.redOver, redOverOutFrames: s.redOverOut,
         redOutAt: [...s.outA.transitions[2], ...s.outA.transitions[3], ...s.outA.transitions[5]].sort((a, b) => a - b),
         ...held,
@@ -211,19 +556,25 @@ async function attach({ W, H, heldOnly, safety }) {
 function releaseVisuals() {
   return loadReleaseSet(ROOT).visuals.filter(v => v.targets.includes('web')).map(v => ({
     id: v.id, fragment: v.wrapper.wrapGLSL300(v.body, v.imageInput), vertex: v.wrapper.VERTEX_300,
-    palette: v.palette, params: v.params, trailDecay: v.trailDecay, overrides: false,
+    palette: v.palette, params: v.params, trailDecay: v.trailDecay, post: v.post, overrides: false,
   }));
 }
 
-// beat-lint's clock with the levels of a loud master: the same beat, kick, onset and bassImpact,
-// every band near full scale.
-export function loudAudioAt(fr, bpm) {
-  const a = lintAudioAt(fr, bpm);
+export function lintAudioAtTime(t, bpm) {
+  return lintAudioAt(t * 60, bpm);
+}
+
+export function loudAudioAtTime(t, bpm) {
+  const a = lintAudioAtTime(t, bpm);
   const kick = Math.exp(-a.beatPhase * (60000 / bpm) / 120);
   return {
     ...a, amplitude: Math.min(1, 0.85 + 0.2 * kick), level: 0.85, bass: Math.min(1, 0.68 + 0.3 * kick),
     mid: 0.68, treble: 0.6, spectrum: a.spectrum.map((_, i) => Math.min(1, 0.85 * (1 - 0.25 * i / 63) + 0.4 * kick * Math.exp(-i / 10))),
   };
+}
+
+export function loudAudioAt(fr, bpm) {
+  return loudAudioAtTime(fr / 60, bpm);
 }
 
 // The safety block a visual's measures support (manifest.mjs): flashes are half the luma
@@ -236,11 +587,10 @@ export function measuredSafety(r) {
   return { maxFlashHz: Math.ceil(r.lumaIn / 2), maxRedFlashHz: Math.ceil(r.redIn / 2), maxLuminanceDelta: Math.ceil(r.lumaDeltaMax * 100) / 100, textSafeZone: zone };
 }
 
-function safety(results) {
+function safety(results, expectedFrames) {
   if (!opts.release) { console.error('limiter-red-audit: --check-safety and --write-safety need --release'); process.exit(64); }
-  // Every selected visual measured over every frame, or no safety verdict at all.
-  const unmeasured = results.filter(r => r.error || r.frames !== FRAMES);
-  for (const r of unmeasured) console.log(`SAFETY ${r.id}: not measured (${r.error ?? `${r.frames} of ${FRAMES} frames`})`);
+  const unmeasured = results.filter(r => r.error || r.frames !== expectedFrames);
+  for (const r of unmeasured) console.log(`SAFETY ${r.id}: not measured (${r.error ?? `${r.frames} of ${expectedFrames} frames`})`);
   if (unmeasured.length) process.exit(5);
   const path = join(ROOT, 'shaders', 'manifest.json');
   const doc = JSON.parse(readFileSync(path, 'utf8'));
@@ -270,46 +620,92 @@ function safety(results) {
   console.log(`safety: ${byId.size} visuals within their declared photosensitivity data`);
 }
 
+function buildAudioFrames(times) {
+  if (opts['audio-clip'] || AUDIO_CLIPS.includes(opts.audio)) {
+    const clip = loadAudioClip(opts['audio-clip'] || opts.audio);
+    return {
+      label: opts['audio-clip'] ? displayPath(opts['audio-clip']) : opts.audio,
+      frames: times.map(t => sampleClipAt(clip, t)),
+    };
+  }
+  const fn = opts.audio === 'loud' ? loudAudioAtTime : lintAudioAtTime;
+  return { label: opts.audio, frames: times.map(t => fn(t, BPM)) };
+}
+
 async function main() {
   const sets = opts.release ? [releaseVisuals()] : manifests.map(path => {
     const m = loadManifest(path);
     return m.visuals.filter(v => v.targets.includes('web')).map(v => ({
       id: v.id, fragment: m.wrapper.wrapGLSL300(v.body, v.imageInput), vertex: m.wrapper.VERTEX_300,
-      palette: v.palette, params: v.params, trailDecay: v.trailDecay, overrides: v.overrides,
+      palette: v.palette, params: v.params, trailDecay: v.trailDecay, post: v.post, overrides: v.overrides,
     }));
   });
   const merged = mergeVisualSets(sets);
   const unknown = [...ONLY, ...ALLOW_HELD].filter(id => !merged.some(v => v.id === id));
   if (unknown.length) { console.error(`limiter-red-audit: --only or --allow-held names no visual: ${unknown.join(', ')}`); process.exit(64); }
   const visuals = merged.filter(v => !ONLY.length || ONLY.includes(v.id));
-  const audio = Array.from({ length: FRAMES }, (_, fr) => (opts.audio === 'loud' ? loudAudioAt : lintAudioAt)(fr, BPM));
+
+  const { dts, times, durationSec } = schedule;
+  const { label: audioLabel, frames: audio } = buildAudioFrames(times);
+  const presentFrag = presentGLSL300();
+  const bloomFrags = {
+    prefilter: bloomGLSL300('prefilter'),
+    down: bloomGLSL300('down'),
+    up: bloomGLSL300('up'),
+  };
+  const bloomLevelSizes = Array.from({ length: BLOOM_LEVELS }, (_, k) => bloomLevelSize(W, H, k));
+  const blockSize = presentBlockSize();
+
   const results = new Array(visuals.length);
   let next = 0, renderer = '';
   const job = async () => {
-    const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--mute-audio'] });
-    const page = await browser.newPage();
-    await page.route(`${ORIGIN}/**`, route => {
-      const name = new URL(route.request().url()).pathname.slice(1);
-      if (MODULES.includes(name)) {
-        return route.fulfill({ contentType: 'text/javascript', body: readFileSync(join(HERE, name), 'utf8') });
+    const open = async () => {
+      const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--mute-audio'] });
+      const page = await browser.newPage();
+      await page.route(`${ORIGIN}/**`, route => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        const filePath = MODULES.get(name);
+        if (filePath) {
+          return route.fulfill({ contentType: 'text/javascript', body: readFileSync(filePath, 'utf8') });
+        }
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>audit</title>' });
+      });
+      await page.goto(`${ORIGIN}/`);
+      await page.evaluate(setUp, { W, H });
+      await page.evaluate(setUpPresent, {
+        W, H, vertex: VERTEX_300, presentFrag, bloomFrags, blockSize,
+        bloomBlockSize: BLOOM_BLOCK_SIZE, bloomLevels: BLOOM_LEVELS,
+        bloomLevelSizes, presentHead: PRESENT_HEAD, presentPostOffset: PRESENT_POST_OFFSET,
+      });
+      await page.evaluate(attach, { W, H, heldOnly: HELD_ONLY, safety: SAFETY });
+      renderer ||= await page.evaluate(() => {
+        const gl = window.lint.gl, ext = gl.getExtension('WEBGL_debug_renderer_info');
+        return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      });
+      return { browser, page };
+    };
+    let b = await open();
+    try {
+      while (next < visuals.length) {
+        const i = next++, v = visuals[i];
+        let got, r;
+        for (let attempt = 0; attempt <= 2; attempt++) {
+          if (attempt) {
+            await b.browser.close();
+            b = await open();
+          }
+          await b.page.evaluate(() => window.audit.start());
+          got = await b.page.evaluate(renderWithPresent, { v, audio, dts, times, W, H });
+          if (got.error !== 'webgl context lost') {
+            if (!got.error) r = await b.page.evaluate(() => window.audit.finish());
+            break;
+          }
+        }
+        results[i] = got.error ? { id: v.id, error: got.error.split('\n')[0] } : { id: v.id, ...r };
       }
-      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>audit</title>' });
-    });
-    await page.goto(`${ORIGIN}/`);
-    await page.evaluate(setUp, { W, H });
-    await page.evaluate(attach, { W, H, heldOnly: HELD_ONLY, safety: SAFETY });
-    renderer ||= await page.evaluate(() => {
-      const gl = window.lint.gl, ext = gl.getExtension('WEBGL_debug_renderer_info');
-      return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-    });
-    while (next < visuals.length) {
-      const i = next++, v = visuals[i];
-      await page.evaluate(() => window.audit.start());
-      const got = await page.evaluate(renderOne, { v, audio, W, H, FPS, tonemap: SAFETY ? 'present' : 'lint' });
-      const r = await page.evaluate(() => window.audit.finish());
-      results[i] = got.error ? { id: v.id, error: got.error.split('\n')[0] } : { id: v.id, ...r };
+    } finally {
+      await b.browser.close();
     }
-    await browser.close();
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(parseInt(opts.jobs, 10) || 1, visuals.length)) }, job));
 
@@ -319,22 +715,35 @@ async function main() {
     : measuredManifests.join(', ');
   mkdirSync(OUT, { recursive: true });
   writeFileSync(join(OUT, 'report.json'), JSON.stringify({
-    renderer, manifests: measuredManifests, ...(opts.release ? { release: true } : {}),
-    width: W, height: H, bpm: BPM, audio: opts.audio, frames: FRAMES, results,
+    renderer, presentPass: true, manifests: measuredManifests, ...(opts.release ? { release: true } : {}),
+    width: W, height: H, bpm: BPM, audio: audioLabel,
+    ...(tracePath ? { dtTrace: displayPath(tracePath) } : {}),
+    frames: dts.length, durationSec: +durationSec.toFixed(4), results,
   }, null, 2));
   const ok = results.filter(r => !r.error);
   for (const r of results) {
     if (r.error) { console.log(`${r.id.padEnd(22)} COMPILE-FAIL ${r.error}`); continue; }
-    if (r.redIn || r.redOut || r.redOverFrames) {
-      console.log(`${r.id.padEnd(22)} red/s in ${r.redIn} out ${r.redOut}  red-over frames in ${r.redOverFrames} out ${r.redOverOutFrames}  ` +
-        `luma/s in ${r.lumaIn} out ${r.lumaOut}  held ${r.heldMean}  from previous ${r.fromPrev}`);
-    } else if (r.fromPrev) console.log(`${r.id.padEnd(22)} held ${r.heldMean}  from previous ${r.fromPrev}`);
+    if (ONLY.length || r.redIn || r.redOut || r.redOverFrames || r.overFrames || r.heldMaxPx || r.fromPrev || r.regionLumaIn || r.regionLumaOut) {
+      const d = r.overByDirection;
+      console.log(`${r.id.padEnd(22)} held ${r.heldMean} max ${r.heldMax}  over ${r.overFrames} ` +
+        `(up ${d.lumaUp} down ${d.lumaDown} redUp ${d.redUp} redDown ${d.redDown})  ` +
+        `held-outside ${r.heldOutsideOverMean} (max ${r.heldOutsideOverMax})  ` +
+        `region-luma/s in ${r.regionLumaIn} out ${r.regionLumaOut}  ` +
+        `luma/s in ${r.lumaIn} out ${r.lumaOut}  red/s in ${r.redIn} out ${r.redOut}  ` +
+        `red-over in ${r.redOverFrames} out ${r.redOverOutFrames}  fromPrev ${r.fromPrev}`);
+    }
   }
   console.log(`\nrenderer: ${renderer}`);
   console.log(`manifests: ${manifestLine}`);
-  if (SAFETY) safety(results);
+  if (SAFETY) safety(results, dts.length);
   const count = f => ok.filter(f).length;
-  console.log(`${results.length} visuals, ${FRAMES} frames each at ${W} x ${H}: ` +
+  const maxRegionIn = Math.max(0, ...ok.map(r => r.regionLumaIn));
+  const maxRegionOut = Math.max(0, ...ok.map(r => r.regionLumaOut));
+  console.log(`${results.length} visuals, ${dts.length} frames (${durationSec.toFixed(2)} s) at ${W} x ${H}` +
+    `${tracePath ? ` (dt trace: ${displayPath(tracePath)})` : ''}, audio ${audioLabel}: ` +
+    `${count(r => r.overFrames > 0)} hit the area gate (max ${Math.max(0, ...ok.map(r => r.overFrames))} frames over), ` +
+    `${count(r => r.heldOutsideOverFrames > 0)} held outside over windows, ` +
+    `region-mean luma over 6/s: ${count(r => r.regionLumaIn > 6)} in (max ${maxRegionIn}/s), ${count(r => r.regionLumaOut > 6)} out (max ${maxRegionOut}/s); ` +
     `${count(r => r.redIn > 0)} show large-area red transitions unlimited (max ${Math.max(0, ...ok.map(r => r.redIn))}/s), ` +
     `${count(r => r.redOut > 0)} after the limiter; ${count(r => r.redOverFrames > 0)} trip the red area gate (${count(r => r.redOverOutFrames > 0)} with the limiter's output); ` +
     `luma over 6 transitions/s: ${count(r => r.lumaIn > 6)} in, ${count(r => r.lumaOut > 6)} out; ` +
@@ -347,7 +756,7 @@ async function main() {
   for (const id of held.stale) console.log(`${id.padEnd(22)} STALE --allow-held entry: within the held budget, remove it`);
   const overHeld = [...held.failures, ...held.stale];
   if (budgeted) {
-    console.log(`${opts.audio} audio: largest mean held fraction ${Math.max(0, ...ok.map(r => r.heldMean))} (budget ${MAX_HELD}), ` +
+    console.log(`${audioLabel} audio: largest mean held fraction ${Math.max(0, ...ok.map(r => r.heldMean))} (budget ${MAX_HELD}), ` +
       `largest held fraction in a frame ${Math.max(0, ...ok.map(r => r.heldMax))} (budget ${MAX_HELD_PEAK})`);
   }
   const flashing = Number.isFinite(MAX_LUMA) ? ok.filter(r => r.lumaIn > MAX_LUMA || r.redIn > 0) : [];
@@ -356,9 +765,6 @@ async function main() {
   for (const r of overPattern) {
     console.log(`${r.id.padEnd(22)} PATTERN ${r.patternOut.exceedFrames} frames (maxArea ${r.patternOut.maxArea} ${r.patternOut.maxAreaOrientation}), over --max-pattern-frames ${MAX_PATTERN_FRAMES}`);
   }
-  // The limiter's output keeps WCAG's budgets: 1 red and 6 luma transitions a second (exit 2),
-  // separately from the stricter source budget of --max-luma (Codex round 16). It is judged
-  // before a compile failure's exit, which would hide it (Codex round 17).
   const overBudget = ok.filter(r => r.redOut > 1 || r.lumaOut > 6);
   for (const r of overBudget) console.log(`${r.id.padEnd(22)} OUTPUT red/s ${r.redOut} luma/s ${r.lumaOut}, over 1 red or 6 luma a second`);
   if (overBudget.length) process.exit(2);

@@ -169,6 +169,7 @@ shader-test:
 	node tools/shader/test-karaoke-zip.mjs
 	node tools/shader/test-android-gles.mjs
 	node tools/shader/test-render-luma.mjs
+	node tools/shader/test-red-audit.mjs
 
 GATE_BODY += shader-test
 
@@ -438,6 +439,15 @@ limiter-hold-check: tools/shader/node_modules
 	node tools/shader/limiter-red-audit.mjs --audio loud --held-only --max-held 0.05 --max-held-peak 0.20 --allow-held $(HELD_ALLOW) --jobs 4
 
 GATE_BODY += limiter-hold-check
+
+# Player-sized audit check (CORE-3328): renders representative original and catalog (bloom/post)
+# visuals at 1280x720 through the real present pass, replaying the recorded web-player dt trace
+# and real-music breakbeat clip. Needs Playwright Chromium.
+.PHONY: limiter-player-check
+limiter-player-check: tools/shader/node_modules
+	node tools/shader/limiter-red-audit.mjs --only neon-run,particles --size 1280x720 --beats 4 --dt-trace web --audio breakbeat --held-only --max-held 0.05 --max-held-peak 0.20 --jobs 2
+
+GATE_BODY += limiter-player-check
 
 # Source flash budget: every release-leg visual (the release set, CORE-2760) keeps within the general
 # flash limit on its own, before the limiter, under the red audit's loud audio: at most 6

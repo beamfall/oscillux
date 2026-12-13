@@ -147,6 +147,15 @@ test('make limiter-hold-check gates the held budget over every visual', () => {
   assert.doesNotMatch(recipe, /--only/, 'every visual, not a chosen few');
 });
 
+test('make limiter-player-check gates a player-sized audit render', () => {
+  const make = read('Makefile');
+  const recipe = make.slice(make.indexOf('\nlimiter-player-check:'), make.indexOf('\nGATE_BODY += limiter-player-check'));
+  assert.match(recipe, /limiter-red-audit\.mjs /);
+  const m = /--size (\d+)x(\d+)/.exec(recipe);
+  assert.ok(m && Number(m[1]) >= 1280 && Number(m[2]) >= 720, 'player-sized render (>= 1280x720)');
+  assert.match(recipe, /--dt-trace /);
+});
+
 test('held budget allowlist: reported, not failed; a stale entry fails', () => {
   const pixels = 1000;
   const row = (id, meanPx, maxPx) => ({ id, pixels, heldMeanPx: meanPx, heldMean: meanPx / pixels, heldMaxPx: maxPx, heldMax: maxPx / pixels });
