@@ -411,10 +411,13 @@ parity-reference-check: tools/shader/node_modules
 # glslangValidator and SPIRV-Cross, and the passes on WebGL2 (Playwright Chromium) and, with
 # swiftc and a unified-memory Metal device, on Metal against the vectors.
 .PHONY: limiter-check
+# test-limiter runs its cases in LIMITER_SHARDS parallel processes (--shard i/n is deterministic and
+# 1-indexed); one process took 20+ min, six take a fraction of that. LIMITER_SHARDS=1 runs it serially.
+LIMITER_SHARDS ?= 6
 limiter-check: tools/shader/node_modules
 	node tools/shader/limiter-vectors.mjs --check
 	node tools/shader/limiter-uv-check.mjs
-	node tools/shader/test-limiter.mjs
+	seq 1 $(LIMITER_SHARDS) | xargs -P $(LIMITER_SHARDS) -I{} node tools/shader/test-limiter.mjs --shard {}/$(LIMITER_SHARDS)
 	$(SHADER_PATH)node tools/shader/limiter.mjs --check
 	$(SHADER_PATH)node tools/shader/limiter-check.mjs --metal
 
