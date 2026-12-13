@@ -71,8 +71,8 @@ float ogFbm(vec2 p, int oct) {
 
 vec3 ogSunColour(VisualUniforms u) { return mix(vec3(1.0, 0.62, 0.26), palVisual(0.76, u), 0.4); }
 
-// Sky seen along rd from ro; cloudOct = 0 skips the clouds.
-vec3 ogSky(vec3 rd, vec3 ro, vec3 sunDir, VisualUniforms u, int cloudOct) {
+// Sky seen along rd from ro; cloudOct = 0 skips the clouds, withDisc draws the hard sun disc.
+vec3 ogSky(vec3 rd, vec3 ro, vec3 sunDir, VisualUniforms u, int cloudOct, bool withDisc) {
     float h = rd.y;
     float hh = max(h, 0.0);
     float sd = saturate(dot(rd, sunDir));
@@ -122,8 +122,8 @@ vec3 ogSky(vec3 rd, vec3 ro, vec3 sunDir, VisualUniforms u, int cloudOct) {
         float shaft = vnoise(vec2(ang * 7.0, u.time * 0.06)) * vnoise(vec2(ang * 15.0 + 3.0, -u.time * 0.04));
         col += sunCol * shaft * pow(sd, 10.0) * (0.24 + 0.08 * u.bassImpact) * (1.0 - shadeD * 0.6);
     }
-    // the disc
-    col += sunCol * 30.0 * smoothstep(0.9993, 0.9997, sd);
+    // the disc (omitted on choppy water reflections, where band-limited specular carries it)
+    if (withDisc) col += sunCol * 30.0 * smoothstep(0.9993, 0.9997, sd);
     return col;
 }
 
@@ -136,7 +136,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float amp = ampBase * (0.85 + 0.3 * saturate(u.bass));
     float wt = 1.0 + mod(u.time, 600.0) * 0.8;
     float speed = mix(5.0, 20.0, u.param0);
-    vec2 fl = osFlight(u, speed, 2.2 * mix(0.5, 1.5, u.param0));
+    float surge = 2.2 * mix(0.5, 1.5, u.param0);
+    vec2 fl = osFlight(u, speed, surge);
+    // World-space forward travel plus wave advance in one 60 Hz frame (120 BPM reference).
+    float dzFrame = (speed * 0.2 + fl.y * (speed * 0.4 + surge) * 2.0 + 0.8) / 60.0;
     float z = fl.x;
     float rush = saturate((fl.y - 1.0) / 3.5);
     float lull = saturate(1.0 - fl.y);
@@ -254,6 +257,11 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     vec3 col;
     float tHit;
+    vec3 seaN = vec3(0.0, 1.0, 0.0);
+    float seaLm = 0.0;
+    float seaTravel = 1.0;
+    float seaRippleVar = 0.0;
+    float seaPath = 0.0;
     vec3 hazeCol = mix(palVisual(0.86, u) * 0.24 + palVisual(0.05, u) * 0.05, sunCol * 1.2, pow(sd, 8.0));
     if (tMtn > 0.0) {
         tHit = tMtn;
@@ -295,17 +303,24 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // far water calms toward a mirror so the horizon never shimmers
         n = normalize(mix(n, vec3(0.0, 1.0, 0.0), smoothstep(80.0, tFar, tSea) * 0.7));
         if (tSea >= tFar) n = vec3(0.0, 1.0, 0.0);
-        // fine ripples near the camera keep the glitter crisp
+        // fine ripples near the camera: attenuate below pixel/travel footprint and carry
+        // the filtered-out ripple energy into specular roughness variance (Toksvig)
+        float worldPxY = (2.0 * tSea) / (max(u.resolution.y, 1.0) * fov * max(-rd.y, 0.05));
+        seaTravel = clamp(dzFrame / max(worldPxY, 1e-3), 1.0, 12.0);
         float nearR = 1.0 - smoothstep(8.0, 50.0, tSea);
         if (nearR > 0.0) {
+            float ripKeep = 1.0 - smoothstep(0.08, 0.35, max(worldPxY, dzFrame));
+            float ripAmp = 0.22 * nearR;
             vec2 rp = pos.xz * 3.5 + vec2(wt * 1.7, wt * 0.6);
-            n = normalize(n + vec3(vnoise(rp) - 0.5, 0.0, vnoise(rp.yx + 7.0) - 0.5) * 0.22 * nearR);
+            n = normalize(n + vec3(vnoise(rp) - 0.5, 0.0, vnoise(rp.yx + 7.0) - 0.5) * ripAmp * ripKeep);
+            float ripLost = ripAmp * (1.0 - ripKeep);
+            seaRippleVar = ripLost * ripLost * 0.5;
         }
 
         vec3 rr = reflect(rd, n);
         rr.y = abs(rr.y) + 0.015 * smoothstep(100.0, tFar, tSea);
         float fres = 0.02 + 0.98 * pow(saturate(1.0 - dot(n, -rd)), 5.0);
-        vec3 refl = ogSky(rr, ro, sunDir, u, detail < 0.5 ? 0 : 1);
+        vec3 refl = ogSky(rr, ro, sunDir, u, detail < 0.5 ? 0 : 1, false);
         // the mountains' mirror images: a few coarse samples along the reflected ray
         if (rr.y < 0.25) {
             float occ = 0.0;
@@ -370,14 +385,35 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // what a calm mirror shows there: the colour moves, the light holds.
         vec3 rf = vec3(rd.x, abs(rd.y) + 0.015 * smoothstep(100.0, tFar, tSea), rd.z);
         float fres0 = 0.02 + 0.98 * pow(saturate(1.0 + rd.y), 5.0);
-        float lm = luma(mix(deep, ogSky(rf, ro, sunDir, u, 0), fres0));
-        col *= pow(max(lm, 1e-4) / max(luma(col), 1e-4), 0.85);
-        // the sun's glints stay sparkling on top: each covers a pixel or two, too
-        // little area to flash the frame
-        col += sunCol * safePow(gl, 1200.0) * 30.0 * (0.4 + 0.6 * path) * (1.0 + 2.0 * u.treble);
+        seaLm = luma(mix(deep, ogSky(rf, ro, sunDir, u, 0, true), fres0));
+        seaN = n;
+        seaPath = path;
     } else {
         tHit = tFar;
-        col = ogSky(rd, ro, sunDir, u, cloudOct);
+        col = ogSky(rd, ro, sunDir, u, cloudOct, true);
+    }
+
+    // Band-limited wave-crest specular (CORE-3339): screen-space normal derivatives
+    // run in uniform control flow (CORE-4169) and widen GGX roughness over both the
+    // pixel footprint and one 60 Hz frame of travel (Kaplanyan-Hill / Toksvig).
+    vec3 dndx = dFdx(seaN);
+    vec3 dndy = dFdy(seaN);
+    if (seaHit) {
+        vec3 halfVec = normalize(sunDir - rd);
+        float ndh = saturate(dot(seaN, halfVec));
+        float nVar = dot(dndx, dndx) + dot(dndy, dndy) * (seaTravel * seaTravel) + seaRippleVar;
+        const float a0 = 0.055;
+        float a2 = clamp(a0 * a0 + 0.75 * nVar, a0 * a0, 0.5);
+        float denom = ndh * ndh * (a2 - 1.0) + 1.0;
+        float ndf = a2 / (3.14159265 * denom * denom);
+        float specMask = (0.4 + 0.6 * seaPath) * (1.0 + 1.2 * u.treble);
+        // Fold the band-limited specular into the water colour before holding
+        // luminance so crests glint warm gold without pumping pixel brightness,
+        // then add a soft, energy-bounded glint lift on top.
+        col += sunCol * ndf * 0.08 * specMask;
+        col *= pow(max(seaLm, 1e-4) / max(luma(col), 1e-4), 0.85);
+        float glintLift = ndf * 0.008 * specMask;
+        col += sunCol * (glintLift / (1.0 + glintLift * 8.0));
     }
 
     // aerial perspective: warm haze toward the sun, thicker near the water
@@ -389,7 +425,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     }
 
     // a little lift around the sun on the beat
-    col += sunCol * pow(sd, 30.0) * 0.5 * u.bassImpact;
+    col += sunCol * pow(sd, 30.0) * 0.25 * u.bassImpact;
     // a thin horizontal lens streak through the sun, teal at its tails
     float sz = dot(sunDir, fw);
     if (sz > 0.2) {

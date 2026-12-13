@@ -12,6 +12,10 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ### Changed
 
+- `cover-drift` eases to a new cover over a few seconds instead of swapping in one frame: it blends
+  with the previous frame at time constant `2 * trailDecay` s (default `trailDecay` 0.4, now a
+  tunable; 0, the Reduce Motion value, keeps the hard swap) (CORE-3393,
+  openspec/changes/cover-drift-cover-ease/).
 - The frame limiter counts a sub-block's net change of area luminance and red instead of every
   pixel that changes, so moving detail that rises and falls in the same sub-block is no longer
   held as a flash (CORE-3327). Hosts re-vendor the `rows` and `reduce` passes and `common.glsl`;
@@ -26,6 +30,24 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
   r3). Hosts also re-vendor the `cells` and `windows` passes; the `rows`, `reduce` and `cells`
   outputs repack their spare channels. Four frame vectors use a new `balanced` signal kind
   (`limiter-signals.mjs`), which a host that renders the vectors' signals itself must add.
+
+## [0.2.26] - 2026-12-11
+
+### Added
+
+- `conformance/visual-capture/`: the visual-capture.v1 schema and the web reference set with its
+  calibrated tolerance, read by the parity analyzer in `tools/parity/` (CORE-0130).
+
+### Changed
+
+- Visual content rule (CORE-3280, openspec/changes/visual-content-rule/): `shaders/library.glsl`
+  gains `atLuma(c, y)`, the colour of `c`'s hue at Rec.709 luminance `y`, scaled down or
+  whitened toward white when the hue cannot reach it and never past white; above 1 white is
+  scaled to the HDR target. `peakWhite` now whitens toward warm white at the colour's own
+  luminance instead of mixing toward HDR warm white, so an onset is no longer a luminance flash.
+  Disco Floor, Neon Run and Space Flight use the shared `atLuma` in place of their own copies,
+  so beats move their hue rather than large-area luminance (CORE-3273, CORE-3274). The
+  `android-gles` leg's source digest moves with the library.
 
 ## [0.2.25] - 2026-12-10
 

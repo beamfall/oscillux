@@ -166,5 +166,84 @@ class ArchiveTests(unittest.TestCase):
                 artifacts.legal(Path(directory) / "package")
 
 
+def _make_fake_ndk(path):
+    bin_dir = path / "toolchains/llvm/prebuilt" / artifacts.ndk_host_tag() / "bin"
+    bin_dir.mkdir(parents=True)
+    (path / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n")
+    for tool in ("aarch64-linux-android21-clang", "armv7a-linux-androideabi21-clang", "llvm-strip"):
+        (bin_dir / tool).write_text("#!/bin/sh\n")
+
+
+def _make_fake_javac(java_home, version_line, exit_code=0):
+    javac = java_home / "bin/javac"
+    javac.parent.mkdir(parents=True, exist_ok=True)
+    javac.write_text(f"#!/bin/sh\necho '{version_line}'\nexit {exit_code}\n")
+    javac.chmod(0o755)
+    return javac
+
+
+class ToolchainDiscoveryTests(unittest.TestCase):
+    def test_resolve_ndk_honors_explicit_and_fails_naming_var_when_invalid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ndk = root / "custom-ndk"
+            _make_fake_ndk(ndk)
+            self.assertEqual(artifacts.resolve_ndk(env={"ANDROID_NDK_HOME": str(ndk)}, sdk_roots=[]), ndk)
+            with self.assertRaisesRegex(RuntimeError, "ANDROID_NDK_HOME"):
+                artifacts.resolve_ndk(env={"ANDROID_NDK_HOME": str(root / "missing")}, sdk_roots=[])
+
+    def test_resolve_ndk_prefers_pinned_and_falls_back_to_highest_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = root / "sdk"
+            pinned = sdk / "ndk" / artifacts.PINNED_NDK
+            newer = sdk / "ndk/29.0.1"
+            older = sdk / "ndk/27.1.0"
+            _make_fake_ndk(pinned)
+            _make_fake_ndk(newer)
+            _make_fake_ndk(older)
+            self.assertEqual(artifacts.resolve_ndk(env={}, sdk_roots=[sdk]), pinned)
+            # Without pinned, picks the highest versioned NDK.
+            sdk2 = root / "sdk2"
+            _make_fake_ndk(sdk2 / "ndk/27.1.0")
+            _make_fake_ndk(sdk2 / "ndk/29.0.1")
+            self.assertEqual(artifacts.resolve_ndk(env={"ANDROID_HOME": str(sdk2)}, sdk_roots=[]), sdk2 / "ndk/29.0.1")
+
+    def test_resolve_ndk_fails_naming_exact_var_when_absent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "set ANDROID_NDK_HOME"):
+                artifacts.resolve_ndk(env={}, sdk_roots=[Path(directory) / "empty"])
+
+    def test_resolve_javac_honors_java_home_and_rejects_jdk8_or_invalid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            jdk17 = root / "jdk17"
+            javac17 = _make_fake_javac(jdk17, "javac 17.0.21")
+            self.assertEqual(artifacts.resolve_javac(env={"JAVA_HOME": str(jdk17)}, jdk_homes=[]), javac17)
+            jdk8 = root / "jdk8"
+            _make_fake_javac(jdk8, "javac 1.8.0_392")
+            with self.assertRaisesRegex(RuntimeError, "JAVA_HOME"):
+                artifacts.resolve_javac(env={"JAVA_HOME": str(jdk8)}, jdk_homes=[])
+            with self.assertRaisesRegex(RuntimeError, "JAVA_HOME"):
+                artifacts.resolve_javac(env={"JAVA_HOME": str(root / "missing")}, jdk_homes=[])
+
+    def test_resolve_javac_discovers_jdk9_plus_skipping_stubs_and_jdk8(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            broken = root / "broken"
+            _make_fake_javac(broken, "Unable to locate a Java Runtime.", exit_code=1)
+            jdk8 = root / "jdk8"
+            _make_fake_javac(jdk8, "javac 1.8.0_392")
+            jdk21 = root / "jdk21"
+            javac21 = _make_fake_javac(jdk21, "javac 21.0.13.1")
+            found = artifacts.resolve_javac(env={"PATH": ""}, jdk_homes=[broken, jdk8, jdk21])
+            self.assertEqual(found, javac21)
+
+    def test_resolve_javac_fails_naming_exact_var_when_absent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "set JAVA_HOME"):
+                artifacts.resolve_javac(env={"PATH": ""}, jdk_homes=[Path(directory) / "empty"])
+
+
 if __name__ == "__main__":
     unittest.main()

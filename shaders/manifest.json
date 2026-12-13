@@ -635,9 +635,10 @@
         }
       ],
       "tunables": [
+        "trailDecay",
         "motion"
       ],
-      "trailDecay": 0,
+      "trailDecay": 0.4,
       "post": {
         "bloomStrength": 0.25,
         "bloomThreshold": 0.96,

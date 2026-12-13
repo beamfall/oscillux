@@ -19,7 +19,13 @@ mod config;
 mod descriptors;
 mod features;
 mod fft;
+mod integrated;
+mod key;
+mod mel;
 mod offline;
+mod profile;
+mod spectral;
+mod tempo;
 mod v2;
 mod wav;
 
@@ -39,7 +45,13 @@ pub use descriptors::{
     channel_weight, k_weighting, Biquad, Descriptors, DESCRIPTOR_MAX_CHANNELS,
     LOUDNESS_MIN_RATE_HZ, LUFS_FLOOR,
 };
+pub use integrated::{integrated_loudness, loudness_range};
+pub use key::{estimate_key, Key};
+pub use mel::log_mel_bands;
 pub use offline::{analyze_pcm_chunks, analyze_wav, PcmChunk};
+pub use profile::{sonic_profile, SonicProfile, SONIC_MEL_BANDS};
+pub use spectral::{spectral_summary, stereo_width, SpectralSummary};
+pub use tempo::{estimate_tempo, Tempo, TEMPO_MAX_BPM, TEMPO_MIN_BPM};
 pub use wav::decode_wav_mono;
 
 /// Frame flag: this segment started later than one gap tolerance after the previous frame.

@@ -16,10 +16,14 @@ Nothing is published, signed or tagged by this command.
 - Apple: full Xcode with macOS/iOS/tvOS and simulator SDKs on an Apple Silicon Mac. The
   XCFramework has arm64 macOS, arm64 iOS/tvOS devices, and arm64 simulators. Intel Macs are
   not supported (owner decision 2026-10-31).
-- Android: set `ANDROID_NDK_HOME` to an NDK installation (qualified with
-  28.2.13676358); JDK 9+ supplies `javac --release 8`. The AAR contains arm64-v8a
-  and armeabi-v7a C ABI libraries plus JNI glue, classes.jar and the C headers.
-  Minimum Android API is 21. Runtime qualification is `make platform-gate` (below).
+- Android: `make artifacts` and `make release-assets` locate the NDK automatically
+  (`ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`, `ANDROID_NDK`, `ANDROID_HOME`/`ANDROID_SDK_ROOT`,
+  or standard macOS/Linux SDK locations, preferring the qualified **28.2.13676358**
+  revision) and a JDK 9+ `javac` (`JAVA_HOME`, `PATH`, `/usr/libexec/java_home`, or
+  standard Homebrew/JVM homes), or fail naming `ANDROID_NDK_HOME` or `JAVA_HOME`. The
+  AAR contains arm64-v8a and armeabi-v7a C ABI libraries plus JNI glue, classes.jar
+  and the C headers. Minimum Android API is 21. Runtime qualification is `make
+  platform-gate` (below).
 - Windows: on Windows, Visual Studio MSVC x64/ARM64 tools, a Windows SDK, and a
   Windows-native rustup with the pinned toolchain and both `*-pc-windows-msvc` targets.
   Other hosts emit `windows-required-host.json`, explicitly a requirement record,
@@ -37,6 +41,14 @@ the source licensing terms. The Windows requirement JSON is not a binary archive
 supported for individual build hosts. Missing SDKs or a mismatched wasm-bindgen
 CLI fail. A failed run removes the old manifest, so old archives cannot constitute
 a successful new run. Consumers must use the current manifest, not glob dist.
+
+`make release-assets` assembles a complete local release bundle in `dist/release`
+(`RELEASE_OUT`) from a clean checkout: the `apple,android,wasm` binary artifacts
+(`oscillux-xcframework.zip`, `oscillux.aar`, `oscillux-wasm.tgz`, `oscillux-cdg-render.wasm`),
+the deterministically zipped shader legs (`oscillux-glsl300.zip`, `oscillux-msl.zip`,
+`oscillux-android-gles.zip`), the tagged manifest (`oscillux-vX.Y.Z.manifest.json`,
+defaulting to `v` + Cargo workspace version or `RELEASE_TAG`), and `SHA256SUMS` over every
+file in ASCII order. Nothing is tagged or published.
 
 Archives normalize file order, permissions, owners and timestamps; static archives
 use ZERO_AR_DATE. Shipped binaries carry no debug info: Apple slices pass through

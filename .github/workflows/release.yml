@@ -111,6 +111,7 @@ jobs:
           set +e
           (
             export PATH="${HOME}/.local/oscillux-shader-tools/bin:${PATH}"
+            make shader-compile-check
             TAG="${GITHUB_REF_NAME}"
             if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
               TAG="${INPUT_TAG}"

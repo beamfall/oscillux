@@ -12,6 +12,7 @@ leg file against this repository's history without downloading the zip.
 
 | Release | Licence | Source commit |
 |---|---|---|
+| v0.2.26 | AGPL-3.0-only | `b99c254` |
 | v0.2.25 | AGPL-3.0-only | `0bb559f` |
 | v0.2.24 | AGPL-3.0-only | `00d18d6` |
 | v0.2.23 | AGPL-3.0-only | `c4354a9` |

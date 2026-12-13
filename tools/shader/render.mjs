@@ -1,27 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Headless render harness: compiles every "web" visual of a manifest under real
-// WebGL2 (SwiftShader via Playwright Chromium) and renders N frames with
-// synthetic audio and feedback ping-pong, writing per-visual PNGs and stats.
+// WebGL2 (Playwright Chromium) and renders N frames with synthetic audio and
+// feedback ping-pong, writing per-visual PNGs and stats.
 // On macOS it also compiles every "msl" visual and, with --frames 1, renders it
 // through Metal (metal-smoke.swift) and diffs it against the WebGL frame.
 //
 //   node tools/shader/render.mjs <manifest.json> [--out out/shader-renders]
 //        [--frames 96] [--only id1,id2] [--img artwork.png] [--size 480x270]
+//        [--backend gpu|swiftshader]
 //
 // --size renders at another frame size, for example a portrait phone's 390x844
 // to check how a visual fits a narrow frame.
+//
+// --backend gpu (the default) renders on the GPU, through ANGLE Metal on macOS, as
+// users see it; --backend swiftshader renders on the CPU. The run prints the
+// backend and the renderer WebGL reports. The reported luma (meanLuma and the
+// 8x8 grid) is relative luminance: linear sRGB with BT.709 weights, as the flash
+// measures use (luminance.mjs). coverage and the Metal diff keep their 8-bit
+// BT.601 luma, which metal-smoke.swift computes the same way.
 //
 // Exits 2 when any visual fails to compile, renders blank, whites out, or
 // (macOS) drifts from its WebGL reference. An "msl" visual without a "web"
 // target is compiled but not diffed. Under CI, a diff skipped for lack of a
 // Metal device fails, as does a --frames 1 run where no diff could run.
-import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { mslEntryPoint, withTempDir } from './glsl2msl.mjs';
+import { relativeLuminance } from './luminance.mjs';
 import { loadManifest } from './manifest.mjs';
 import { audioAt } from './synthetic-audio.mjs';
 
@@ -34,12 +42,22 @@ const { values: opts, positionals } = parseArgs({
     only: { type: 'string', default: '' },
     img: { type: 'string', default: '' },
     size: { type: 'string', default: '480x270' },
+    backend: { type: 'string', default: 'gpu' },
+    help: { type: 'boolean', default: false },
   },
 });
+const USAGE = 'usage: render.mjs <manifest.json> [--out DIR] [--frames N] [--only id1,id2] [--img PNG] [--size WxH]\n' +
+  '       [--backend gpu|swiftshader]   gpu (default): the GPU, ANGLE Metal on macOS; swiftshader: the CPU';
+if (opts.help) { console.log(USAGE); process.exit(0); }
 if (positionals.length !== 1) {
-  console.error('usage: render.mjs <manifest.json> [--out DIR] [--frames N] [--only id1,id2] [--img PNG] [--size WxH]');
+  console.error(USAGE);
   process.exit(64);
 }
+const BACKENDS = {
+  gpu: [...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--enable-gpu', '--ignore-gpu-blocklist'],
+  swiftshader: ['--enable-unsafe-swiftshader'],
+};
+if (!Object.hasOwn(BACKENDS, opts.backend)) { console.error(`render.mjs: --backend must be gpu or swiftshader\n${USAGE}`); process.exit(64); }
 const manifest = loadManifest(positionals[0]);
 const ROOT = join(HERE, '..', '..');
 const OUT = opts.out ? resolve(opts.out) : join(ROOT, 'out', 'shader-renders');
@@ -66,7 +84,9 @@ const visuals = Object.fromEntries(pick(manifest.byTarget.web).map(v => [v.id, {
   trailDecay: v.trailDecay,
 }]));
 
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--mute-audio'] });
+// Imported here so --help needs no make tools/shader/node_modules.
+const { chromium } = await import('playwright');
+const browser = await chromium.launch({ args: [...BACKENDS[opts.backend], '--mute-audio'] });
 const page = await browser.newPage();
 page.on('console', m => { if (m.type() === 'error') console.error('[page]', m.text().slice(0, 400)); });
 
@@ -76,14 +96,17 @@ const imgDataUrl = opts.img
   : null;
 
 const mslIds = manifest.byTarget.msl.map(v => v.id);
-const result = await page.evaluate(async ({ visuals, audioSrc, vertex, W, H, FRAMES, imgDataUrl, mslIds, clipBlobRadius }) => {
+const result = await page.evaluate(async ({ visuals, audioSrc, luminanceSrc, vertex, W, H, FRAMES, imgDataUrl, mslIds, clipBlobRadius }) => {
   const audioAt = new Function(`return ${audioSrc}`)();
+  const relativeLuminance = new Function(`return ${luminanceSrc}`)();
   const mslSet = new Set(mslIds);
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
   if (!gl) return { fatal: 'no webgl2' };
   gl.getExtension('EXT_color_buffer_float');
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 
   const quad = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -145,7 +168,7 @@ const result = await page.evaluate(async ({ visuals, audioSrc, vertex, W, H, FRA
       const y0 = Math.floor(gy * h / gh), y1 = Math.floor((gy + 1) * h / gh);
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
         const i = (y * w + x) * 4;
-        sum += (0.299 * px[i] + 0.587 * px[i+1] + 0.114 * px[i+2]) / 255;
+        sum += relativeLuminance(px[i], px[i+1], px[i+2]);
         count++;
       }
       out.push(+(sum / count).toFixed(6));
@@ -259,14 +282,14 @@ void main(){ o=vec4(tm2(texture(uT,vUV).rgb),1.); }`;
     let lit = 0, luma = 0, clipped = 0;
     for (let i = 0; i < px.length; i += 4) {
       const l = 0.299 * px[i] + 0.587 * px[i+1] + 0.114 * px[i+2];
-      luma += l;
+      luma += relativeLuminance(px[i], px[i+1], px[i+2]);
       if (l > 10) lit++;
       if (px[i] >= 250 && px[i+1] >= 250 && px[i+2] >= 250) clipped++;
     }
     entry.coverage = +(lit / (W * H)).toFixed(3);
     entry.clipShare = +(clipped / (W * H)).toFixed(4);
     entry.clipBlobShare = +clippedBlobShare(px, W, H, clipBlobRadius).toFixed(4);
-    entry.meanLuma = +(luma / (W * H) / 255).toFixed(3);
+    entry.meanLuma = +(luma / (W * H)).toFixed(3);
     entry.grid = lumaGrid(px, W, H);
     if (mslSet.has(id)) entry.pixelLuma = lumaPixels(px);
     entry.ok = true;
@@ -276,12 +299,16 @@ void main(){ o=vec4(tm2(texture(uT,vUV).rgb),1.); }`;
     gl.deleteTexture(a.t); gl.deleteTexture(b.t);
     gl.deleteFramebuffer(a.f); gl.deleteFramebuffer(b.f);
   }
-  return { results, shots };
-}, { visuals, audioSrc: audioAt.toString(), clipBlobRadius: CLIP_BLOB_RADIUS, vertex: manifest.wrapper.VERTEX_300, W, H, FRAMES, imgDataUrl, mslIds });
+  return { results, shots, renderer };
+}, { visuals, audioSrc: audioAt.toString(), luminanceSrc: relativeLuminance.toString(), clipBlobRadius: CLIP_BLOB_RADIUS, vertex: manifest.wrapper.VERTEX_300, W, H, FRAMES, imgDataUrl, mslIds });
 
 await browser.close();
 
-if (result.fatal) { console.error(result.fatal); process.exit(1); }
+if (result.fatal) {
+  console.error(`${result.fatal} on backend ${opts.backend}${opts.backend === 'gpu' ? ' (try --backend swiftshader)' : ''}`);
+  process.exit(1);
+}
+console.log(`backend ${opts.backend}: ${result.renderer}`);
 for (const [id, dataUrl] of Object.entries(result.shots || {}))
   writeFileSync(join(OUT, id + '.png'), Buffer.from(dataUrl.split(',')[1], 'base64'));
 const statsResults = result.results.map(({ pixelLuma, ...entry }) => entry);
