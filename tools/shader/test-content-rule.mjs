@@ -138,7 +138,7 @@ test('held budget: mean and per-frame peak, on raw pixel counts', () => {
 
 test('make limiter-hold-check gates the held budget over every visual', () => {
   const make = read('Makefile');
-  const recipe = make.slice(make.indexOf('\nlimiter-hold-check:'), make.indexOf('\ngate: limiter-hold-check'));
+  const recipe = make.slice(make.indexOf('\nlimiter-hold-check:'), make.indexOf('\nGATE_BODY += limiter-hold-check'));
   // both manifests (the default), so the originals the release set does not ship are gated too
   assert.match(recipe, /limiter-red-audit\.mjs --audio loud /);
   assert.doesNotMatch(recipe, /--release|manifest\.json/, 'the catalog and the originals, not one manifest');
