@@ -29,7 +29,10 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
   balanced luma and red flashes and checkers that break the floor are held as before (CORE-3327
   r3). Hosts also re-vendor the `cells` and `windows` passes; the `rows`, `reduce` and `cells`
   outputs repack their spare channels. Four frame vectors use a new `balanced` signal kind
-  (`limiter-signals.mjs`), which a host that renders the vectors' signals itself must add.
+  (`limiter-signals.mjs`), which a host that renders the vectors' signals itself must add. A row
+  every pixel of which fires across one boundary between two areas changing apart (the edge floor)
+  also keeps the per-pixel count, so a checker of 6 to 10 px checks reversing over part of the
+  field, which r3 netted to nothing, is held as before; four new frame vectors (CORE-3327 r4).
 
 ## [0.2.26] - 2026-12-11
 

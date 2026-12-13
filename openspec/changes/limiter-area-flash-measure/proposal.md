@@ -73,6 +73,13 @@ content changes many pixels but does not reverse an area's luminance.
   4 px checker (CORE-2515) are held exactly as before (their vectors are unchanged), and a 1 px
   checker drifting a pixel a frame is held like one reversing in place. Net-area relief applies
   only to texture that is irregular or below the thresholds' contrast.
+- **Coarse reversing patterns stay limited (r4).** Checks of one to two sub-blocks (6 to 10 px at
+  320 x 180, about 0.5 to 1°) are too wide for the floor's window to see three periods, yet their
+  boundaries cut sub-blocks so rise and fall net: r3 held none of a 4 Hz checker of 6, 7 or 10 px
+  checks over 0.35 of the frame width, which the parent held. The edge floor counts a row pixel
+  by pixel when every pixel fires in a channel with exactly one change of direction and each end's
+  direction continues past the row; drifting fine texture almost never satisfies all three, so
+  its relief is unchanged (0 held), and vector `coarse-checker-reversal` is held again.
 - **Gaming (r3).** The r2 review showed that netting counts alone admits four flashes the
   per-pixel limiter held: in a sub-block where as many pixels fall by just over a step as rise to
   white, or red falls as little as saturated red rises, the counts net and the area's mean still

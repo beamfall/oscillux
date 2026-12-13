@@ -43,11 +43,12 @@
 // and earlier apart; in a channel test, |rose - fell|; in the combined test, the channels' sum,
 // each spread evenly over the pixels the test counts there. The floor counts pixel by pixel: a
 // sub-block row inside a regular pattern (limiter-model.mjs, regularScan and regularPattern), as a
-// fine pattern moving a period a frame looks the same as one reversing in place, and a pixel
+// fine pattern moving a period a frame looks the same as one reversing in place, a row one boundary
+// of a coarser pattern straddles (edgeOnly, CORE-3327 r4), and a pixel
 // changing both ways in one channel at one time.
 
 import { BLOCKS_X, BLOCKS_Y, LUMA_DARK, LUMA_STEP, REGULAR_REACH, RED_STEP, UV_FBK, UV_SBK, ambiguous, blackLongEnough,
-  blockOf, lumaCode, redCode, redSat, regularPattern, regularScan, uvFirst, uvStep } from './limiter-model.mjs';
+  blockOf, edgeOnly, lumaCode, redCode, redSat, regularPattern, regularScan, uvFirst, uvStep } from './limiter-model.mjs';
 
 export const AUDIT_COVERAGE_MS = 1000 / 15;
 /** The zero texel's red memory, unknown: a change counts at once, and so does the first saturated
@@ -217,6 +218,10 @@ export function createAuditor({ width: W, height: H, field = { fw: 1 / 3, fh: 1 
           if (l) { count++; if (ambiguous(l)) { amb++; onFloor[row + x] = 1; } }
         }
         if (count <= amb) continue;
+        if (edgeOnly(across, x0, x1, W)) {
+          for (let x = x0; x < x1; x++) onFloor[row + x] = 1;
+          continue;
+        }
         const reachX = REGULAR_REACH * (x1 - x0);
         col = (x0 + x1) >> 1;
         const ra = regularScan(across, Math.max(0, x0 - reachX), Math.min(W, x1 + reachX));

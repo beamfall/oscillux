@@ -38,6 +38,29 @@ export const extremum = out => ({ kind: 'bands', period: 34, bg: K, bands: [
   { rect: [0.3125, 0.25, 0.4375, 0.4], keys: [[0, DIM_RED], [1, out], [17, UV_CC], [33, UV_S]] },
   { rect: [0.4375, 0.25, 0.5625, 0.4], keys: [[0, DIM_RED], [16, out], [17, UV_CC], [18, UV_S]] }] });
 
+// CORE-3327 r4: a checker of 7 x 9 px checks reversing every 8 frames (3.75 Hz) over 42 px x the
+// full height of a 320 x 180 frame, grey around it. A limiter window holds about a fifth of its
+// field each way, under the limit in each direction, and its vertical boundaries cut sub-blocks
+// while a check is too wide for regularScan's window to see three periods of, so r3 netted those
+// rows to nothing and passed a pattern reversal over 0.39 of the field; the edge floor (edgeOnly)
+// counts them. Each check is a band (limiter-signals.mjs), its edges half a pixel in so every leg's
+// floor lands on the same pixel.
+const reversingChecker = (on, off) => ({ kind: 'bands', period: 16, bg: G, bands: Array.from({ length: 6 * 20 }, (_, i) => {
+  const cx = i % 6, cy = Math.floor(i / 6), a = (cx + cy) % 2 ? on : off, b = (cx + cy) % 2 ? off : on;
+  return { rect: [(105.5 + 7 * cx) / 320, (9 * cy + 0.5) / 180, (112.5 + 7 * cx) / 320, (9 * cy + 9.5) / 180], keys: [[0, a], [8, b]] };
+}) });
+// A white bar 96 px wide moving 4 px every 4 frames to and fro across a black 192 px track
+// (0.3 Hz): high-contrast edges in motion over a constant mean, which no window may count as
+// over. Each 4 px column of the track is a band.
+const MOVING_BAR = { kind: 'bands', period: 192, bg: K, bands: Array.from({ length: 48 }, (_, s) => {
+  const keys = [];
+  for (let k = 0; k < 48; k++) {
+    const o = k < 24 ? k : 47 - k, c = s >= o && s < o + 24 ? W : K;
+    if (!keys.length || keys[keys.length - 1][1] !== c) keys.push([4 * k, c]);
+  }
+  return { rect: [(96.5 + 4 * s) / 320, 0, (100.5 + 4 * s) / 320, 1], keys };
+}) };
+
 export const CASES = [
   { name: 'steady-gradient', frames: 60, signal: { kind: 'gradient' } },
   { name: 'luma-3hz', frames: 120, signal: { kind: 'square', hz: 3, on: W, off: K } },
@@ -63,6 +86,12 @@ export const CASES = [
   { name: 'balanced-luma-10hz-cells', frames: 60, cellWindows: true, signal: { kind: 'balanced', hz: 10, parts: 2, keys: [[W, K], [[110, 110, 110], [150, 150, 150]]], bg: G } },
   { name: 'balanced-luma-1.5hz', frames: 90, signal: { kind: 'balanced', hz: 1.5, parts: 7, keys: [[W, K], [[110, 110, 110], [150, 150, 150]]], bg: G } },
   { name: 'balanced-red-10hz', frames: 60, signal: { kind: 'balanced', hz: 10, parts: 3, keys: [[RED, K], [DIM_RED, [110, 0, 0]], [[110, 110, 110], [150, 150, 150]]], bg: G } },
+  // CORE-3327 r4: a full-field 4 Hz flash and a pattern reversal over part of the field, in luma
+  // and in saturated red, are still limited; a large bar moving over a constant mean is not.
+  { name: 'luma-4hz', frames: 120, signal: { kind: 'square', hz: 4, on: W, off: K } },
+  { name: 'coarse-checker-reversal', frames: 96, signal: reversingChecker(W, K) },
+  { name: 'red-coarse-checker-reversal', frames: 96, signal: reversingChecker(RED, K) },
+  { name: 'moving-bar-constant-mean', frames: 192, signal: MOVING_BAR },
   { name: 'luma-settle', frames: 120, signal: { kind: 'square', hz: 10, on: W, off: K, until: 60, after: 'on' } },
   { name: 'red-3hz', frames: 120, signal: { kind: 'square', hz: 3, on: RED, off: K } },
   { name: 'red-10hz', frames: 120, signal: { kind: 'square', hz: 10, on: RED, off: K } },

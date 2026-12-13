@@ -53,7 +53,23 @@ A sub-block row SHALL count its changing pixels one by one, not net, when its wi
 sub-block lengths either side across and down, shows a regular pattern in a channel: runs that
 alternate direction with evenly spaced starts (within 1 px, at least 3 spacings) across and down,
 or across and one direction down, or down and one direction across. So SHALL a pixel firing both
-directions of a channel now.
+directions of a channel now, and a row every pixel of which fires in a channel with exactly one
+change of direction whose ends' directions continue into the pixels beside the row (the edge
+floor).
+
+#### Scenario: A coarse checker reversing over part of the field
+
+- **WHEN** at 320 x 180 a checker of 7 x 9 px black and white checks, 42 px wide and the frame's
+  height, reverses every 8 frames on grey (vector `coarse-checker-reversal`), or the same in
+  saturated red
+- **THEN** it is held and the auditor counts at most 6 in-phase luma (1 red) transitions in every
+  1 s window of the output
+
+#### Scenario: A wide bar moving over a constant mean
+
+- **WHEN** a white bar 96 px wide moves 4 px every 4 frames to and fro over a black 192 px track
+  (vector `moving-bar-constant-mean`)
+- **THEN** no pixel is held and the output equals the input
 
 #### Scenario: A fine checkerboard drifting a pixel a frame
 

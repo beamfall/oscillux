@@ -222,7 +222,11 @@ regular-pattern floor keeps the per-pixel count for them: a sub-block row whose 
 sub-block lengths either side across and down its centre column, shows a channel's runs of one
 direction alternating at an even spacing (within 1 px, at least 3 spacings) across and down, or
 across with one direction down, or down with one direction across, counts its changing pixels
-one by one, and so does a pixel firing both directions of a channel now. A sub-block counts
+one by one, and so does a pixel firing both directions of a channel now. So does a row every
+pixel of which fires in a channel with exactly one change of direction, each end continuing past
+the row (the edge floor, CORE-3327 r4): a boundary between two larger areas changing apart, as in
+a checker of one to two sub-block checks reversing in place, too coarse for the regular window and
+netted to nothing without it. A sub-block counts
 `min(union, floor + net)`. The pixel auditor counts the same net area and floor (the change
 `limiter-area-flash-measure`).
 

@@ -346,6 +346,52 @@ test('a saturated-red flash balanced by desaturating red in counterphase is limi
   assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
 });
 
+// CORE-3327 r4 (safety review): the conformance vectors' own signals, run through the model and
+// audited on the output. A 4 Hz full-field flash and a coarse checker reversing over 0.39 of a
+// field (7 x 9 px checks: too wide for the regular-pattern floor, cut by every sub-block they
+// straddle, which r3 netted to nothing) stay limited, in luma and in red; a wide bar moving over
+// a constant mean is never held.
+function runVector(name) {
+  const c = VECTOR_CASES.find(v => v.name === name);
+  const lim = model.createLimiter({ width: W, height: H });
+  const tiles = createTileAuditor(W, H), audit = createAuditor({ width: W, height: H });
+  const px = new Uint8Array(W * H * 4), held = [];
+  let same = true;
+  for (let t = 0; t < c.frames; t++) {
+    renderSignal(c.signal, t, W, H, px);
+    const r = lim.step(px, DT);
+    held.push(r.held);
+    tiles.push(r.out);
+    audit.push(r.out, DT);
+    same &&= r.out.every((v, i) => v === px[i]);
+  }
+  return { held, tiles, audit, same };
+}
+
+test('a full-field 4 Hz flash is limited (CORE-3327 r4)', () => {
+  const { held, audit } = runVector('luma-4hz');
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(audit.maxPerWindow('luma') <= 6, `luma ${audit.maxPerWindow('luma')} per 1 s`);
+});
+
+test('a coarse checker reversing over part of the field is limited (CORE-3327 r4)', () => {
+  const { held, tiles } = runVector('coarse-checker-reversal');
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
+});
+
+test('a saturated-red coarse checker reversing over part of the field is limited (CORE-3327 r4)', () => {
+  const { held, tiles } = runVector('red-coarse-checker-reversal');
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
+});
+
+test('a wide bar moving over a constant mean is never held (CORE-3327 r4)', () => {
+  const { held, same } = runVector('moving-bar-constant-mean');
+  assert.equal(held.reduce((a, b) => a + b, 0), 0);
+  assert.ok(same, 'the output differs from its input');
+});
+
 test('a strobe that stops settles to its input', () => {
   const spec = { kind: 'square', hz: 10, on: WHITE, off: BLACK, until: 60, after: 'on' };
   let settled = -1;

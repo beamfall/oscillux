@@ -494,6 +494,36 @@ export function regularScan(get, a, b) {
   }
   return out;
 }
+/** The edge floor (CORE-3327 r4): a sub-block row straddled by one boundary between two larger
+ * areas changing apart is a coarse pattern reversing in place as often as detail moving, and checks
+ * of one to two sub-blocks escape regularScan's window, so the row is counted pixel by pixel. Such
+ * a row has, in a channel, exactly one change of direction between its first and last pixels, and
+ * each end's direction continues past the row (the frame's edge continues it); moving fine detail
+ * rarely does both. Every pixel of the row must have a direction in the channel (as regularScan
+ * reads them: now, else recent), so a row of sparse detail is netted as before. get(i) reads the
+ * row's latest directions at x = i. */
+export const edgeDir = (last, c) => {
+  let v = (last >> c) & 3;
+  if (v === 0) v = (last >> (c + 4)) & 3;
+  return v === 3 ? 0 : v;
+};
+export function edgeOnly(get, x0, x1, W) {
+  for (let c = 0; c < 4; c += 2) {
+    const first = edgeDir(get(x0), c), last = edgeDir(get(x1 - 1), c);
+    if (!first || !last || first === last) continue;
+    if (x0 > 0 && edgeDir(get(x0 - 1), c) !== first) continue;
+    if (x1 < W && edgeDir(get(x1), c) !== last) continue;
+    let turns = 0, prev = 0;
+    for (let x = x0; x < x1; x++) {
+      const v = edgeDir(get(x), c);
+      if (!v) { turns = 2; break; }
+      if (prev && v !== prev) turns++;
+      prev = v;
+    }
+    if (turns === 1) return true;
+  }
+  return false;
+}
 /** Whether a sub-block row is inside a regular pattern: a channel regular across its window and
  * regular or solid down it, or regular down and solid across (stripes). Random texture is rarely
  * regular both ways, and an edge is solid only along itself. */
@@ -771,6 +801,10 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
         }
         if (!count) continue;
         barea[k] += count;
+        if (count > amb && edgeOnly(across, x0, x1, W)) {
+          bfloor[k] += count;
+          continue;
+        }
         const reachX = REGULAR_REACH * (x1 - x0);
         scanCol = (x0 + x1) >> 1;
         const ra = count > amb ? regularScan(across, Math.max(0, x0 - reachX), Math.min(W, x1 + reachX)) : 0;

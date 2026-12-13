@@ -12,7 +12,10 @@
 // place nets to nothing, and one moving a period a frame looks the same, so when the row's window,
 // REGULAR_REACH sub-blocks either side across and down through its centre column, is regular
 // (limiter-model.mjs, regularScan and regularPattern) its union is counted pixel by pixel, the
-// floor. So is every pixel firing both directions of a channel now (an invalid texel), every pixel
+// floor. So is a row one boundary straddles, two larger areas changing apart across it, whose
+// coarse pattern escapes that window (limiter-model.mjs, edgeOnly; CORE-3327 r4): in a channel every
+// pixel fires, the direction changes once, and each end's direction continues past the row. So is
+// every pixel firing both directions of a channel now (an invalid texel), every pixel
 // that reversed a channel within the coverage interval (limiterReverses: moving detail passes a
 // pixel, a pixel that changes back is flashing itself) and every pixel whose red fires now in a
 // direction no tracker sizes (CORE-3327 r3). Of the netted pixels firing now it also sums the
@@ -107,6 +110,23 @@ uint scanResult(ScanChannel s, uint k) {
     return (!s.bad && s.n >= REGULAR_SPACINGS ? 1u << k : 0u) | (s.solid ? 4u << k : 0u);
 }
 
+// A channel's direction in a pixel's latest directions as regularScan reads it (limiter-model.mjs,
+// edgeDir): now, else recent, 0 for none or both.
+uint edgeDir(uint last, uint c) {
+    uint v = (last >> c) & 3u;
+    if (v == 0u) v = (last >> (c + 4u)) & 3u;
+    return v == 3u ? 0u : v;
+}
+
+// One pixel of the edge floor for one channel (limiter-model.mjs, edgeOnly; CORE-3327 r4): the row's
+// first direction, its latest, and the changes between directions, 2 once a pixel has none.
+void edgeStep(inout uint first, inout uint prev, inout int turns, uint v) {
+    if (v == 0u) turns = 2;
+    else if (prev == 0u) first = v;
+    else if (v != prev) turns = min(turns + 1, 2);
+    prev = v;
+}
+
 // regularScan over positions a..b-1 of row `at` (across) or column `at` (down).
 uint rowsScan(bool down, int at, int a, int b, int unit, float deltaMs) {
     ScanChannel l = scanStart();
@@ -135,9 +155,13 @@ void main() {
     uint luma = 0u;
     uint red = 0u;
     ivec2 sizes = ivec2(0);
+    uint firstL = 0u, prevL = 0u, firstR = 0u, prevR = 0u;
+    int turnsL = 0, turnsR = 0;
     for (int x = x0; x < x1; x++) {
         ivec2 d;
         uint last = rowsLast(ivec2(x, p.y), unit, deltaMs, true, bits, d);
+        edgeStep(firstL, prevL, turnsL, edgeDir(last, 0u));
+        edgeStep(firstR, prevR, turnsR, edgeDir(last, 2u));
         if (last == 0u) continue;
         count += 1u;
         if (rowsAmbiguous(last)) {
@@ -149,7 +173,21 @@ void main() {
         sizes += d;
     }
     uint floorCount = ambiguous;
-    if (count > ambiguous) {
+    bool whole = false;
+    if (count > ambiguous && (turnsL == 1 || turnsR == 1)) {
+        uint unused = 0u;
+        ivec2 none;
+        uint before = x0 > 0 ? rowsLast(ivec2(x0 - 1, p.y), unit, deltaMs, false, unused, none) : 0u;
+        uint after = x1 < size.x ? rowsLast(ivec2(x1, p.y), unit, deltaMs, false, unused, none) : 0u;
+        whole = (turnsL == 1 && (x0 == 0 || edgeDir(before, 0u) == firstL) && (x1 >= size.x || edgeDir(after, 0u) == prevL))
+            || (turnsR == 1 && (x0 == 0 || edgeDir(before, 2u) == firstR) && (x1 >= size.x || edgeDir(after, 2u) == prevR));
+    }
+    if (whole) {
+        floorCount = count;
+        luma = 0u;
+        red = 0u;
+        sizes = ivec2(0);
+    } else if (count > ambiguous) {
         int reachX = REGULAR_REACH * (x1 - x0);
         uint across = rowsScan(false, p.y, max(0, x0 - reachX), min(size.x, x1 + reachX), unit, deltaMs);
         if (across != 0u) {
