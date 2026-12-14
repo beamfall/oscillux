@@ -7,6 +7,8 @@
 use std::collections::BTreeMap;
 
 use oscillux::cdg;
+use oscillux::palette_extract as pe;
+use oscillux::waveform as wf;
 use oscillux_core::cdg as core_cdg;
 
 use oscillux::curves::{
@@ -289,6 +291,24 @@ fn every_header_constant_matches_its_rust_value() {
         ),
         expected("OSCILLUX_CDG_CHANGED_SCROLL", core_cdg::CHANGED_SCROLL),
         expected("OSCILLUX_CDG_CHANGED_PRESETS", core_cdg::CHANGED_PRESETS),
+        // Album-art palette extraction.
+        expected("OSCILLUX_PALETTE_MAX_SWATCHES", pe::PALETTE_MAX_SWATCHES),
+        expected("OSCILLUX_PALETTE_BACKDROP_DARK", pe::PALETTE_BACKDROP_DARK),
+        expected(
+            "OSCILLUX_PALETTE_BACKDROP_LIGHT",
+            pe::PALETTE_BACKDROP_LIGHT,
+        ),
+        expected("OSCILLUX_PALETTE_BACKDROP_AUTO", pe::PALETTE_BACKDROP_AUTO),
+        // Audio waveform envelope & markers.
+        expected("OSCILLUX_WAVEFORM_MARKER_CHAPTER", wf::MARKER_CHAPTER),
+        expected("OSCILLUX_WAVEFORM_MARKER_INTRO", wf::MARKER_INTRO),
+        expected("OSCILLUX_WAVEFORM_MARKER_OUTRO", wf::MARKER_OUTRO),
+        expected("OSCILLUX_WAVEFORM_MARKER_CREDITS", wf::MARKER_CREDITS),
+        expected("OSCILLUX_WAVEFORM_MARKER_RECAP", wf::MARKER_RECAP),
+        expected("OSCILLUX_WAVEFORM_MARKER_SPONSOR", wf::MARKER_SPONSOR),
+        expected("OSCILLUX_WAVEFORM_MARKER_AD", wf::MARKER_AD),
+        expected("OSCILLUX_WAVEFORM_MARKER_CUSTOM", wf::MARKER_CUSTOM),
+        expected("OSCILLUX_WAVEFORM_SKIP_MARKER_MASK", wf::SKIP_MARKER_MASK),
     ];
     let mut unchecked = header_defines();
     for (name, value, unsigned) in expected {
@@ -493,6 +513,7 @@ fn handle_thread_safety_matches_the_threading_section() {
     movable::<oscillux::governor::OscilluxGovernor>();
     movable::<oscillux::mapping::OscilluxMapper>();
     movable::<oscillux::packing::OscilluxPacker>();
+    movable::<oscillux::waveform::OscilluxWaveform>();
     shareable::<oscillux::curves::OscilluxCurve>();
     shareable::<oscillux::packing::OscilluxPacker>();
 }

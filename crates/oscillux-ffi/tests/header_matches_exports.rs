@@ -62,6 +62,7 @@ fn rust_type(ty: &str) -> String {
     match ty {
         "()" => "void",
         "u8" => "uint8_t",
+        "i16" => "int16_t",
         "u32" => "uint32_t",
         "i32" => "int32_t",
         "u64" => "uint64_t",

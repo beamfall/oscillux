@@ -130,6 +130,28 @@ public final class Oscillux {
     private static native int cdgScreen(long handle, ByteBuffer out);
     private static native int cdgWindowRgba(long handle, int keyMode, int keyIndex, ByteBuffer out);
     private static native int cdgIndexCounts(long handle, int region, ByteBuffer out);
+    // Album-art contrast-safe palette extraction.
+    public static native int paletteExtractConfigSize();
+    public static native int extractedPaletteSize();
+    public static native int paletteExtractConfigDefault(ByteBuffer out);
+    public static native int paletteExtract(ByteBuffer rgba, int bytes, ByteBuffer config, ByteBuffer out);
+    public static native int paletteContrastRatio(int aRgb24, int bRgb24, ByteBuffer outRatio);
+    // Audio waveform envelope & scrub-bar markers.
+    public static native int waveformBucketSize();
+    public static native int waveformSummarySize();
+    public static native int waveformMarkerSize();
+    public static native int waveformMarkerSpanSize();
+    public static native int waveformCompute(ByteBuffer pcm, int frames, int channels, ByteBuffer outBuckets, int bucketCount, ByteBuffer outSummary);
+    public static native int waveformComputeI16(ByteBuffer pcm, int frames, int channels, ByteBuffer outBuckets, int bucketCount, ByteBuffer outSummary);
+    public static native int waveformResample(ByteBuffer src, int srcCount, ByteBuffer dst, int dstCount, ByteBuffer outSummary);
+    public static native int waveformNormalize(ByteBuffer buckets, int bucketCount, ByteBuffer outScale);
+    public static native int waveformMapMarkers(ByteBuffer markers, int markerCount, double durationSeconds, int bucketCount, ByteBuffer outSpans);
+    private static native long waveformCreate(long totalFrames, int channels, int bucketCount);
+    private static native void waveformDestroy(long handle);
+    private static native int waveformReset(long handle, long totalFrames, int channels);
+    private static native int waveformPush(long handle, ByteBuffer pcm, int frames, int channels);
+    private static native int waveformPushI16(long handle, ByteBuffer pcm, int frames, int channels);
+    private static native int waveformFinish(long handle, ByteBuffer outBuckets, int bucketCount, ByteBuffer outSummary);
     public static ByteBuffer buffer(int bytes) { return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder()); }
     /** Handles are confined to their creating thread; close once after use. */
     abstract static class Handle implements AutoCloseable {
@@ -362,5 +384,15 @@ public final class Oscillux {
         /** Writes {@link #INDEX_COUNT} 32-bit pixel counts per colour index of {@code region}
          *  ({@code REGION_*}) to a native-order direct buffer; a refusal leaves {@code out} unchanged. */
         public int indexCounts(int region, ByteBuffer out) { return cdgIndexCounts(live(), region, out); }
+    }
+    /** Streaming audio waveform envelope accumulator. */
+    public static final class Waveform extends Handle {
+        private int channels;
+        public Waveform(long totalFrames, int channels, int bucketCount) { super(waveformCreate(totalFrames, channels, bucketCount), "Waveform"); this.channels = channels; }
+        void destroy(long handle) { waveformDestroy(handle); }
+        public int reset(long totalFrames, int channels) { int s = waveformReset(live(), totalFrames, channels); if (s == 0) this.channels = channels; return s; }
+        public int push(ByteBuffer pcm, int frames) { return waveformPush(live(), pcm, frames, channels); }
+        public int pushI16(ByteBuffer pcm, int frames) { return waveformPushI16(live(), pcm, frames, channels); }
+        public int finish(ByteBuffer outBuckets, int bucketCount, ByteBuffer outSummary) { return waveformFinish(live(), outBuckets, bucketCount, outSummary); }
     }
 }

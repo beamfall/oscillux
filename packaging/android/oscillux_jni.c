@@ -470,3 +470,113 @@ JNIEXPORT jint JNICALL JNI(cdgIndexCounts)(JNIEnv *env, jclass type, jlong p, ji
     if (!counts) return OSCILLUX_ERR_INVALID_ARGUMENT;
     return oscillux_cdg_index_counts((const OscilluxCdg *)(uintptr_t)p, (uint32_t)region, counts, OSCILLUX_CDG_INDEX_COUNT);
 }
+/* ==== Album-art contrast-safe palette extraction ==== */
+SIZE(paletteExtractConfigSize, OscilluxPaletteExtractConfig)
+SIZE(extractedPaletteSize, OscilluxExtractedPalette)
+JNIEXPORT jint JNICALL JNI(paletteExtractConfigDefault)(JNIEnv *env, jclass type, jobject out) {
+    UNUSED(); OscilluxPaletteExtractConfig *cfg = OUT(OscilluxPaletteExtractConfig, out);
+    if (!cfg) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_palette_extract_config_default(cfg);
+}
+JNIEXPORT jint JNICALL JNI(paletteExtract)(JNIEnv *env, jclass type, jobject rgba, jint bytes, jobject config, jobject out) {
+    UNUSED(); if (bytes < 0) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    OscilluxPaletteExtractConfig *cfg = BUF(OscilluxPaletteExtractConfig, config);
+    OscilluxExtractedPalette *pal = OUT(OscilluxExtractedPalette, out);
+    if (!cfg || !pal) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    OscilluxPaletteExtractConfig cfg_copy = *cfg;
+    uint8_t *px = bytes ? (uint8_t *)buffer(env, rgba, (size_t)bytes, 1) : NULL;
+    if (bytes && !px) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_palette_extract(px, (size_t)bytes, &cfg_copy, pal);
+}
+JNIEXPORT jint JNICALL JNI(paletteContrastRatio)(JNIEnv *env, jclass type, jint aRgb24, jint bRgb24, jobject outRatio) {
+    UNUSED(); double *out = (double *)writable(env, outRatio, sizeof(double), _Alignof(double));
+    if (!out) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    OscilluxRgb8 a = { (uint8_t)((aRgb24 >> 16) & 0xff), (uint8_t)((aRgb24 >> 8) & 0xff), (uint8_t)(aRgb24 & 0xff), 255 };
+    OscilluxRgb8 b = { (uint8_t)((bRgb24 >> 16) & 0xff), (uint8_t)((bRgb24 >> 8) & 0xff), (uint8_t)(bRgb24 & 0xff), 255 };
+    return oscillux_palette_contrast_ratio(&a, &b, out);
+}
+/* ==== Audio waveform envelope & scrub-bar markers ==== */
+SIZE(waveformBucketSize, OscilluxWaveformBucket)
+SIZE(waveformSummarySize, OscilluxWaveformSummary)
+SIZE(waveformMarkerSize, OscilluxWaveformMarker)
+SIZE(waveformMarkerSpanSize, OscilluxWaveformMarkerSpan)
+JNIEXPORT jint JNICALL JNI(waveformCompute)(JNIEnv *env, jclass type, jobject pcm, jint frames, jint channels, jobject outBuckets, jint bucketCount, jobject outSummary) {
+    UNUSED(); if (frames < 0 || channels <= 0 || bucketCount <= 0) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    size_t samples_count = (size_t)frames * (size_t)channels;
+    if (samples_count > SIZE_MAX / sizeof(float) || (size_t)bucketCount > SIZE_MAX / sizeof(OscilluxWaveformBucket)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    const float *in = frames ? (const float *)buffer(env, pcm, samples_count * sizeof(float), _Alignof(float)) : NULL;
+    if (frames && !in) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    OscilluxWaveformBucket *buckets = (OscilluxWaveformBucket *)writable(env, outBuckets, (size_t)bucketCount * sizeof(OscilluxWaveformBucket), _Alignof(OscilluxWaveformBucket));
+    OscilluxWaveformSummary *summary = OUT(OscilluxWaveformSummary, outSummary);
+    if (!buckets || !summary) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_waveform_compute_f32(in, (size_t)frames, (uint32_t)channels, buckets, (size_t)bucketCount, summary);
+}
+JNIEXPORT jint JNICALL JNI(waveformComputeI16)(JNIEnv *env, jclass type, jobject pcm, jint frames, jint channels, jobject outBuckets, jint bucketCount, jobject outSummary) {
+    UNUSED(); if (frames < 0 || channels <= 0 || bucketCount <= 0) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    size_t samples_count = (size_t)frames * (size_t)channels;
+    if (samples_count > SIZE_MAX / sizeof(int16_t) || (size_t)bucketCount > SIZE_MAX / sizeof(OscilluxWaveformBucket)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    const int16_t *in = frames ? (const int16_t *)buffer(env, pcm, samples_count * sizeof(int16_t), _Alignof(int16_t)) : NULL;
+    if (frames && !in) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    OscilluxWaveformBucket *buckets = (OscilluxWaveformBucket *)writable(env, outBuckets, (size_t)bucketCount * sizeof(OscilluxWaveformBucket), _Alignof(OscilluxWaveformBucket));
+    OscilluxWaveformSummary *summary = OUT(OscilluxWaveformSummary, outSummary);
+    if (!buckets || !summary) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_waveform_compute_i16(in, (size_t)frames, (uint32_t)channels, buckets, (size_t)bucketCount, summary);
+}
+JNIEXPORT jint JNICALL JNI(waveformResample)(JNIEnv *env, jclass type, jobject srcObj, jint srcCount, jobject dstObj, jint dstCount, jobject outSummary) {
+    UNUSED(); if (srcCount <= 0 || dstCount <= 0) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    if ((size_t)srcCount > SIZE_MAX / sizeof(OscilluxWaveformBucket) || (size_t)dstCount > SIZE_MAX / sizeof(OscilluxWaveformBucket)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    const OscilluxWaveformBucket *src = (const OscilluxWaveformBucket *)buffer(env, srcObj, (size_t)srcCount * sizeof(OscilluxWaveformBucket), _Alignof(OscilluxWaveformBucket));
+    OscilluxWaveformBucket *dst = (OscilluxWaveformBucket *)writable(env, dstObj, (size_t)dstCount * sizeof(OscilluxWaveformBucket), _Alignof(OscilluxWaveformBucket));
+    OscilluxWaveformSummary *summary = OUT(OscilluxWaveformSummary, outSummary);
+    if (!src || !dst || !summary) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_waveform_resample(src, (size_t)srcCount, dst, (size_t)dstCount, summary);
+}
+JNIEXPORT jint JNICALL JNI(waveformNormalize)(JNIEnv *env, jclass type, jobject bucketsObj, jint bucketCount, jobject outScale) {
+    UNUSED(); if (bucketCount <= 0 || (size_t)bucketCount > SIZE_MAX / sizeof(OscilluxWaveformBucket)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    OscilluxWaveformBucket *buckets = (OscilluxWaveformBucket *)writable(env, bucketsObj, (size_t)bucketCount * sizeof(OscilluxWaveformBucket), _Alignof(OscilluxWaveformBucket));
+    float *scale = (float *)writable(env, outScale, sizeof(float), _Alignof(float));
+    if (!buckets || !scale) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_waveform_normalize(buckets, (size_t)bucketCount, scale);
+}
+JNIEXPORT jint JNICALL JNI(waveformMapMarkers)(JNIEnv *env, jclass type, jobject markersObj, jint markerCount, jdouble durationSeconds, jint bucketCount, jobject outSpansObj) {
+    UNUSED(); if (markerCount < 0 || bucketCount <= 0) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    if ((size_t)markerCount > SIZE_MAX / sizeof(OscilluxWaveformMarkerSpan)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    const OscilluxWaveformMarker *markers = markerCount ? (const OscilluxWaveformMarker *)buffer(env, markersObj, (size_t)markerCount * sizeof(OscilluxWaveformMarker), _Alignof(OscilluxWaveformMarker)) : NULL;
+    OscilluxWaveformMarkerSpan *spans = markerCount ? (OscilluxWaveformMarkerSpan *)writable(env, outSpansObj, (size_t)markerCount * sizeof(OscilluxWaveformMarkerSpan), _Alignof(OscilluxWaveformMarkerSpan)) : NULL;
+    if (markerCount && (!markers || !spans)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_waveform_map_markers(markers, (size_t)markerCount, durationSeconds, (uint32_t)bucketCount, spans);
+}
+JNIEXPORT jlong JNICALL JNI(waveformCreate)(JNIEnv *env, jclass type, jlong totalFrames, jint channels, jint bucketCount) {
+    (void)env; UNUSED(); if (totalFrames < 0 || channels <= 0 || bucketCount <= 0) return 0;
+    OscilluxWaveform *p = NULL;
+    oscillux_waveform_create((uint64_t)totalFrames, (uint32_t)channels, (uint32_t)bucketCount, &p);
+    return (jlong)(uintptr_t)p;
+}
+JNIEXPORT void JNICALL JNI(waveformDestroy)(JNIEnv *env, jclass type, jlong p) { (void)env; UNUSED(); oscillux_waveform_destroy((OscilluxWaveform *)(uintptr_t)p); }
+JNIEXPORT jint JNICALL JNI(waveformReset)(JNIEnv *env, jclass type, jlong p, jlong totalFrames, jint channels) {
+    (void)env; UNUSED(); if (totalFrames < 0 || channels <= 0) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_waveform_reset((OscilluxWaveform *)(uintptr_t)p, (uint64_t)totalFrames, (uint32_t)channels);
+}
+JNIEXPORT jint JNICALL JNI(waveformPush)(JNIEnv *env, jclass type, jlong p, jobject pcm, jint frames, jint channels) {
+    UNUSED(); if (frames < 0 || channels <= 0) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    size_t sample_count = (size_t)frames * (size_t)channels;
+    if (sample_count > SIZE_MAX / sizeof(float)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    const float *in = frames ? (const float *)buffer(env, pcm, sample_count * sizeof(float), _Alignof(float)) : NULL;
+    if (frames && !in) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_waveform_push_f32((OscilluxWaveform *)(uintptr_t)p, in, (size_t)frames);
+}
+JNIEXPORT jint JNICALL JNI(waveformPushI16)(JNIEnv *env, jclass type, jlong p, jobject pcm, jint frames, jint channels) {
+    UNUSED(); if (frames < 0 || channels <= 0) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    size_t sample_count = (size_t)frames * (size_t)channels;
+    if (sample_count > SIZE_MAX / sizeof(int16_t)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    const int16_t *in = frames ? (const int16_t *)buffer(env, pcm, sample_count * sizeof(int16_t), _Alignof(int16_t)) : NULL;
+    if (frames && !in) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_waveform_push_i16((OscilluxWaveform *)(uintptr_t)p, in, (size_t)frames);
+}
+JNIEXPORT jint JNICALL JNI(waveformFinish)(JNIEnv *env, jclass type, jlong p, jobject outBuckets, jint bucketCount, jobject outSummary) {
+    UNUSED(); if (bucketCount <= 0 || (size_t)bucketCount > SIZE_MAX / sizeof(OscilluxWaveformBucket)) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    OscilluxWaveformBucket *buckets = (OscilluxWaveformBucket *)writable(env, outBuckets, (size_t)bucketCount * sizeof(OscilluxWaveformBucket), _Alignof(OscilluxWaveformBucket));
+    OscilluxWaveformSummary *summary = OUT(OscilluxWaveformSummary, outSummary);
+    if (!buckets || !summary) return OSCILLUX_ERR_INVALID_ARGUMENT;
+    return oscillux_waveform_finish((OscilluxWaveform *)(uintptr_t)p, buckets, (size_t)bucketCount, summary);
+}

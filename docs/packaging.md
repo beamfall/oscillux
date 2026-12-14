@@ -376,6 +376,20 @@ exclusion has no reason.
 | `oscillux_cdg_screen` | `Cdg.screen` | `Oscillux.Cdg.screen` |
 | `oscillux_cdg_window_rgba` | `Cdg.windowRgba` | `Oscillux.Cdg.windowRgba` |
 | `oscillux_cdg_index_counts` | `Cdg.indexCounts`, `Cdg.count` | `Oscillux.Cdg.indexCounts` |
+| `oscillux_palette_extract_config_default` | `new PaletteExtractConfig` | `Oscillux.paletteExtractConfigDefault` |
+| `oscillux_palette_extract` | `extractPalette` | `Oscillux.paletteExtract` |
+| `oscillux_palette_contrast_ratio` | `paletteContrastRatio` | `Oscillux.paletteContrastRatio` |
+| `oscillux_waveform_compute_f32` | `waveformCompute` | `Oscillux.waveformCompute` |
+| `oscillux_waveform_compute_i16` | `waveformComputeI16` | `Oscillux.waveformComputeI16` |
+| `oscillux_waveform_resample` | `waveformResample` | `Oscillux.waveformResample` |
+| `oscillux_waveform_normalize` | `Waveform.normalize` | `Oscillux.waveformNormalize` |
+| `oscillux_waveform_map_markers` | `waveformMapMarkers` | `Oscillux.waveformMapMarkers` |
+| `oscillux_waveform_create` | `new Waveform` | `new Oscillux.Waveform` |
+| `oscillux_waveform_destroy` | `Waveform.free` | `Oscillux.Waveform.close` |
+| `oscillux_waveform_reset` | `Waveform.reset` | `Oscillux.Waveform.reset` |
+| `oscillux_waveform_push_f32` | `Waveform.push` | `Oscillux.Waveform.push` |
+| `oscillux_waveform_push_i16` | `Waveform.pushI16` | `Oscillux.Waveform.pushI16` |
+| `oscillux_waveform_finish` | `Waveform.finish` | `Oscillux.Waveform.finish` |
 <!-- binding-coverage:end -->
 
 ### Smoke tests

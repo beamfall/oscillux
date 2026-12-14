@@ -63,6 +63,18 @@ use oscillux::packing::{
     OscilluxUniformField,
 };
 use oscillux::palette::{oscillux_palette_tour, oscillux_palette_vivid_present};
+use oscillux::palette_extract::{
+    oscillux_palette_contrast_ratio, oscillux_palette_extract,
+    oscillux_palette_extract_config_default, OscilluxExtractedPalette,
+    OscilluxPaletteExtractConfig, OscilluxRgb8,
+};
+use oscillux::waveform::{
+    oscillux_waveform_compute_f32, oscillux_waveform_compute_i16, oscillux_waveform_create,
+    oscillux_waveform_destroy, oscillux_waveform_finish, oscillux_waveform_map_markers,
+    oscillux_waveform_normalize, oscillux_waveform_push_f32, oscillux_waveform_push_i16,
+    oscillux_waveform_resample, oscillux_waveform_reset, OscilluxWaveform, OscilluxWaveformBucket,
+    OscilluxWaveformMarker, OscilluxWaveformMarkerSpan, OscilluxWaveformSummary,
+};
 use oscillux::{OSCILLUX_ERR_INVALID_ARGUMENT, OSCILLUX_OK};
 use oscillux_core::dsp::{DspConfig as CDspConfig, DspFrame};
 use wasm_bindgen::prelude::*;
@@ -2749,4 +2761,499 @@ impl Drop for Cdg {
         // SAFETY: the handle came from create and is destroyed once.
         unsafe { oscillux_cdg_destroy(self.handle) }
     }
+}
+
+// ==== Album-art contrast-safe palette extraction =============================================
+
+fn rgb8_to_u32(c: OscilluxRgb8) -> u32 {
+    (u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b)
+}
+
+fn u32_to_rgb8(rgb24: u32) -> OscilluxRgb8 {
+    OscilluxRgb8 {
+        r: ((rgb24 >> 16) & 0xff) as u8,
+        g: ((rgb24 >> 8) & 0xff) as u8,
+        b: (rgb24 & 0xff) as u8,
+        a: 255,
+    }
+}
+
+/// Configuration for [`extractPalette`].
+#[wasm_bindgen]
+pub struct PaletteExtractConfig(OscilluxPaletteExtractConfig);
+
+#[wasm_bindgen]
+impl PaletteExtractConfig {
+    /// Creates the default palette-extraction configuration (`oscillux_palette_extract_config_default`).
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> PaletteExtractConfig {
+        let mut cfg = OscilluxPaletteExtractConfig::default();
+        // SAFETY: `cfg` carries its `struct_size` and is exclusive.
+        unsafe { oscillux_palette_extract_config_default(&mut cfg) };
+        PaletteExtractConfig(cfg)
+    }
+    /// Ambient backdrop polarity (`0` dark, `1` light, `2` auto).
+    #[wasm_bindgen(getter = backdropMode)]
+    pub fn backdrop_mode(&self) -> u32 {
+        self.0.backdrop_mode
+    }
+    #[wasm_bindgen(setter = backdropMode)]
+    pub fn set_backdrop_mode(&mut self, mode: u32) {
+        self.0.backdrop_mode = mode;
+    }
+    /// Maximum representative swatches (`1..=8`).
+    #[wasm_bindgen(getter = maxSwatches)]
+    pub fn max_swatches(&self) -> u32 {
+        self.0.max_swatches
+    }
+    #[wasm_bindgen(setter = maxSwatches)]
+    pub fn set_max_swatches(&mut self, max_swatches: u32) {
+        self.0.max_swatches = max_swatches;
+    }
+    /// Minimum WCAG 2.1 contrast ratio (`1.0..=21.0`, default `4.5`).
+    #[wasm_bindgen(getter = minContrast)]
+    pub fn min_contrast(&self) -> f64 {
+        self.0.min_contrast
+    }
+    #[wasm_bindgen(setter = minContrast)]
+    pub fn set_min_contrast(&mut self, min_contrast: f64) {
+        self.0.min_contrast = min_contrast;
+    }
+}
+
+impl Default for PaletteExtractConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Contrast-safe palette extracted from RGBA8 album artwork (`0xRRGGBB` colours).
+#[wasm_bindgen]
+pub struct ExtractedPalette(OscilluxExtractedPalette);
+
+#[wasm_bindgen]
+impl ExtractedPalette {
+    /// Dominant artwork colour as `0xRRGGBB`.
+    #[wasm_bindgen(getter)]
+    pub fn dominant(&self) -> u32 {
+        rgb8_to_u32(self.0.dominant)
+    }
+    /// Vibrant accent colour as `0xRRGGBB` (`>= minContrast` over backdrop).
+    #[wasm_bindgen(getter)]
+    pub fn accent(&self) -> u32 {
+        rgb8_to_u32(self.0.accent)
+    }
+    /// Primary ambient backdrop colour as `0xRRGGBB`.
+    #[wasm_bindgen(getter)]
+    pub fn backdrop(&self) -> u32 {
+        rgb8_to_u32(self.0.backdrop)
+    }
+    /// Secondary ambient backdrop colour as `0xRRGGBB`.
+    #[wasm_bindgen(getter = backdropSecondary)]
+    pub fn backdrop_secondary(&self) -> u32 {
+        rgb8_to_u32(self.0.backdrop_secondary)
+    }
+    /// Primary foreground ink colour as `0xRRGGBB` (`>= minContrast` over backdrop).
+    #[wasm_bindgen(getter)]
+    pub fn ink(&self) -> u32 {
+        rgb8_to_u32(self.0.ink)
+    }
+    /// Secondary foreground ink colour as `0xRRGGBB` (`>= minContrast` over backdrop).
+    #[wasm_bindgen(getter = inkSecondary)]
+    pub fn ink_secondary(&self) -> u32 {
+        rgb8_to_u32(self.0.ink_secondary)
+    }
+    /// Whether the generated ambient backdrop is dark.
+    #[wasm_bindgen(getter = isDarkBackdrop)]
+    pub fn is_dark_backdrop(&self) -> bool {
+        self.0.is_dark_backdrop != 0
+    }
+    /// Minimum WCAG 2.1 contrast ratio of `ink` across `[backdrop, backdropSecondary]`.
+    #[wasm_bindgen(getter = inkContrast)]
+    pub fn ink_contrast(&self) -> f32 {
+        self.0.ink_contrast
+    }
+    /// Minimum WCAG 2.1 contrast ratio of `inkSecondary` across `[backdrop, backdropSecondary]`.
+    #[wasm_bindgen(getter = inkSecondaryContrast)]
+    pub fn ink_secondary_contrast(&self) -> f32 {
+        self.0.ink_secondary_contrast
+    }
+    /// Minimum WCAG 2.1 contrast ratio of `accent` across `[backdrop, backdropSecondary]`.
+    #[wasm_bindgen(getter = accentContrast)]
+    pub fn accent_contrast(&self) -> f32 {
+        self.0.accent_contrast
+    }
+    /// Number of valid representative swatches.
+    #[wasm_bindgen(getter = swatchCount)]
+    pub fn swatch_count(&self) -> u32 {
+        self.0.swatch_count
+    }
+    /// Swatch `index` colour as `0xRRGGBB`.
+    #[wasm_bindgen(js_name = swatchColor)]
+    pub fn swatch_color(&self, index: u32) -> Result<u32, JsError> {
+        if index >= self.0.swatch_count {
+            return Err(JsError::new("swatch index"));
+        }
+        Ok(rgb8_to_u32(self.0.swatches[index as usize].color))
+    }
+    /// Swatch `index` pixel weight fraction in `[0, 1]`.
+    #[wasm_bindgen(js_name = swatchWeight)]
+    pub fn swatch_weight(&self, index: u32) -> Result<f32, JsError> {
+        if index >= self.0.swatch_count {
+            return Err(JsError::new("swatch index"));
+        }
+        Ok(self.0.swatches[index as usize].weight)
+    }
+}
+
+/// Extracts a deterministic, WCAG contrast-safe palette from RGBA8 `rgba` bytes
+/// (`oscillux_palette_extract`).
+#[wasm_bindgen(js_name = extractPalette)]
+pub fn extract_palette(
+    rgba: &[u8],
+    config: &PaletteExtractConfig,
+) -> Result<ExtractedPalette, JsError> {
+    let mut out = OscilluxExtractedPalette::default();
+    // SAFETY: `rgba` is a valid slice, `config` and `out` carry valid `struct_size` values.
+    let status =
+        unsafe { oscillux_palette_extract(rgba.as_ptr(), rgba.len(), &config.0, &mut out) };
+    if status != OSCILLUX_OK {
+        return Err(refused("palette extract", status));
+    }
+    Ok(ExtractedPalette(out))
+}
+
+/// WCAG 2.1 contrast ratio (`1.0..=21.0`) between two `0xRRGGBB` colours
+/// (`oscillux_palette_contrast_ratio`).
+#[wasm_bindgen(js_name = paletteContrastRatio)]
+pub fn palette_contrast_ratio(
+    #[wasm_bindgen(js_name = aRgb24)] a_rgb24: u32,
+    #[wasm_bindgen(js_name = bRgb24)] b_rgb24: u32,
+) -> f64 {
+    let a = u32_to_rgb8(a_rgb24);
+    let b = u32_to_rgb8(b_rgb24);
+    let mut ratio = 1.0;
+    // SAFETY: pointers are valid local objects.
+    unsafe { oscillux_palette_contrast_ratio(&a, &b, &mut ratio) };
+    ratio
+}
+
+// ==== Audio waveform envelope & scrub-bar markers ============================================
+
+/// Streaming audio waveform accumulator (`OscilluxWaveform`) with preallocated bucket output.
+#[wasm_bindgen]
+pub struct Waveform {
+    handle: *mut OscilluxWaveform,
+    channels: u32,
+    buckets: Box<[OscilluxWaveformBucket]>,
+    summary: OscilluxWaveformSummary,
+}
+
+#[wasm_bindgen]
+impl Waveform {
+    /// Creates a streaming waveform accumulator targeting `bucketCount` buckets over `totalFrames`
+    /// PCM frames (`oscillux_waveform_create`).
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        #[wasm_bindgen(js_name = totalFrames)] total_frames: f64,
+        channels: u32,
+        #[wasm_bindgen(js_name = bucketCount)] bucket_count: u32,
+    ) -> Result<Waveform, JsError> {
+        if total_frames.is_nan() || total_frames < 0.0 || total_frames.fract() != 0.0 {
+            return Err(refused("waveform totalFrames", INVALID));
+        }
+        let mut handle = null_mut();
+        // SAFETY: `handle` is valid for writes.
+        let status = unsafe {
+            oscillux_waveform_create(total_frames as u64, channels, bucket_count, &mut handle)
+        };
+        if status != OSCILLUX_OK {
+            return Err(refused("waveform create", status));
+        }
+        Ok(Self {
+            handle,
+            channels,
+            buckets: vec![OscilluxWaveformBucket::default(); bucket_count as usize]
+                .into_boxed_slice(),
+            summary: OscilluxWaveformSummary::default(),
+        })
+    }
+
+    /// Resets the streaming waveform handle for a new stream without allocating.
+    pub fn reset(
+        &mut self,
+        #[wasm_bindgen(js_name = totalFrames)] total_frames: f64,
+        channels: u32,
+    ) -> i32 {
+        if total_frames.is_nan() || total_frames < 0.0 || total_frames.fract() != 0.0 {
+            return INVALID;
+        }
+        // SAFETY: handle is live until drop.
+        let status = unsafe { oscillux_waveform_reset(self.handle, total_frames as u64, channels) };
+        if status == OSCILLUX_OK {
+            self.channels = channels;
+            self.buckets.fill(OscilluxWaveformBucket::default());
+            self.summary = OscilluxWaveformSummary::default();
+        }
+        status
+    }
+
+    /// Feeds interleaved float32 PCM samples; returns a status.
+    pub fn push(&mut self, samples: &[f32]) -> i32 {
+        let ch = self.channels as usize;
+        if ch == 0 || !samples.len().is_multiple_of(ch) {
+            return INVALID;
+        }
+        let frames = samples.len() / ch;
+        // SAFETY: handle is live and `samples` has `frames * channels` elements.
+        unsafe { oscillux_waveform_push_f32(self.handle, samples.as_ptr(), frames) }
+    }
+
+    /// Feeds interleaved int16 PCM samples; returns a status.
+    #[wasm_bindgen(js_name = pushI16)]
+    pub fn push_i16(&mut self, samples: &[i16]) -> i32 {
+        let ch = self.channels as usize;
+        if ch == 0 || !samples.len().is_multiple_of(ch) {
+            return INVALID;
+        }
+        let frames = samples.len() / ch;
+        // SAFETY: handle is live and `samples` has `frames * channels` elements.
+        unsafe { oscillux_waveform_push_i16(self.handle, samples.as_ptr(), frames) }
+    }
+
+    /// Finalizes the stream into the preallocated bucket buffer (`bucketsPtr`) and summary.
+    pub fn finish(&mut self) -> i32 {
+        // SAFETY: handle is live and buffers match `self.buckets.len()`.
+        unsafe {
+            oscillux_waveform_finish(
+                self.handle,
+                self.buckets.as_mut_ptr(),
+                self.buckets.len(),
+                &mut self.summary,
+            )
+        }
+    }
+
+    /// Normalizes the finalized buckets in place so the peak becomes `1.0`, returning the scale.
+    pub fn normalize(&mut self) -> f32 {
+        let mut scale = 0.0_f32;
+        // SAFETY: `self.buckets` is owned and non-empty.
+        unsafe {
+            oscillux_waveform_normalize(self.buckets.as_mut_ptr(), self.buckets.len(), &mut scale);
+        }
+        scale
+    }
+
+    /// Byte offset in wasm memory of `[peak0, rms0, peak1, rms1, ...]` (`Float32Array`).
+    #[wasm_bindgen(js_name = bucketsPtr)]
+    pub fn buckets_ptr(&self) -> u32 {
+        self.buckets.as_ptr() as u32
+    }
+    /// Number of buckets in the buffer.
+    #[wasm_bindgen(getter = bucketCount)]
+    pub fn bucket_count(&self) -> u32 {
+        self.buckets.len() as u32
+    }
+    /// Peak amplitude of bucket `index`.
+    #[wasm_bindgen(js_name = bucketPeak)]
+    pub fn bucket_peak(&self, index: u32) -> Result<f32, JsError> {
+        self.buckets
+            .get(index as usize)
+            .map(|b| b.peak)
+            .ok_or_else(|| JsError::new("bucket index"))
+    }
+    /// RMS amplitude of bucket `index`.
+    #[wasm_bindgen(js_name = bucketRms)]
+    pub fn bucket_rms(&self, index: u32) -> Result<f32, JsError> {
+        self.buckets
+            .get(index as usize)
+            .map(|b| b.rms)
+            .ok_or_else(|| JsError::new("bucket index"))
+    }
+    /// Total frames processed in the finalized summary.
+    #[wasm_bindgen(getter = frameCount)]
+    pub fn frame_count(&self) -> f64 {
+        self.summary.frame_count as f64
+    }
+    /// Number of active (`peak > 0`) buckets in the finalized summary.
+    #[wasm_bindgen(getter = activeBuckets)]
+    pub fn active_buckets(&self) -> u32 {
+        self.summary.active_buckets
+    }
+    /// Global peak amplitude from the finalized summary.
+    #[wasm_bindgen(getter)]
+    pub fn peak(&self) -> f32 {
+        self.summary.peak
+    }
+    /// Global RMS amplitude from the finalized summary.
+    #[wasm_bindgen(getter)]
+    pub fn rms(&self) -> f32 {
+        self.summary.rms
+    }
+}
+
+impl Drop for Waveform {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from create and is destroyed once.
+        unsafe { oscillux_waveform_destroy(self.handle) }
+    }
+}
+
+fn pack_buckets_flat(buckets: &[OscilluxWaveformBucket]) -> Vec<f32> {
+    let mut flat = Vec::with_capacity(buckets.len() * 2);
+    for b in buckets {
+        flat.push(b.peak);
+        flat.push(b.rms);
+    }
+    flat
+}
+
+/// One-shot float32 PCM waveform envelope: returns flat `[peak0, rms0, ...]`
+/// (`oscillux_waveform_compute_f32`).
+#[wasm_bindgen(js_name = waveformCompute)]
+pub fn waveform_compute(
+    samples: &[f32],
+    channels: u32,
+    #[wasm_bindgen(js_name = bucketCount)] bucket_count: u32,
+) -> Result<Vec<f32>, JsError> {
+    if channels == 0 || bucket_count == 0 || !samples.len().is_multiple_of(channels as usize) {
+        return Err(refused("waveform compute", INVALID));
+    }
+    let frames = samples.len() / channels as usize;
+    let mut out = vec![OscilluxWaveformBucket::default(); bucket_count as usize];
+    let mut summary = OscilluxWaveformSummary::default();
+    // SAFETY: slices and summary pointer are valid.
+    let status = unsafe {
+        oscillux_waveform_compute_f32(
+            samples.as_ptr(),
+            frames,
+            channels,
+            out.as_mut_ptr(),
+            out.len(),
+            &mut summary,
+        )
+    };
+    if status != OSCILLUX_OK {
+        return Err(refused("waveform compute", status));
+    }
+    Ok(pack_buckets_flat(&out))
+}
+
+/// One-shot int16 PCM waveform envelope: returns flat `[peak0, rms0, ...]`
+/// (`oscillux_waveform_compute_i16`).
+#[wasm_bindgen(js_name = waveformComputeI16)]
+pub fn waveform_compute_i16(
+    samples: &[i16],
+    channels: u32,
+    #[wasm_bindgen(js_name = bucketCount)] bucket_count: u32,
+) -> Result<Vec<f32>, JsError> {
+    if channels == 0 || bucket_count == 0 || !samples.len().is_multiple_of(channels as usize) {
+        return Err(refused("waveform compute i16", INVALID));
+    }
+    let frames = samples.len() / channels as usize;
+    let mut out = vec![OscilluxWaveformBucket::default(); bucket_count as usize];
+    let mut summary = OscilluxWaveformSummary::default();
+    // SAFETY: slices and summary pointer are valid.
+    let status = unsafe {
+        oscillux_waveform_compute_i16(
+            samples.as_ptr(),
+            frames,
+            channels,
+            out.as_mut_ptr(),
+            out.len(),
+            &mut summary,
+        )
+    };
+    if status != OSCILLUX_OK {
+        return Err(refused("waveform compute i16", status));
+    }
+    Ok(pack_buckets_flat(&out))
+}
+
+/// Resamples flat `[peak0, rms0, ...]` buckets into `dstBucketCount` buckets
+/// (`oscillux_waveform_resample`).
+#[wasm_bindgen(js_name = waveformResample)]
+pub fn waveform_resample(
+    #[wasm_bindgen(js_name = srcFlat)] src_flat: &[f32],
+    #[wasm_bindgen(js_name = dstBucketCount)] dst_bucket_count: u32,
+) -> Result<Vec<f32>, JsError> {
+    if src_flat.is_empty() || !src_flat.len().is_multiple_of(2) || dst_bucket_count == 0 {
+        return Err(refused("waveform resample", INVALID));
+    }
+    let src: Vec<OscilluxWaveformBucket> = src_flat
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| OscilluxWaveformBucket {
+            peak: c[0],
+            rms: c[1],
+        })
+        .collect();
+    let mut dst = vec![OscilluxWaveformBucket::default(); dst_bucket_count as usize];
+    let mut summary = OscilluxWaveformSummary::default();
+    // SAFETY: slices and summary pointer are valid.
+    let status = unsafe {
+        oscillux_waveform_resample(
+            src.as_ptr(),
+            src.len(),
+            dst.as_mut_ptr(),
+            dst.len(),
+            &mut summary,
+        )
+    };
+    if status != OSCILLUX_OK {
+        return Err(refused("waveform resample", status));
+    }
+    Ok(pack_buckets_flat(&dst))
+}
+
+/// Maps flat `[startSec0, endSec0, kind0, ...]` markers onto `bucketCount` buckets over
+/// `durationSeconds`; returns flat `[startBucket, endBucket, kind, valid, startNorm, endNorm, ...]`
+/// (`oscillux_waveform_map_markers`).
+#[wasm_bindgen(js_name = waveformMapMarkers)]
+pub fn waveform_map_markers(
+    #[wasm_bindgen(js_name = markersFlat)] markers_flat: &[f64],
+    #[wasm_bindgen(js_name = durationSeconds)] duration_seconds: f64,
+    #[wasm_bindgen(js_name = bucketCount)] bucket_count: u32,
+) -> Result<Vec<f64>, JsError> {
+    if !markers_flat.len().is_multiple_of(3) || bucket_count == 0 {
+        return Err(refused("waveform map markers", INVALID));
+    }
+    let mut markers = Vec::with_capacity(markers_flat.len() / 3);
+    for chunk in markers_flat.as_chunks::<3>().0 {
+        let kind = chunk[2];
+        if !kind.is_finite() || kind < 0.0 || kind.fract() != 0.0 || kind > f64::from(u32::MAX) {
+            return Err(refused("waveform marker kind", INVALID));
+        }
+        markers.push(OscilluxWaveformMarker {
+            start_seconds: chunk[0],
+            end_seconds: chunk[1],
+            kind: kind as u32,
+            reserved: 0,
+        });
+    }
+    let mut spans = vec![OscilluxWaveformMarkerSpan::default(); markers.len()];
+    // SAFETY: slices are valid and matched in length.
+    let status = unsafe {
+        oscillux_waveform_map_markers(
+            markers.as_ptr(),
+            markers.len(),
+            duration_seconds,
+            bucket_count,
+            spans.as_mut_ptr(),
+        )
+    };
+    if status != OSCILLUX_OK {
+        return Err(refused("waveform map markers", status));
+    }
+    let mut flat = Vec::with_capacity(spans.len() * 6);
+    for s in spans {
+        flat.push(f64::from(s.start_bucket));
+        flat.push(f64::from(s.end_bucket));
+        flat.push(f64::from(s.kind));
+        flat.push(f64::from(s.valid));
+        flat.push(s.start_norm);
+        flat.push(s.end_norm);
+    }
+    Ok(flat)
 }
