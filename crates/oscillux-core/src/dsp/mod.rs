@@ -41,6 +41,7 @@ pub use config::{
     DspConfig, DspSettings, DSP_BEHAVIOR_V1, DSP_BEHAVIOR_V2, DSP_BEHAVIOR_V3, DSP_BEHAVIOR_V4,
     MAX_BANDS, ONSET_GROUPS,
 };
+pub(crate) use descriptors::flush;
 pub use descriptors::{
     channel_weight, k_weighting, Biquad, Descriptors, DESCRIPTOR_MAX_CHANNELS,
     LOUDNESS_MIN_RATE_HZ, LUFS_FLOOR,
