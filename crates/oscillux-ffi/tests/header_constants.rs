@@ -24,6 +24,8 @@ use oscillux::overlay as ov;
 use oscillux::packing::{
     oscillux_packer_create, oscillux_packer_destroy, oscillux_packer_pack, OscilluxUniformField,
 };
+use oscillux::palette;
+use oscillux::photo_ambient;
 use oscillux::{
     oscillux_status_string, oscillux_version, ABI_VERSION, OSCILLUX_ERR_INVALID_ARGUMENT,
     OSCILLUX_ERR_NULL, OSCILLUX_ERR_PANIC, OSCILLUX_OK, VERSION, VERSION_MAJOR, VERSION_MINOR,
@@ -144,11 +146,41 @@ fn every_header_constant_matches_its_rust_value() {
         // Palette tour (CORE-2369).
         expected(
             "OSCILLUX_PALETTE_TOUR_COUNT",
-            oscillux::palette::OSCILLUX_PALETTE_TOUR_COUNT,
+            palette::OSCILLUX_PALETTE_TOUR_COUNT,
         ),
         expected(
             "OSCILLUX_PALETTE_TOUR_SECONDS",
-            oscillux::palette::OSCILLUX_PALETTE_TOUR_SECONDS,
+            palette::OSCILLUX_PALETTE_TOUR_SECONDS,
+        ),
+        // Photo Ambient & Ken Burns.
+        expected("OSCILLUX_PHOTO_FIT_COVER", photo_ambient::FIT_COVER),
+        expected("OSCILLUX_PHOTO_FIT_FILL", photo_ambient::FIT_FILL),
+        expected("OSCILLUX_PHOTO_FIT_PAIR", photo_ambient::FIT_PAIR),
+        expected("OSCILLUX_PHOTO_DIR_ZOOM_IN", photo_ambient::DIR_ZOOM_IN),
+        expected("OSCILLUX_PHOTO_DIR_ZOOM_OUT", photo_ambient::DIR_ZOOM_OUT),
+        expected(
+            "OSCILLUX_PHOTO_DIR_PAN_FORWARD",
+            photo_ambient::DIR_PAN_FORWARD,
+        ),
+        expected(
+            "OSCILLUX_PHOTO_DIR_PAN_REVERSE",
+            photo_ambient::DIR_PAN_REVERSE,
+        ),
+        expected(
+            "OSCILLUX_PHOTO_TRANSITION_CROSS_DISSOLVE",
+            photo_ambient::TRANSITION_CROSS_DISSOLVE,
+        ),
+        expected(
+            "OSCILLUX_PHOTO_TRANSITION_LIGHT_SWEEP",
+            photo_ambient::TRANSITION_LIGHT_SWEEP,
+        ),
+        expected(
+            "OSCILLUX_PHOTO_TRANSITION_IRIS",
+            photo_ambient::TRANSITION_IRIS,
+        ),
+        expected(
+            "OSCILLUX_PHOTO_TRANSITION_BLUR_DISSOLVE",
+            photo_ambient::TRANSITION_BLUR_DISSOLVE,
         ),
         // Overlay regions (OSC-OVERLAY).
         expected(

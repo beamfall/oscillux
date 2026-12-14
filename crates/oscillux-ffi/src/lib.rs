@@ -97,10 +97,12 @@ pub(crate) fn guard_void(body: impl FnOnce()) {
 mod buffers;
 pub mod curves;
 pub mod governor;
+pub mod lyrics_stage;
 pub mod mapping;
 pub mod packing;
 pub mod palette;
 pub mod palette_extract;
+pub mod photo_ambient;
 pub mod reaction;
 pub mod transition;
 pub mod waveform;

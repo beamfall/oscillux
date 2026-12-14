@@ -20,6 +20,14 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
   `oscillux_waveform_compute_i16`, `oscillux_waveform_resample`, `oscillux_waveform_normalize`,
   `oscillux_waveform_map_markers`, and streaming `OscilluxWaveform` handle): deterministic peak +
   RMS bucket envelopes and chapter/skip-segment marker mapping for Music, Podcasts, and Audiobooks.
+- Photo Ambient & Ken Burns Core (`photo_ambient`, `oscillux_photo_*` C/WASM exports): deterministic
+  Ken Burns pan/zoom trajectories, EXIF-orientation aspect framing, cross-dissolve/blur transition
+  curves, and reduce-motion safe fallbacks.
+- Synced-Lyrics / Karaoke Stage Timing Core (`lyrics_stage`, `oscillux_lyrics_*` C/WASM exports):
+  shared LRC/ELRC word-sweep progress, active-line focus/glow/dim curves, and calm reactive
+  backdrop modulation aligned with the CD+G stage feel.
+- Unified Visuals HLSL SM 5.0 Leg (`tools/shader/bundle-legs.mjs hlsl`): emits HLSL SM 5.0 for all
+  release-set catalog visuals and `catalog.json` alongside host passes for `beamfall-windows`.
 
 ## [0.2.27] - 2026-12-12
 

@@ -1722,6 +1722,152 @@ OSCILLUX_API int32_t oscillux_waveform_finish(OscilluxWaveform *handle,
                                              size_t bucket_count,
                                              OscilluxWaveformSummary *out_summary);
 
+/*
+ * Photo Ambient & Ken Burns framing and transitions. Neither evaluation call allocates.
+ */
+#define OSCILLUX_PHOTO_FIT_COVER 0u
+#define OSCILLUX_PHOTO_FIT_FILL  1u
+#define OSCILLUX_PHOTO_FIT_PAIR  2u
+
+#define OSCILLUX_PHOTO_DIR_ZOOM_IN     0u
+#define OSCILLUX_PHOTO_DIR_ZOOM_OUT    1u
+#define OSCILLUX_PHOTO_DIR_PAN_FORWARD 2u
+#define OSCILLUX_PHOTO_DIR_PAN_REVERSE 3u
+
+#define OSCILLUX_PHOTO_TRANSITION_CROSS_DISSOLVE 0u
+#define OSCILLUX_PHOTO_TRANSITION_LIGHT_SWEEP    1u
+#define OSCILLUX_PHOTO_TRANSITION_IRIS           2u
+#define OSCILLUX_PHOTO_TRANSITION_BLUR_DISSOLVE  3u
+
+typedef struct OscilluxPhotoSlideConfig {
+    uint32_t struct_size; /* sizeof(OscilluxPhotoSlideConfig) */
+    uint32_t photo_width;
+    uint32_t photo_height;
+    uint32_t orientation; /* EXIF orientation 1..8 */
+    uint32_t fit;         /* OSCILLUX_PHOTO_FIT_* */
+    uint32_t direction;   /* OSCILLUX_PHOTO_DIR_* */
+    uint32_t reduce_motion;
+    uint32_t reserved;    /* must be 0 */
+    double frame_aspect;
+    double motion;
+    double amplitude;
+    double beats;
+    double salient_x0;
+    double salient_y0;
+    double salient_x1;
+    double salient_y1;
+    double pan_bias_x;
+    double pan_bias_y;
+} OscilluxPhotoSlideConfig;
+
+typedef struct OscilluxPhotoWindow {
+    double center_x;
+    double center_y;
+    double half_w;
+    double half_h;
+    double zoom;
+    double focus_x;
+    double focus_y;
+    double path_progress;
+} OscilluxPhotoWindow;
+
+typedef struct OscilluxPhotoTransitionConfig {
+    uint32_t struct_size; /* sizeof(OscilluxPhotoTransitionConfig) */
+    uint32_t style;       /* OSCILLUX_PHOTO_TRANSITION_* */
+    uint32_t reduce_motion;
+    uint32_t reserved;    /* must be 0 */
+    double duration_seconds;
+    double max_blur_radius;
+} OscilluxPhotoTransitionConfig;
+
+typedef struct OscilluxPhotoTransitionSample {
+    uint32_t effective_style;
+    uint32_t reserved;
+    double effective_duration_seconds;
+    double eased_progress;
+    double outgoing_opacity;
+    double incoming_opacity;
+    double outgoing_blur;
+    double incoming_blur;
+    double sweep_position;
+    double sweep_glow;
+    double iris_progress;
+} OscilluxPhotoTransitionSample;
+
+OSCILLUX_API int32_t oscillux_photo_slide_config_default(OscilluxPhotoSlideConfig *out);
+OSCILLUX_API int32_t oscillux_photo_evaluate_window(const OscilluxPhotoSlideConfig *config,
+                                                    double progress,
+                                                    double beat_phase,
+                                                    OscilluxPhotoWindow *out);
+OSCILLUX_API int32_t oscillux_photo_transition_config_default(OscilluxPhotoTransitionConfig *out);
+OSCILLUX_API int32_t oscillux_photo_evaluate_transition(const OscilluxPhotoTransitionConfig *config,
+                                                        double raw_progress,
+                                                        OscilluxPhotoTransitionSample *out);
+OSCILLUX_API int32_t oscillux_photo_display_aspect(uint32_t orientation,
+                                                   uint32_t raw_width,
+                                                   uint32_t raw_height,
+                                                   double *out_aspect);
+
+/*
+ * Synced-Lyrics / Karaoke stage timing and calm reactive backdrop. No call allocates.
+ */
+typedef struct OscilluxLyricsWordSweep {
+    double progress;
+    double highlight;
+    double glow;
+    uint32_t is_active;
+    uint32_t is_sung;
+} OscilluxLyricsWordSweep;
+
+typedef struct OscilluxLyricsLineFocus {
+    double focus;
+    double opacity;
+    double dim;
+    double scale;
+    double glow;
+    double blur;
+    double line_progress;
+} OscilluxLyricsLineFocus;
+
+typedef struct OscilluxLyricsStageBackdrop {
+    double base_rgb[3];
+    double primary_glow_rgb[3];
+    double primary_center[2];
+    double primary_radius;
+    double primary_strength;
+    double secondary_glow_rgb[3];
+    double secondary_center[2];
+    double secondary_radius;
+    double secondary_strength;
+    double vignette_strength;
+    double reactive_pulse;
+    double aspect;
+} OscilluxLyricsStageBackdrop;
+
+OSCILLUX_API int32_t oscillux_lyrics_word_sweep(double now_ms,
+                                                double start_ms,
+                                                double end_ms,
+                                                double edge_softness,
+                                                uint32_t reduce_motion,
+                                                OscilluxLyricsWordSweep *out);
+OSCILLUX_API int32_t oscillux_lyrics_line_focus(double now_ms,
+                                                double start_ms,
+                                                double end_ms,
+                                                int32_t line_offset,
+                                                uint32_t reduce_motion,
+                                                OscilluxLyricsLineFocus *out);
+OSCILLUX_API int32_t oscillux_lyrics_stage_backdrop(double stage_r,
+                                                    double stage_g,
+                                                    double stage_b,
+                                                    double now_ms,
+                                                    double aspect,
+                                                    double amplitude,
+                                                    double bass,
+                                                    double beat_phase,
+                                                    uint32_t is_playing,
+                                                    uint32_t reduce_motion,
+                                                    OscilluxLyricsStageBackdrop *out);
+
 #ifdef __cplusplus
 }
 #endif

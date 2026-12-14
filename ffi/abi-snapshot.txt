@@ -97,6 +97,17 @@ define OSCILLUX_PALETTE_BACKDROP_LIGHT 1u
 define OSCILLUX_PALETTE_MAX_SWATCHES 8u
 define OSCILLUX_PALETTE_TOUR_COUNT 16u
 define OSCILLUX_PALETTE_TOUR_SECONDS 6u
+define OSCILLUX_PHOTO_DIR_PAN_FORWARD 2u
+define OSCILLUX_PHOTO_DIR_PAN_REVERSE 3u
+define OSCILLUX_PHOTO_DIR_ZOOM_IN 0u
+define OSCILLUX_PHOTO_DIR_ZOOM_OUT 1u
+define OSCILLUX_PHOTO_FIT_COVER 0u
+define OSCILLUX_PHOTO_FIT_FILL 1u
+define OSCILLUX_PHOTO_FIT_PAIR 2u
+define OSCILLUX_PHOTO_TRANSITION_BLUR_DISSOLVE 3u
+define OSCILLUX_PHOTO_TRANSITION_CROSS_DISSOLVE 0u
+define OSCILLUX_PHOTO_TRANSITION_IRIS 2u
+define OSCILLUX_PHOTO_TRANSITION_LIGHT_SWEEP 1u
 define OSCILLUX_REACTION_MAX_BEATS_PER_BAR 16u
 define OSCILLUX_REACTION_MAX_CAPACITY 65536u
 define OSCILLUX_TRANSITION_EASING_LINEAR 0u
@@ -176,6 +187,9 @@ function void oscillux_limiter_destroy(OscilluxLimiter *limiter)
 function int32_t oscillux_limiter_policy_default(OscilluxLimiterPolicy *out)
 function int32_t oscillux_limiter_process(OscilluxLimiter *limiter, const OscilluxLimiterFrame *frame, OscilluxLimiterFrame *out)
 function int32_t oscillux_limiter_reset(OscilluxLimiter *limiter)
+function int32_t oscillux_lyrics_line_focus(double now_ms, double start_ms, double end_ms, int32_t line_offset, uint32_t reduce_motion, OscilluxLyricsLineFocus *out)
+function int32_t oscillux_lyrics_stage_backdrop(double stage_r, double stage_g, double stage_b, double now_ms, double aspect, double amplitude, double bass, double beat_phase, uint32_t is_playing, uint32_t reduce_motion, OscilluxLyricsStageBackdrop *out)
+function int32_t oscillux_lyrics_word_sweep(double now_ms, double start_ms, double end_ms, double edge_softness, uint32_t reduce_motion, OscilluxLyricsWordSweep *out)
 function int32_t oscillux_mapping_config_default(OscilluxMappingConfig *out)
 function int32_t oscillux_mapping_config_from_dsp(const OscilluxDspConfig *dsp, OscilluxMappingConfig *out)
 function int32_t oscillux_mapping_create(const OscilluxMappingConfig *config, OscilluxMapper **out)
@@ -196,6 +210,11 @@ function int32_t oscillux_palette_extract(const uint8_t *rgba, size_t byte_len, 
 function int32_t oscillux_palette_extract_config_default(OscilluxPaletteExtractConfig *out)
 function int32_t oscillux_palette_tour(double time_seconds, double offset, double *out)
 function int32_t oscillux_palette_vivid_present(double *out)
+function int32_t oscillux_photo_display_aspect(uint32_t orientation, uint32_t raw_width, uint32_t raw_height, double *out_aspect)
+function int32_t oscillux_photo_evaluate_transition(const OscilluxPhotoTransitionConfig *config, double raw_progress, OscilluxPhotoTransitionSample *out)
+function int32_t oscillux_photo_evaluate_window(const OscilluxPhotoSlideConfig *config, double progress, double beat_phase, OscilluxPhotoWindow *out)
+function int32_t oscillux_photo_slide_config_default(OscilluxPhotoSlideConfig *out)
+function int32_t oscillux_photo_transition_config_default(OscilluxPhotoTransitionConfig *out)
 function int32_t oscillux_reaction_config_default(uint32_t behavior_version, uint32_t sample_rate_hz, OscilluxReactionConfig *out)
 function int32_t oscillux_reaction_create(const OscilluxReactionConfig *config, OscilluxReactionSampler **out)
 function void oscillux_reaction_destroy(OscilluxReactionSampler *handle)
@@ -477,6 +496,33 @@ member OscilluxLimiterPolicy.max_luminance_delta offset 8 size 8 type double
 member OscilluxLimiterPolicy.max_flash_area offset 16 size 8 type double
 member OscilluxLimiterPolicy.max_red_flashes offset 24 size 4 type uint32_t
 member OscilluxLimiterPolicy.strobe_banned offset 28 size 4 type uint32_t
+struct OscilluxLyricsLineFocus size 56 align 8
+member OscilluxLyricsLineFocus.focus offset 0 size 8 type double
+member OscilluxLyricsLineFocus.opacity offset 8 size 8 type double
+member OscilluxLyricsLineFocus.dim offset 16 size 8 type double
+member OscilluxLyricsLineFocus.scale offset 24 size 8 type double
+member OscilluxLyricsLineFocus.glow offset 32 size 8 type double
+member OscilluxLyricsLineFocus.blur offset 40 size 8 type double
+member OscilluxLyricsLineFocus.line_progress offset 48 size 8 type double
+struct OscilluxLyricsStageBackdrop size 160 align 8
+member OscilluxLyricsStageBackdrop.base_rgb offset 0 size 24 type double[3]
+member OscilluxLyricsStageBackdrop.primary_glow_rgb offset 24 size 24 type double[3]
+member OscilluxLyricsStageBackdrop.primary_center offset 48 size 16 type double[2]
+member OscilluxLyricsStageBackdrop.primary_radius offset 64 size 8 type double
+member OscilluxLyricsStageBackdrop.primary_strength offset 72 size 8 type double
+member OscilluxLyricsStageBackdrop.secondary_glow_rgb offset 80 size 24 type double[3]
+member OscilluxLyricsStageBackdrop.secondary_center offset 104 size 16 type double[2]
+member OscilluxLyricsStageBackdrop.secondary_radius offset 120 size 8 type double
+member OscilluxLyricsStageBackdrop.secondary_strength offset 128 size 8 type double
+member OscilluxLyricsStageBackdrop.vignette_strength offset 136 size 8 type double
+member OscilluxLyricsStageBackdrop.reactive_pulse offset 144 size 8 type double
+member OscilluxLyricsStageBackdrop.aspect offset 152 size 8 type double
+struct OscilluxLyricsWordSweep size 32 align 8
+member OscilluxLyricsWordSweep.progress offset 0 size 8 type double
+member OscilluxLyricsWordSweep.highlight offset 8 size 8 type double
+member OscilluxLyricsWordSweep.glow offset 16 size 8 type double
+member OscilluxLyricsWordSweep.is_active offset 24 size 4 type uint32_t
+member OscilluxLyricsWordSweep.is_sung offset 28 size 4 type uint32_t
 struct OscilluxMapped size 328 align 8
 member OscilluxMapped.values offset 0 size 72 type double[OSCILLUX_MAPPED_VALUE_COUNT]
 member OscilluxMapped.spectrum offset 72 size 256 type float[OSCILLUX_MAPPED_SPECTRUM_BINS]
@@ -517,6 +563,53 @@ member OscilluxPaletteExtractConfig.min_contrast offset 16 size 8 type double
 struct OscilluxPaletteSwatch size 8 align 4
 member OscilluxPaletteSwatch.color offset 0 size 4 type OscilluxRgb8
 member OscilluxPaletteSwatch.weight offset 4 size 4 type float
+struct OscilluxPhotoSlideConfig size 112 align 8
+member OscilluxPhotoSlideConfig.struct_size offset 0 size 4 type uint32_t
+member OscilluxPhotoSlideConfig.photo_width offset 4 size 4 type uint32_t
+member OscilluxPhotoSlideConfig.photo_height offset 8 size 4 type uint32_t
+member OscilluxPhotoSlideConfig.orientation offset 12 size 4 type uint32_t
+member OscilluxPhotoSlideConfig.fit offset 16 size 4 type uint32_t
+member OscilluxPhotoSlideConfig.direction offset 20 size 4 type uint32_t
+member OscilluxPhotoSlideConfig.reduce_motion offset 24 size 4 type uint32_t
+member OscilluxPhotoSlideConfig.reserved offset 28 size 4 type uint32_t
+member OscilluxPhotoSlideConfig.frame_aspect offset 32 size 8 type double
+member OscilluxPhotoSlideConfig.motion offset 40 size 8 type double
+member OscilluxPhotoSlideConfig.amplitude offset 48 size 8 type double
+member OscilluxPhotoSlideConfig.beats offset 56 size 8 type double
+member OscilluxPhotoSlideConfig.salient_x0 offset 64 size 8 type double
+member OscilluxPhotoSlideConfig.salient_y0 offset 72 size 8 type double
+member OscilluxPhotoSlideConfig.salient_x1 offset 80 size 8 type double
+member OscilluxPhotoSlideConfig.salient_y1 offset 88 size 8 type double
+member OscilluxPhotoSlideConfig.pan_bias_x offset 96 size 8 type double
+member OscilluxPhotoSlideConfig.pan_bias_y offset 104 size 8 type double
+struct OscilluxPhotoTransitionConfig size 32 align 8
+member OscilluxPhotoTransitionConfig.struct_size offset 0 size 4 type uint32_t
+member OscilluxPhotoTransitionConfig.style offset 4 size 4 type uint32_t
+member OscilluxPhotoTransitionConfig.reduce_motion offset 8 size 4 type uint32_t
+member OscilluxPhotoTransitionConfig.reserved offset 12 size 4 type uint32_t
+member OscilluxPhotoTransitionConfig.duration_seconds offset 16 size 8 type double
+member OscilluxPhotoTransitionConfig.max_blur_radius offset 24 size 8 type double
+struct OscilluxPhotoTransitionSample size 80 align 8
+member OscilluxPhotoTransitionSample.effective_style offset 0 size 4 type uint32_t
+member OscilluxPhotoTransitionSample.reserved offset 4 size 4 type uint32_t
+member OscilluxPhotoTransitionSample.effective_duration_seconds offset 8 size 8 type double
+member OscilluxPhotoTransitionSample.eased_progress offset 16 size 8 type double
+member OscilluxPhotoTransitionSample.outgoing_opacity offset 24 size 8 type double
+member OscilluxPhotoTransitionSample.incoming_opacity offset 32 size 8 type double
+member OscilluxPhotoTransitionSample.outgoing_blur offset 40 size 8 type double
+member OscilluxPhotoTransitionSample.incoming_blur offset 48 size 8 type double
+member OscilluxPhotoTransitionSample.sweep_position offset 56 size 8 type double
+member OscilluxPhotoTransitionSample.sweep_glow offset 64 size 8 type double
+member OscilluxPhotoTransitionSample.iris_progress offset 72 size 8 type double
+struct OscilluxPhotoWindow size 64 align 8
+member OscilluxPhotoWindow.center_x offset 0 size 8 type double
+member OscilluxPhotoWindow.center_y offset 8 size 8 type double
+member OscilluxPhotoWindow.half_w offset 16 size 8 type double
+member OscilluxPhotoWindow.half_h offset 24 size 8 type double
+member OscilluxPhotoWindow.zoom offset 32 size 8 type double
+member OscilluxPhotoWindow.focus_x offset 40 size 8 type double
+member OscilluxPhotoWindow.focus_y offset 48 size 8 type double
+member OscilluxPhotoWindow.path_progress offset 56 size 8 type double
 struct OscilluxReaction size 392 align 8
 member OscilluxReaction.mapped offset 0 size 328 type OscilluxMapped
 member OscilluxReaction.beat offset 328 size 8 type double

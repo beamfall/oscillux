@@ -168,6 +168,7 @@ shader-test:
 	node tools/shader/test-derivative-lint.mjs
 	node tools/shader/test-karaoke-zip.mjs
 	node tools/shader/test-android-gles.mjs
+	node tools/shader/test-hlsl-leg.mjs
 	node tools/shader/test-render-luma.mjs
 	node tools/shader/test-red-audit.mjs
 
