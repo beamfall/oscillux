@@ -91,6 +91,10 @@ define OSCILLUX_OVERLAY_MODE_LIGHT_TEXT 1u
 define OSCILLUX_OVERLAY_UNIFORMS_SIZE 320u
 define OSCILLUX_PACKER_MAX_COMPONENTS 64u
 define OSCILLUX_PACKER_MAX_FIELDS 256
+define OSCILLUX_PALETTE_BACKDROP_AUTO 2u
+define OSCILLUX_PALETTE_BACKDROP_DARK 0u
+define OSCILLUX_PALETTE_BACKDROP_LIGHT 1u
+define OSCILLUX_PALETTE_MAX_SWATCHES 8u
 define OSCILLUX_PALETTE_TOUR_COUNT 16u
 define OSCILLUX_PALETTE_TOUR_SECONDS 6u
 define OSCILLUX_REACTION_MAX_BEATS_PER_BAR 16u
@@ -105,6 +109,15 @@ define OSCILLUX_TRANSITION_STATE_DONE 4u
 define OSCILLUX_TRANSITION_STATE_IDLE 0u
 define OSCILLUX_TRANSITION_STATE_PRE_ROLL 1u
 define OSCILLUX_TRANSITION_STATE_WAITING 2u
+define OSCILLUX_WAVEFORM_MARKER_AD 6u
+define OSCILLUX_WAVEFORM_MARKER_CHAPTER 0u
+define OSCILLUX_WAVEFORM_MARKER_CREDITS 3u
+define OSCILLUX_WAVEFORM_MARKER_CUSTOM 7u
+define OSCILLUX_WAVEFORM_MARKER_INTRO 1u
+define OSCILLUX_WAVEFORM_MARKER_OUTRO 2u
+define OSCILLUX_WAVEFORM_MARKER_RECAP 4u
+define OSCILLUX_WAVEFORM_MARKER_SPONSOR 5u
+define OSCILLUX_WAVEFORM_SKIP_MARKER_MASK 126u
 define OSCILLUX_WINDOW_GOVERNOR_DEMOTE 1u
 define OSCILLUX_WINDOW_GOVERNOR_HOLD 0u
 define OSCILLUX_WINDOW_GOVERNOR_PROMOTE 2u
@@ -178,6 +191,9 @@ function int32_t oscillux_overlay_presentation_intensity(const OscilluxOverlayCo
 function int32_t oscillux_packer_create(const OscilluxUniformField *fields, size_t field_count, size_t block_size, OscilluxPacker **out)
 function void oscillux_packer_destroy(OscilluxPacker *handle)
 function int32_t oscillux_packer_pack(const OscilluxPacker *handle, const OscilluxMapped *mapped, const double *host, size_t host_count, uint8_t *out, size_t out_capacity)
+function int32_t oscillux_palette_contrast_ratio(const OscilluxRgb8 *a, const OscilluxRgb8 *b, double *out_ratio)
+function int32_t oscillux_palette_extract(const uint8_t *rgba, size_t byte_len, const OscilluxPaletteExtractConfig *config, OscilluxExtractedPalette *out)
+function int32_t oscillux_palette_extract_config_default(OscilluxPaletteExtractConfig *out)
 function int32_t oscillux_palette_tour(double time_seconds, double offset, double *out)
 function int32_t oscillux_palette_vivid_present(double *out)
 function int32_t oscillux_reaction_config_default(uint32_t behavior_version, uint32_t sample_rate_hz, OscilluxReactionConfig *out)
@@ -197,6 +213,17 @@ function int32_t oscillux_transition_reset(OscilluxTransition *handle)
 function int32_t oscillux_transition_status(const OscilluxTransition *handle, double time_seconds, OscilluxTransitionStatus *out)
 function int32_t oscillux_transition_update(OscilluxTransition *handle, const OscilluxTransitionClock *clock, OscilluxTransitionStatus *out)
 function uint32_t oscillux_version(void)
+function int32_t oscillux_waveform_compute_f32(const float *samples, size_t frames, uint32_t channels, OscilluxWaveformBucket *out_buckets, size_t bucket_count, OscilluxWaveformSummary *out_summary)
+function int32_t oscillux_waveform_compute_i16(const int16_t *samples, size_t frames, uint32_t channels, OscilluxWaveformBucket *out_buckets, size_t bucket_count, OscilluxWaveformSummary *out_summary)
+function int32_t oscillux_waveform_create(uint64_t total_frames, uint32_t channels, uint32_t bucket_count, OscilluxWaveform **out)
+function void oscillux_waveform_destroy(OscilluxWaveform *handle)
+function int32_t oscillux_waveform_finish(OscilluxWaveform *handle, OscilluxWaveformBucket *out_buckets, size_t bucket_count, OscilluxWaveformSummary *out_summary)
+function int32_t oscillux_waveform_map_markers(const OscilluxWaveformMarker *markers, size_t marker_count, double duration_seconds, uint32_t bucket_count, OscilluxWaveformMarkerSpan *out_spans)
+function int32_t oscillux_waveform_normalize(OscilluxWaveformBucket *buckets, size_t bucket_count, float *out_scale)
+function int32_t oscillux_waveform_push_f32(OscilluxWaveform *handle, const float *samples, size_t frames)
+function int32_t oscillux_waveform_push_i16(OscilluxWaveform *handle, const int16_t *samples, size_t frames)
+function int32_t oscillux_waveform_resample(const OscilluxWaveformBucket *src, size_t src_count, OscilluxWaveformBucket *dst, size_t dst_count, OscilluxWaveformSummary *out_summary)
+function int32_t oscillux_waveform_reset(OscilluxWaveform *handle, uint64_t total_frames, uint32_t channels)
 function int32_t oscillux_window_governor_config_default(OscilluxWindowGovernorConfig *out)
 function int32_t oscillux_window_governor_create(const OscilluxWindowGovernorConfig *config, double now_s, OscilluxWindowGovernor **out)
 function void oscillux_window_governor_destroy(OscilluxWindowGovernor *handle)
@@ -213,6 +240,7 @@ opaque OscilluxMapper
 opaque OscilluxPacker
 opaque OscilluxReactionSampler
 opaque OscilluxTransition
+opaque OscilluxWaveform
 opaque OscilluxWindowGovernor
 struct OscilluxBeatClock size 48 align 8
 member OscilluxBeatClock.media_time_ms offset 0 size 8 type double
@@ -358,6 +386,20 @@ member OscilluxDspVersionedConfig.struct_size offset 0 size 4 type uint32_t
 member OscilluxDspVersionedConfig.config offset 8 size 128 type OscilluxDspConfig
 member OscilluxDspVersionedConfig.behavior_version offset 136 size 4 type uint32_t
 member OscilluxDspVersionedConfig.reserved offset 140 size 4 type uint32_t
+struct OscilluxExtractedPalette size 112 align 4
+member OscilluxExtractedPalette.struct_size offset 0 size 4 type uint32_t
+member OscilluxExtractedPalette.swatch_count offset 4 size 4 type uint32_t
+member OscilluxExtractedPalette.dominant offset 8 size 4 type OscilluxRgb8
+member OscilluxExtractedPalette.accent offset 12 size 4 type OscilluxRgb8
+member OscilluxExtractedPalette.backdrop offset 16 size 4 type OscilluxRgb8
+member OscilluxExtractedPalette.backdrop_secondary offset 20 size 4 type OscilluxRgb8
+member OscilluxExtractedPalette.ink offset 24 size 4 type OscilluxRgb8
+member OscilluxExtractedPalette.ink_secondary offset 28 size 4 type OscilluxRgb8
+member OscilluxExtractedPalette.is_dark_backdrop offset 32 size 4 type uint32_t
+member OscilluxExtractedPalette.ink_contrast offset 36 size 4 type float
+member OscilluxExtractedPalette.ink_secondary_contrast offset 40 size 4 type float
+member OscilluxExtractedPalette.accent_contrast offset 44 size 4 type float
+member OscilluxExtractedPalette.swatches offset 48 size 64 type OscilluxPaletteSwatch[OSCILLUX_PALETTE_MAX_SWATCHES]
 struct OscilluxFlashColor size 24 align 8
 member OscilluxFlashColor.r offset 0 size 8 type double
 member OscilluxFlashColor.g offset 8 size 8 type double
@@ -466,6 +508,15 @@ member OscilluxOverlayRegion.feather offset 40 size 8 type double
 member OscilluxOverlayRegion.strength offset 48 size 8 type double
 member OscilluxOverlayRegion.mode offset 56 size 4 type uint32_t
 member OscilluxOverlayRegion.reserved offset 60 size 4 type uint32_t
+struct OscilluxPaletteExtractConfig size 24 align 8
+member OscilluxPaletteExtractConfig.struct_size offset 0 size 4 type uint32_t
+member OscilluxPaletteExtractConfig.backdrop_mode offset 4 size 4 type uint32_t
+member OscilluxPaletteExtractConfig.max_swatches offset 8 size 4 type uint32_t
+member OscilluxPaletteExtractConfig.reserved offset 12 size 4 type uint32_t
+member OscilluxPaletteExtractConfig.min_contrast offset 16 size 8 type double
+struct OscilluxPaletteSwatch size 8 align 4
+member OscilluxPaletteSwatch.color offset 0 size 4 type OscilluxRgb8
+member OscilluxPaletteSwatch.weight offset 4 size 4 type float
 struct OscilluxReaction size 392 align 8
 member OscilluxReaction.mapped offset 0 size 328 type OscilluxMapped
 member OscilluxReaction.beat offset 328 size 8 type double
@@ -491,6 +542,11 @@ member OscilluxReactionConfig.flux_release_ms offset 64 size 8 type double
 member OscilluxReactionConfig.pulse_decay_ms offset 72 size 8 type double
 member OscilluxReactionConfig.pulse_rise_ms offset 80 size 8 type double
 member OscilluxReactionConfig.phase_lock_gain offset 88 size 8 type double
+struct OscilluxRgb8 size 4 align 1
+member OscilluxRgb8.r offset 0 size 1 type uint8_t
+member OscilluxRgb8.g offset 1 size 1 type uint8_t
+member OscilluxRgb8.b offset 2 size 1 type uint8_t
+member OscilluxRgb8.a offset 3 size 1 type uint8_t
 struct OscilluxTransitionClock size 40 align 8
 member OscilluxTransitionClock.time_seconds offset 0 size 8 type double
 member OscilluxTransitionClock.beat_phase offset 8 size 8 type double
@@ -521,6 +577,27 @@ member OscilluxUniformField.source_offset offset 4 size 4 type uint32_t
 member OscilluxUniformField.components offset 8 size 4 type uint32_t
 member OscilluxUniformField.offset offset 12 size 4 type uint32_t
 member OscilluxUniformField.stride offset 16 size 4 type uint32_t
+struct OscilluxWaveformBucket size 8 align 4
+member OscilluxWaveformBucket.peak offset 0 size 4 type float
+member OscilluxWaveformBucket.rms offset 4 size 4 type float
+struct OscilluxWaveformMarker size 24 align 8
+member OscilluxWaveformMarker.start_seconds offset 0 size 8 type double
+member OscilluxWaveformMarker.end_seconds offset 8 size 8 type double
+member OscilluxWaveformMarker.kind offset 16 size 4 type uint32_t
+member OscilluxWaveformMarker.reserved offset 20 size 4 type uint32_t
+struct OscilluxWaveformMarkerSpan size 32 align 8
+member OscilluxWaveformMarkerSpan.start_bucket offset 0 size 4 type uint32_t
+member OscilluxWaveformMarkerSpan.end_bucket offset 4 size 4 type uint32_t
+member OscilluxWaveformMarkerSpan.kind offset 8 size 4 type uint32_t
+member OscilluxWaveformMarkerSpan.valid offset 12 size 4 type uint32_t
+member OscilluxWaveformMarkerSpan.start_norm offset 16 size 8 type double
+member OscilluxWaveformMarkerSpan.end_norm offset 24 size 8 type double
+struct OscilluxWaveformSummary size 24 align 8
+member OscilluxWaveformSummary.frame_count offset 0 size 8 type uint64_t
+member OscilluxWaveformSummary.bucket_count offset 8 size 4 type uint32_t
+member OscilluxWaveformSummary.active_buckets offset 12 size 4 type uint32_t
+member OscilluxWaveformSummary.peak offset 16 size 4 type float
+member OscilluxWaveformSummary.rms offset 20 size 4 type float
 struct OscilluxWindowGovernorConfig size 40 align 8
 member OscilluxWindowGovernorConfig.struct_size offset 0 size 4 type uint32_t
 member OscilluxWindowGovernorConfig.demote_windows offset 4 size 4 type uint32_t

@@ -17,9 +17,16 @@ use oscillux::limiter::{OscilluxFlashOverlay, OscilluxFlashOverlayReport};
 use oscillux::mapping::{OscilluxMapped, OscilluxMappingConfig};
 use oscillux::overlay::{OscilluxOverlayConfig, OscilluxOverlayRegion};
 use oscillux::packing::OscilluxUniformField;
+use oscillux::palette_extract::{
+    OscilluxExtractedPalette, OscilluxPaletteExtractConfig, OscilluxPaletteSwatch, OscilluxRgb8,
+};
 use oscillux::reaction::{OscilluxBeatClock, OscilluxReaction, OscilluxReactionConfig};
 use oscillux::transition::{
     OscilluxTransitionClock, OscilluxTransitionConfig, OscilluxTransitionStatus,
+};
+use oscillux::waveform::{
+    OscilluxWaveformBucket, OscilluxWaveformMarker, OscilluxWaveformMarkerSpan,
+    OscilluxWaveformSummary,
 };
 use oscillux::window_governor::{
     OscilluxWindowGovernorConfig, OscilluxWindowGovernorResult, OscilluxWindowGovernorSample,
@@ -83,7 +90,7 @@ macro_rules! primitive {
         }
     )*};
 }
-primitive!(u32: 4, f32: 4, u64: 8, i64: 8, f64: 8);
+primitive!(u8: 1, u32: 4, f32: 4, u64: 8, i64: 8, f64: 8);
 
 impl Field for usize {
     fn size_align(target: Target) -> (usize, usize) {
@@ -126,6 +133,21 @@ impl Field for Levels {
         let groups = <[f64; ONSET_GROUPS]>::size_align(target);
         let bands = <[f64; MAX_BANDS]>::size_align(target);
         let (_, size, align) = repr_c(&[u, u, groups, groups, bands]);
+        (size, align)
+    }
+}
+
+impl Field for OscilluxRgb8 {
+    fn size_align(target: Target) -> (usize, usize) {
+        let b = u8::size_align(target);
+        let (_, size, align) = repr_c(&[b, b, b, b]);
+        (size, align)
+    }
+}
+
+impl Field for OscilluxPaletteSwatch {
+    fn size_align(target: Target) -> (usize, usize) {
+        let (_, size, align) = repr_c(&[OscilluxRgb8::size_align(target), f32::size_align(target)]);
         (size, align)
     }
 }
@@ -502,6 +524,46 @@ fn layout_assertions(target: Target) -> String {
         dirty_x1: u32 => "uint32_t*", dirty_y1: u32 => "uint32_t*",
         palette: [u32; 16] => "uint32_t(*)[16]", transparent: [u32; 16] => "uint32_t(*)[16]",
         applied: u64 => "uint64_t*", pack_count: u64 => "uint64_t*",
+    });
+    // Album-art palette extraction.
+    layout!(OscilluxRgb8, "OscilluxRgb8", {
+        r: u8 => "uint8_t*", g: u8 => "uint8_t*", b: u8 => "uint8_t*", a: u8 => "uint8_t*",
+    });
+    layout!(OscilluxPaletteSwatch, "OscilluxPaletteSwatch", {
+        color: OscilluxRgb8 => "OscilluxRgb8*", weight: f32 => "float*",
+    });
+    layout!(OscilluxPaletteExtractConfig, "OscilluxPaletteExtractConfig", {
+        struct_size: u32 => "uint32_t*", backdrop_mode: u32 => "uint32_t*",
+        max_swatches: u32 => "uint32_t*", reserved: u32 => "uint32_t*",
+        min_contrast: f64 => "double*",
+    });
+    layout!(OscilluxExtractedPalette, "OscilluxExtractedPalette", {
+        struct_size: u32 => "uint32_t*", swatch_count: u32 => "uint32_t*",
+        dominant: OscilluxRgb8 => "OscilluxRgb8*", accent: OscilluxRgb8 => "OscilluxRgb8*",
+        backdrop: OscilluxRgb8 => "OscilluxRgb8*",
+        backdrop_secondary: OscilluxRgb8 => "OscilluxRgb8*",
+        ink: OscilluxRgb8 => "OscilluxRgb8*", ink_secondary: OscilluxRgb8 => "OscilluxRgb8*",
+        is_dark_backdrop: u32 => "uint32_t*",
+        ink_contrast: f32 => "float*", ink_secondary_contrast: f32 => "float*",
+        accent_contrast: f32 => "float*",
+        swatches: [OscilluxPaletteSwatch; 8] => "OscilluxPaletteSwatch(*)[8]",
+    });
+    // Audio waveform envelope and markers.
+    layout!(OscilluxWaveformBucket, "OscilluxWaveformBucket", {
+        peak: f32 => "float*", rms: f32 => "float*",
+    });
+    layout!(OscilluxWaveformSummary, "OscilluxWaveformSummary", {
+        frame_count: u64 => "uint64_t*", bucket_count: u32 => "uint32_t*",
+        active_buckets: u32 => "uint32_t*", peak: f32 => "float*", rms: f32 => "float*",
+    });
+    layout!(OscilluxWaveformMarker, "OscilluxWaveformMarker", {
+        start_seconds: f64 => "double*", end_seconds: f64 => "double*",
+        kind: u32 => "uint32_t*", reserved: u32 => "uint32_t*",
+    });
+    layout!(OscilluxWaveformMarkerSpan, "OscilluxWaveformMarkerSpan", {
+        start_bucket: u32 => "uint32_t*", end_bucket: u32 => "uint32_t*",
+        kind: u32 => "uint32_t*", valid: u32 => "uint32_t*",
+        start_norm: f64 => "double*", end_norm: f64 => "double*",
     });
     code
 }

@@ -18,8 +18,10 @@ pub mod mapping;
 pub mod overlay;
 pub mod packing;
 pub mod palette;
+pub mod palette_extract;
 pub mod reaction;
 pub mod transition;
+pub mod waveform;
 pub mod window_governor;
 
 // CD+G lyric graphics decoder (OSC-CDG).

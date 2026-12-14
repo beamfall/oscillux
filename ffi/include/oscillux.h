@@ -10,9 +10,9 @@
  * After any call on a handle returns OSCILLUX_ERR_PANIC, the handle's state is unspecified,
  * because partial changes are not rolled back. This applies to every handle type (OscilluxDsp,
  * OscilluxLimiter, OscilluxFlashAnalyzer, OscilluxCurve, OscilluxGovernor, OscilluxMapper,
- * OscilluxPacker, OscilluxReactionSampler, OscilluxCdg). The caller must make no further calls on
- * that handle other than its destroy function, which stays safe, and must create a new handle to
- * continue. Output buffers and
+ * OscilluxPacker, OscilluxReactionSampler, OscilluxCdg, OscilluxWaveform). The caller must make no
+ * further calls on that handle other than its destroy function, which stays safe, and must create
+ * a new handle to continue. Output buffers and
  * results from the failed call are not valid results.
  *
  * Units. Times are milliseconds where a name ends in _ms and seconds where it ends in _seconds;
@@ -1562,6 +1562,165 @@ OSCILLUX_API int32_t oscillux_cdg_index_counts(const OscilluxCdg *handle,
 OSCILLUX_API int32_t oscillux_palette_tour(double time_seconds, double offset, double *out);
 /* Writes the vivid present pass's saturation to out[0] and vibrance to out[1]. */
 OSCILLUX_API int32_t oscillux_palette_vivid_present(double *out);
+
+/*
+ * Album-art contrast-safe palette extraction. All calls are deterministic and never allocate.
+ */
+#define OSCILLUX_PALETTE_MAX_SWATCHES 8u
+#define OSCILLUX_PALETTE_BACKDROP_DARK 0u
+#define OSCILLUX_PALETTE_BACKDROP_LIGHT 1u
+#define OSCILLUX_PALETTE_BACKDROP_AUTO 2u
+
+typedef struct OscilluxRgb8 {
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint8_t a;
+} OscilluxRgb8;
+
+typedef struct OscilluxPaletteSwatch {
+    OscilluxRgb8 color;
+    float weight;
+} OscilluxPaletteSwatch;
+
+typedef struct OscilluxPaletteExtractConfig {
+    uint32_t struct_size;
+    uint32_t backdrop_mode;
+    uint32_t max_swatches;
+    uint32_t reserved;
+    double min_contrast;
+} OscilluxPaletteExtractConfig;
+
+typedef struct OscilluxExtractedPalette {
+    uint32_t struct_size;
+    uint32_t swatch_count;
+    OscilluxRgb8 dominant;
+    OscilluxRgb8 accent;
+    OscilluxRgb8 backdrop;
+    OscilluxRgb8 backdrop_secondary;
+    OscilluxRgb8 ink;
+    OscilluxRgb8 ink_secondary;
+    uint32_t is_dark_backdrop;
+    float ink_contrast;
+    float ink_secondary_contrast;
+    float accent_contrast;
+    OscilluxPaletteSwatch swatches[OSCILLUX_PALETTE_MAX_SWATCHES];
+} OscilluxExtractedPalette;
+
+/* Writes default palette extraction configuration; out->struct_size must equal
+ * sizeof(OscilluxPaletteExtractConfig). */
+OSCILLUX_API int32_t oscillux_palette_extract_config_default(OscilluxPaletteExtractConfig *out);
+/* Extracts a contrast-safe palette from byte_len bytes of RGBA8 pixels. out->struct_size must
+ * equal sizeof(OscilluxExtractedPalette). Never allocates. */
+OSCILLUX_API int32_t oscillux_palette_extract(const uint8_t *rgba,
+                                              size_t byte_len,
+                                              const OscilluxPaletteExtractConfig *config,
+                                              OscilluxExtractedPalette *out);
+/* Writes the WCAG 2.1 contrast ratio between *a and *b into *out_ratio. */
+OSCILLUX_API int32_t oscillux_palette_contrast_ratio(const OscilluxRgb8 *a,
+                                                     const OscilluxRgb8 *b,
+                                                     double *out_ratio);
+
+/*
+ * Audio waveform envelope computation and scrub-bar marker mapping. Stateless functions never
+ * allocate; oscillux_waveform_create allocates the bucket scratch once, while reset, push and
+ * finish never allocate.
+ */
+typedef struct OscilluxWaveform OscilluxWaveform;
+
+#define OSCILLUX_WAVEFORM_MARKER_CHAPTER 0u
+#define OSCILLUX_WAVEFORM_MARKER_INTRO 1u
+#define OSCILLUX_WAVEFORM_MARKER_OUTRO 2u
+#define OSCILLUX_WAVEFORM_MARKER_CREDITS 3u
+#define OSCILLUX_WAVEFORM_MARKER_RECAP 4u
+#define OSCILLUX_WAVEFORM_MARKER_SPONSOR 5u
+#define OSCILLUX_WAVEFORM_MARKER_AD 6u
+#define OSCILLUX_WAVEFORM_MARKER_CUSTOM 7u
+#define OSCILLUX_WAVEFORM_SKIP_MARKER_MASK 126u
+
+typedef struct OscilluxWaveformBucket {
+    float peak;
+    float rms;
+} OscilluxWaveformBucket;
+
+typedef struct OscilluxWaveformSummary {
+    uint64_t frame_count;
+    uint32_t bucket_count;
+    uint32_t active_buckets;
+    float peak;
+    float rms;
+} OscilluxWaveformSummary;
+
+typedef struct OscilluxWaveformMarker {
+    double start_seconds;
+    double end_seconds;
+    uint32_t kind;
+    uint32_t reserved;
+} OscilluxWaveformMarker;
+
+typedef struct OscilluxWaveformMarkerSpan {
+    uint32_t start_bucket;
+    uint32_t end_bucket;
+    uint32_t kind;
+    uint32_t valid;
+    double start_norm;
+    double end_norm;
+} OscilluxWaveformMarkerSpan;
+
+/* Computes peak + RMS buckets from frames of interleaved float32 PCM (channels >= 1). */
+OSCILLUX_API int32_t oscillux_waveform_compute_f32(const float *samples,
+                                                  size_t frames,
+                                                  uint32_t channels,
+                                                  OscilluxWaveformBucket *out_buckets,
+                                                  size_t bucket_count,
+                                                  OscilluxWaveformSummary *out_summary);
+/* Computes peak + RMS buckets from frames of interleaved int16 PCM (channels >= 1). */
+OSCILLUX_API int32_t oscillux_waveform_compute_i16(const int16_t *samples,
+                                                  size_t frames,
+                                                  uint32_t channels,
+                                                  OscilluxWaveformBucket *out_buckets,
+                                                  size_t bucket_count,
+                                                  OscilluxWaveformSummary *out_summary);
+/* Resamples src_count buckets into dst_count buckets preserving peaks and power RMS. */
+OSCILLUX_API int32_t oscillux_waveform_resample(const OscilluxWaveformBucket *src,
+                                               size_t src_count,
+                                               OscilluxWaveformBucket *dst,
+                                               size_t dst_count,
+                                               OscilluxWaveformSummary *out_summary);
+/* Normalizes buckets in place so the peak becomes 1.0, writing the applied scale to *out_scale. */
+OSCILLUX_API int32_t oscillux_waveform_normalize(OscilluxWaveformBucket *buckets,
+                                                size_t bucket_count,
+                                                float *out_scale);
+/* Maps marker_count markers onto bucket_count scrub-bar buckets over duration_seconds. */
+OSCILLUX_API int32_t oscillux_waveform_map_markers(const OscilluxWaveformMarker *markers,
+                                                  size_t marker_count,
+                                                  double duration_seconds,
+                                                  uint32_t bucket_count,
+                                                  OscilluxWaveformMarkerSpan *out_spans);
+/* Creates a streaming waveform accumulator for total_frames frames into bucket_count buckets. */
+OSCILLUX_API int32_t oscillux_waveform_create(uint64_t total_frames,
+                                             uint32_t channels,
+                                             uint32_t bucket_count,
+                                             OscilluxWaveform **out);
+/* Frees a streaming waveform handle; null is ignored. */
+OSCILLUX_API void oscillux_waveform_destroy(OscilluxWaveform *handle);
+/* Resets a streaming waveform handle for a new stream. */
+OSCILLUX_API int32_t oscillux_waveform_reset(OscilluxWaveform *handle,
+                                            uint64_t total_frames,
+                                            uint32_t channels);
+/* Feeds frames of interleaved float32 PCM into a streaming waveform handle. */
+OSCILLUX_API int32_t oscillux_waveform_push_f32(OscilluxWaveform *handle,
+                                               const float *samples,
+                                               size_t frames);
+/* Feeds frames of interleaved int16 PCM into a streaming waveform handle. */
+OSCILLUX_API int32_t oscillux_waveform_push_i16(OscilluxWaveform *handle,
+                                               const int16_t *samples,
+                                               size_t frames);
+/* Finalizes a streaming waveform handle and copies its buckets and summary out. */
+OSCILLUX_API int32_t oscillux_waveform_finish(OscilluxWaveform *handle,
+                                             OscilluxWaveformBucket *out_buckets,
+                                             size_t bucket_count,
+                                             OscilluxWaveformSummary *out_summary);
 
 #ifdef __cplusplus
 }

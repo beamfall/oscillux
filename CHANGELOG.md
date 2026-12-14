@@ -10,6 +10,17 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+### Added
+
+- Album-art contrast-safe palette extraction (`oscillux_palette_extract`,
+  `oscillux_palette_extract_config_default`, `oscillux_palette_contrast_ratio`): deterministic
+  median-cut + k-means swatch extraction from RGBA8 pixels returning dominant, accent, ambient
+  backdrop stops, and WCAG 2.1 `>= 4.5:1` ink/accent colours with zero heap allocations.
+- Audio waveform envelope computation and scrub-bar marker mapping (`oscillux_waveform_compute_f32`,
+  `oscillux_waveform_compute_i16`, `oscillux_waveform_resample`, `oscillux_waveform_normalize`,
+  `oscillux_waveform_map_markers`, and streaming `OscilluxWaveform` handle): deterministic peak +
+  RMS bucket envelopes and chapter/skip-segment marker mapping for Music, Podcasts, and Audiobooks.
+
 ## [0.2.27] - 2026-12-12
 
 ### Changed
