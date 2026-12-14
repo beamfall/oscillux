@@ -78,6 +78,10 @@ use oscillux::photo_ambient::{
     oscillux_photo_transition_config_default, OscilluxPhotoSlideConfig,
     OscilluxPhotoTransitionConfig, OscilluxPhotoTransitionSample, OscilluxPhotoWindow,
 };
+use oscillux::sweet_fade::{
+    oscillux_sweet_fade_config_default, oscillux_sweet_fade_eval_gains, oscillux_sweet_fade_plan,
+    OscilluxSweetFadeConfig, OscilluxSweetFadeGains, OscilluxSweetFadePlan, OscilluxSweetFadeTrack,
+};
 use oscillux::waveform::{
     oscillux_waveform_compute_f32, oscillux_waveform_compute_i16, oscillux_waveform_create,
     oscillux_waveform_destroy, oscillux_waveform_finish, oscillux_waveform_map_markers,
@@ -3720,4 +3724,229 @@ pub fn lyrics_stage_backdrop(
         return Err(refused("lyrics stage backdrop", status));
     }
     Ok(LyricsStageBackdrop(out))
+}
+
+// ==== Sweet Fades ============================================================================
+
+/// Crossfade gain curve shape (`OSCILLUX_SWEET_FADE_CURVE_*`).
+#[wasm_bindgen]
+pub enum SweetFadeCurve {
+    EqualPower = 0,
+    Linear = 1,
+    SCurve = 2,
+}
+
+/// Configuration for Oscillux Sweet Fades (`OscilluxSweetFadeConfig`).
+#[wasm_bindgen]
+#[derive(Clone, Copy, Default)]
+pub struct SweetFadeConfig(OscilluxSweetFadeConfig);
+
+#[wasm_bindgen]
+impl SweetFadeConfig {
+    /// Creates defaults via `oscillux_sweet_fade_config_default`.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Result<SweetFadeConfig, JsError> {
+        let mut inner = OscilluxSweetFadeConfig::default();
+        // SAFETY: `inner` has `struct_size` set by `Default`.
+        let status = unsafe { oscillux_sweet_fade_config_default(&mut inner) };
+        if status != OSCILLUX_OK {
+            return Err(refused("sweet fade config", status));
+        }
+        Ok(Self(inner))
+    }
+
+    /// Whether to apply LUFS loudness matching.
+    #[wasm_bindgen(getter = matchLoudness)]
+    pub fn match_loudness(&self) -> bool {
+        self.0.match_loudness != 0
+    }
+    #[wasm_bindgen(setter = matchLoudness)]
+    pub fn set_match_loudness(&mut self, value: bool) {
+        self.0.match_loudness = u32::from(value);
+    }
+
+    /// When `true`, forces a seamless gapless bypass for consecutive album tracks.
+    #[wasm_bindgen(getter = consecutiveAlbumTracks)]
+    pub fn consecutive_album_tracks(&self) -> bool {
+        self.0.consecutive_album_tracks != 0
+    }
+    #[wasm_bindgen(setter = consecutiveAlbumTracks)]
+    pub fn set_consecutive_album_tracks(&mut self, value: bool) {
+        self.0.consecutive_album_tracks = u32::from(value);
+    }
+}
+
+fields!(SweetFadeConfig {
+    curve, set_curve, curve: u32;
+    min_overlap_ms, set_min_overlap_ms, minOverlapMs: f64;
+    target_overlap_ms, set_target_overlap_ms, targetOverlapMs: f64;
+    max_overlap_ms, set_max_overlap_ms, maxOverlapMs: f64;
+    silence_threshold_db, set_silence_threshold_db, silenceThresholdDb: f64;
+    target_lufs, set_target_lufs, targetLufs: f64;
+    max_true_peak_dbtp, set_max_true_peak_dbtp, maxTruePeakDbtp: f64;
+    min_gain_db, set_min_gain_db, minGainDb: f64;
+    max_gain_db, set_max_gain_db, maxGainDb: f64;
+});
+
+/// Per-track metadata for Sweet Fades planning (`OscilluxSweetFadeTrack`).
+#[wasm_bindgen]
+#[derive(Clone, Copy, Default)]
+pub struct SweetFadeTrack(OscilluxSweetFadeTrack);
+
+#[wasm_bindgen]
+impl SweetFadeTrack {
+    /// Creates a track metadata record for `sweetFadePlan`.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        #[wasm_bindgen(js_name = durationMs)] duration_ms: f64,
+        #[wasm_bindgen(js_name = integratedLufs)] integrated_lufs: f64,
+        #[wasm_bindgen(js_name = truePeakLinear)] true_peak_linear: f64,
+    ) -> SweetFadeTrack {
+        Self(OscilluxSweetFadeTrack {
+            duration_ms,
+            integrated_lufs,
+            true_peak_linear,
+        })
+    }
+}
+
+fields!(SweetFadeTrack {
+    duration_ms, set_duration_ms, durationMs: f64;
+    integrated_lufs, set_integrated_lufs, integratedLufs: f64;
+    true_peak_linear, set_true_peak_linear, truePeakLinear: f64;
+});
+
+/// Instantaneous loudness-matched crossfade gain pair (`OscilluxSweetFadeGains`).
+#[wasm_bindgen]
+pub struct SweetFadeGains(OscilluxSweetFadeGains);
+
+#[wasm_bindgen]
+impl SweetFadeGains {
+    /// Outgoing track linear gain multiplier.
+    #[wasm_bindgen(getter = outGain)]
+    pub fn out_gain(&self) -> f64 {
+        self.0.out_gain
+    }
+    /// Incoming track linear gain multiplier.
+    #[wasm_bindgen(getter = inGain)]
+    pub fn in_gain(&self) -> f64 {
+        self.0.in_gain
+    }
+}
+
+/// Planned crossfade or gapless-album bypass schedule (`OscilluxSweetFadePlan`).
+#[wasm_bindgen]
+pub struct SweetFadePlan(OscilluxSweetFadePlan);
+
+#[wasm_bindgen]
+impl SweetFadePlan {
+    /// Curve identifier (`SweetFadeCurve`).
+    #[wasm_bindgen(getter)]
+    pub fn curve(&self) -> u32 {
+        self.0.curve
+    }
+    /// Whether `consecutiveAlbumTracks` forced a gapless bypass.
+    #[wasm_bindgen(getter = isGaplessBypass)]
+    pub fn is_gapless_bypass(&self) -> bool {
+        self.0.is_gapless_bypass != 0
+    }
+    /// Media timestamp in the outgoing track (ms) where the incoming track begins.
+    #[wasm_bindgen(getter = outStartMs)]
+    pub fn out_start_ms(&self) -> f64 {
+        self.0.out_start_ms
+    }
+    /// Crossfade overlap duration in milliseconds (`0` for gapless bypass).
+    #[wasm_bindgen(getter = overlapMs)]
+    pub fn overlap_ms(&self) -> f64 {
+        self.0.overlap_ms
+    }
+    /// Trailing silence trimmed from the outgoing track in milliseconds.
+    #[wasm_bindgen(getter = trimOutMs)]
+    pub fn trim_out_ms(&self) -> f64 {
+        self.0.trim_out_ms
+    }
+    /// Leading silence trimmed from the incoming track in milliseconds.
+    #[wasm_bindgen(getter = trimInMs)]
+    pub fn trim_in_ms(&self) -> f64 {
+        self.0.trim_in_ms
+    }
+    /// Detected natural fade-out ramp duration of the outgoing track in milliseconds.
+    #[wasm_bindgen(getter = outFadeMs)]
+    pub fn out_fade_ms(&self) -> f64 {
+        self.0.out_fade_ms
+    }
+    /// Detected natural intro ramp duration of the incoming track in milliseconds.
+    #[wasm_bindgen(getter = inFadeMs)]
+    pub fn in_fade_ms(&self) -> f64 {
+        self.0.in_fade_ms
+    }
+    /// Loudness-matched linear gain multiplier for the outgoing track.
+    #[wasm_bindgen(getter = outGain)]
+    pub fn out_gain(&self) -> f64 {
+        self.0.out_gain
+    }
+    /// Loudness-matched linear gain multiplier for the incoming track.
+    #[wasm_bindgen(getter = inGain)]
+    pub fn in_gain(&self) -> f64 {
+        self.0.in_gain
+    }
+    /// Evaluates loudness-matched crossfade gains at normalized progress in `[0, 1]`
+    /// (`oscillux_sweet_fade_eval_gains`).
+    #[wasm_bindgen(js_name = evalGains)]
+    pub fn eval_gains(&self, progress: f64) -> Result<SweetFadeGains, JsError> {
+        let mut out = OscilluxSweetFadeGains::default();
+        // SAFETY: `self.0` and `out` are valid initialized structs.
+        let status = unsafe { oscillux_sweet_fade_eval_gains(&self.0, progress, &mut out) };
+        if status != OSCILLUX_OK {
+            return Err(refused("sweet fade eval gains", status));
+        }
+        Ok(SweetFadeGains(out))
+    }
+}
+
+fn buckets_from_flat(flat: &[f32]) -> Result<Vec<OscilluxWaveformBucket>, JsError> {
+    if !flat.len().is_multiple_of(2) {
+        return Err(refused("sweet fade buckets", INVALID));
+    }
+    Ok(flat
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| OscilluxWaveformBucket {
+            peak: c[0],
+            rms: c[1],
+        })
+        .collect())
+}
+
+/// Plans a smart crossfade or gapless-album bypass from track metadata and flat `[peak, rms, ...]`
+/// waveform buckets (`oscillux_sweet_fade_plan`).
+#[wasm_bindgen(js_name = sweetFadePlan)]
+pub fn sweet_fade_plan(
+    config: &SweetFadeConfig,
+    outgoing: &SweetFadeTrack,
+    #[wasm_bindgen(js_name = outBucketsFlat)] out_buckets_flat: &[f32],
+    incoming: &SweetFadeTrack,
+    #[wasm_bindgen(js_name = inBucketsFlat)] in_buckets_flat: &[f32],
+) -> Result<SweetFadePlan, JsError> {
+    let out_buckets = buckets_from_flat(out_buckets_flat)?;
+    let in_buckets = buckets_from_flat(in_buckets_flat)?;
+    let mut plan = OscilluxSweetFadePlan::default();
+    // SAFETY: config, track metadata, bucket slices and output plan are valid.
+    let status = unsafe {
+        oscillux_sweet_fade_plan(
+            &config.0,
+            &outgoing.0,
+            out_buckets.as_ptr(),
+            out_buckets.len(),
+            &incoming.0,
+            in_buckets.as_ptr(),
+            in_buckets.len(),
+            &mut plan,
+        )
+    };
+    if status != OSCILLUX_OK {
+        return Err(refused("sweet fade plan", status));
+    }
+    Ok(SweetFadePlan(plan))
 }

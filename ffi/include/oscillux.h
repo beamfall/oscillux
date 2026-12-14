@@ -1868,6 +1868,70 @@ OSCILLUX_API int32_t oscillux_lyrics_stage_backdrop(double stage_r,
                                                     uint32_t reduce_motion,
                                                     OscilluxLyricsStageBackdrop *out);
 
+/*
+ * Oscillux Sweet Fades: smart crossfade and gapless-album playback planner. No call allocates.
+ */
+#define OSCILLUX_SWEET_FADE_CURVE_EQUAL_POWER 0u
+#define OSCILLUX_SWEET_FADE_CURVE_LINEAR      1u
+#define OSCILLUX_SWEET_FADE_CURVE_S_CURVE     2u
+
+typedef struct OscilluxSweetFadeConfig {
+    uint32_t struct_size; /* sizeof(OscilluxSweetFadeConfig) */
+    uint32_t curve;       /* OSCILLUX_SWEET_FADE_CURVE_* */
+    uint32_t match_loudness;
+    uint32_t consecutive_album_tracks;
+    double min_overlap_ms;
+    double target_overlap_ms;
+    double max_overlap_ms;
+    double silence_threshold_db;
+    double target_lufs;
+    double max_true_peak_dbtp;
+    double min_gain_db;
+    double max_gain_db;
+} OscilluxSweetFadeConfig;
+
+typedef struct OscilluxSweetFadeTrack {
+    double duration_ms;
+    double integrated_lufs;
+    double true_peak_linear;
+} OscilluxSweetFadeTrack;
+
+typedef struct OscilluxSweetFadePlan {
+    uint32_t curve;
+    uint32_t is_gapless_bypass;
+    double out_start_ms;
+    double overlap_ms;
+    double trim_out_ms;
+    double trim_in_ms;
+    double out_fade_ms;
+    double in_fade_ms;
+    double out_gain;
+    double in_gain;
+} OscilluxSweetFadePlan;
+
+typedef struct OscilluxSweetFadeGains {
+    double out_gain;
+    double in_gain;
+} OscilluxSweetFadeGains;
+
+/* Writes default Sweet Fades configuration; out->struct_size must equal
+ * sizeof(OscilluxSweetFadeConfig). */
+OSCILLUX_API int32_t oscillux_sweet_fade_config_default(OscilluxSweetFadeConfig *out);
+/* Plans a smart crossfade or gapless-album bypass from outgoing/incoming track metadata and
+ * waveform buckets. Never allocates. */
+OSCILLUX_API int32_t oscillux_sweet_fade_plan(const OscilluxSweetFadeConfig *config,
+                                              const OscilluxSweetFadeTrack *outgoing,
+                                              const OscilluxWaveformBucket *out_buckets,
+                                              size_t out_bucket_count,
+                                              const OscilluxSweetFadeTrack *incoming,
+                                              const OscilluxWaveformBucket *in_buckets,
+                                              size_t in_bucket_count,
+                                              OscilluxSweetFadePlan *out_plan);
+/* Evaluates loudness-matched crossfade gains at progress in [0.0, 1.0]. Never allocates. */
+OSCILLUX_API int32_t oscillux_sweet_fade_eval_gains(const OscilluxSweetFadePlan *plan,
+                                                    double progress,
+                                                    OscilluxSweetFadeGains *out_gains);
+
 #ifdef __cplusplus
 }
 #endif

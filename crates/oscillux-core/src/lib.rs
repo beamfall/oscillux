@@ -24,6 +24,7 @@ pub mod palette_extract;
 pub mod photo_ambient;
 pub mod pitch_tempo;
 pub mod reaction;
+pub mod sweet_fade;
 pub mod transition;
 pub mod waveform;
 pub mod window_governor;

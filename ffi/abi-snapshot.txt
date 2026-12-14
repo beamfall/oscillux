@@ -110,6 +110,9 @@ define OSCILLUX_PHOTO_TRANSITION_IRIS 2u
 define OSCILLUX_PHOTO_TRANSITION_LIGHT_SWEEP 1u
 define OSCILLUX_REACTION_MAX_BEATS_PER_BAR 16u
 define OSCILLUX_REACTION_MAX_CAPACITY 65536u
+define OSCILLUX_SWEET_FADE_CURVE_EQUAL_POWER 0u
+define OSCILLUX_SWEET_FADE_CURVE_LINEAR 1u
+define OSCILLUX_SWEET_FADE_CURVE_S_CURVE 2u
 define OSCILLUX_TRANSITION_EASING_LINEAR 0u
 define OSCILLUX_TRANSITION_EASING_SMOOTHSTEP 1u
 define OSCILLUX_TRANSITION_QUANTISE_BAR 2u
@@ -224,6 +227,9 @@ function int32_t oscillux_reaction_reset(OscilluxReactionSampler *handle)
 function int32_t oscillux_reaction_sample(OscilluxReactionSampler *handle, double time_ms, OscilluxReaction *out)
 function int32_t oscillux_reaction_set_beat_clock(OscilluxReactionSampler *handle, const OscilluxBeatClock *clock)
 function const char *oscillux_status_string(int32_t status)
+function int32_t oscillux_sweet_fade_config_default(OscilluxSweetFadeConfig *out)
+function int32_t oscillux_sweet_fade_eval_gains(const OscilluxSweetFadePlan *plan, double progress, OscilluxSweetFadeGains *out_gains)
+function int32_t oscillux_sweet_fade_plan(const OscilluxSweetFadeConfig *config, const OscilluxSweetFadeTrack *outgoing, const OscilluxWaveformBucket *out_buckets, size_t out_bucket_count, const OscilluxSweetFadeTrack *incoming, const OscilluxWaveformBucket *in_buckets, size_t in_bucket_count, OscilluxSweetFadePlan *out_plan)
 function int32_t oscillux_transition_config_default(OscilluxTransitionConfig *out)
 function int32_t oscillux_transition_create(const OscilluxTransitionConfig *config, OscilluxTransition **out)
 function void oscillux_transition_destroy(OscilluxTransition *handle)
@@ -640,6 +646,37 @@ member OscilluxRgb8.r offset 0 size 1 type uint8_t
 member OscilluxRgb8.g offset 1 size 1 type uint8_t
 member OscilluxRgb8.b offset 2 size 1 type uint8_t
 member OscilluxRgb8.a offset 3 size 1 type uint8_t
+struct OscilluxSweetFadeConfig size 80 align 8
+member OscilluxSweetFadeConfig.struct_size offset 0 size 4 type uint32_t
+member OscilluxSweetFadeConfig.curve offset 4 size 4 type uint32_t
+member OscilluxSweetFadeConfig.match_loudness offset 8 size 4 type uint32_t
+member OscilluxSweetFadeConfig.consecutive_album_tracks offset 12 size 4 type uint32_t
+member OscilluxSweetFadeConfig.min_overlap_ms offset 16 size 8 type double
+member OscilluxSweetFadeConfig.target_overlap_ms offset 24 size 8 type double
+member OscilluxSweetFadeConfig.max_overlap_ms offset 32 size 8 type double
+member OscilluxSweetFadeConfig.silence_threshold_db offset 40 size 8 type double
+member OscilluxSweetFadeConfig.target_lufs offset 48 size 8 type double
+member OscilluxSweetFadeConfig.max_true_peak_dbtp offset 56 size 8 type double
+member OscilluxSweetFadeConfig.min_gain_db offset 64 size 8 type double
+member OscilluxSweetFadeConfig.max_gain_db offset 72 size 8 type double
+struct OscilluxSweetFadeGains size 16 align 8
+member OscilluxSweetFadeGains.out_gain offset 0 size 8 type double
+member OscilluxSweetFadeGains.in_gain offset 8 size 8 type double
+struct OscilluxSweetFadePlan size 72 align 8
+member OscilluxSweetFadePlan.curve offset 0 size 4 type uint32_t
+member OscilluxSweetFadePlan.is_gapless_bypass offset 4 size 4 type uint32_t
+member OscilluxSweetFadePlan.out_start_ms offset 8 size 8 type double
+member OscilluxSweetFadePlan.overlap_ms offset 16 size 8 type double
+member OscilluxSweetFadePlan.trim_out_ms offset 24 size 8 type double
+member OscilluxSweetFadePlan.trim_in_ms offset 32 size 8 type double
+member OscilluxSweetFadePlan.out_fade_ms offset 40 size 8 type double
+member OscilluxSweetFadePlan.in_fade_ms offset 48 size 8 type double
+member OscilluxSweetFadePlan.out_gain offset 56 size 8 type double
+member OscilluxSweetFadePlan.in_gain offset 64 size 8 type double
+struct OscilluxSweetFadeTrack size 24 align 8
+member OscilluxSweetFadeTrack.duration_ms offset 0 size 8 type double
+member OscilluxSweetFadeTrack.integrated_lufs offset 8 size 8 type double
+member OscilluxSweetFadeTrack.true_peak_linear offset 16 size 8 type double
 struct OscilluxTransitionClock size 40 align 8
 member OscilluxTransitionClock.time_seconds offset 0 size 8 type double
 member OscilluxTransitionClock.beat_phase offset 8 size 8 type double

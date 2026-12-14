@@ -26,6 +26,7 @@ use oscillux::packing::{
 };
 use oscillux::palette;
 use oscillux::photo_ambient;
+use oscillux::sweet_fade;
 use oscillux::{
     oscillux_status_string, oscillux_version, ABI_VERSION, OSCILLUX_ERR_INVALID_ARGUMENT,
     OSCILLUX_ERR_NULL, OSCILLUX_ERR_PANIC, OSCILLUX_OK, VERSION, VERSION_MAJOR, VERSION_MINOR,
@@ -341,6 +342,16 @@ fn every_header_constant_matches_its_rust_value() {
         expected("OSCILLUX_WAVEFORM_MARKER_AD", wf::MARKER_AD),
         expected("OSCILLUX_WAVEFORM_MARKER_CUSTOM", wf::MARKER_CUSTOM),
         expected("OSCILLUX_WAVEFORM_SKIP_MARKER_MASK", wf::SKIP_MARKER_MASK),
+        // Sweet Fades.
+        expected(
+            "OSCILLUX_SWEET_FADE_CURVE_EQUAL_POWER",
+            sweet_fade::CURVE_EQUAL_POWER,
+        ),
+        expected("OSCILLUX_SWEET_FADE_CURVE_LINEAR", sweet_fade::CURVE_LINEAR),
+        expected(
+            "OSCILLUX_SWEET_FADE_CURVE_S_CURVE",
+            sweet_fade::CURVE_S_CURVE,
+        ),
     ];
     let mut unchecked = header_defines();
     for (name, value, unsigned) in expected {

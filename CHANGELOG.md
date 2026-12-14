@@ -12,6 +12,11 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ### Added
 
+- Oscillux Sweet Fades smart crossfade planner (`sweet_fade`, `oscillux_sweet_fade_*` C/WASM
+  exports): waveform bucket trailing/leading silence trimming (`trim_out_ms`, `trim_in_ms`) and
+  ramp detection (`out_fade_ms`, `in_fade_ms`), LUFS loudness-matched peak-safe gains,
+  equal-power / linear / S-curve crossfade gain evaluation (`eval_gains`), and automatic gapless
+  bypass for consecutive album tracks (`consecutive_album_tracks`).
 - Album-art contrast-safe palette extraction (`oscillux_palette_extract`,
   `oscillux_palette_extract_config_default`, `oscillux_palette_contrast_ratio`): deterministic
   median-cut + k-means swatch extraction from RGBA8 pixels returning dominant, accent, ambient

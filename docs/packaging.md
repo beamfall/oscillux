@@ -398,6 +398,9 @@ exclusion has no reason.
 | `oscillux_lyrics_word_sweep` | `lyricsWordSweep` | excluded: Android JNI bindings for lyrics stage are added separately |
 | `oscillux_lyrics_line_focus` | `lyricsLineFocus` | excluded: Android JNI bindings for lyrics stage are added separately |
 | `oscillux_lyrics_stage_backdrop` | `lyricsStageBackdrop` | excluded: Android JNI bindings for lyrics stage are added separately |
+| `oscillux_sweet_fade_config_default` | `new SweetFadeConfig` | excluded: Android JNI bindings for sweet fades are added separately |
+| `oscillux_sweet_fade_plan` | `sweetFadePlan` | excluded: Android JNI bindings for sweet fades are added separately |
+| `oscillux_sweet_fade_eval_gains` | `SweetFadePlan.evalGains` | excluded: Android JNI bindings for sweet fades are added separately |
 <!-- binding-coverage:end -->
 
 ### Smoke tests

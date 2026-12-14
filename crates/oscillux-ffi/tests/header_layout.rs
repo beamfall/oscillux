@@ -28,6 +28,9 @@ use oscillux::photo_ambient::{
     OscilluxPhotoWindow,
 };
 use oscillux::reaction::{OscilluxBeatClock, OscilluxReaction, OscilluxReactionConfig};
+use oscillux::sweet_fade::{
+    OscilluxSweetFadeConfig, OscilluxSweetFadeGains, OscilluxSweetFadePlan, OscilluxSweetFadeTrack,
+};
 use oscillux::transition::{
     OscilluxTransitionClock, OscilluxTransitionConfig, OscilluxTransitionStatus,
 };
@@ -625,6 +628,29 @@ fn layout_assertions(target: Target) -> String {
         secondary_radius: f64 => "double*", secondary_strength: f64 => "double*",
         vignette_strength: f64 => "double*", reactive_pulse: f64 => "double*",
         aspect: f64 => "double*",
+    });
+    // Sweet Fades.
+    layout!(OscilluxSweetFadeConfig, "OscilluxSweetFadeConfig", {
+        struct_size: u32 => "uint32_t*", curve: u32 => "uint32_t*",
+        match_loudness: u32 => "uint32_t*", consecutive_album_tracks: u32 => "uint32_t*",
+        min_overlap_ms: f64 => "double*", target_overlap_ms: f64 => "double*",
+        max_overlap_ms: f64 => "double*", silence_threshold_db: f64 => "double*",
+        target_lufs: f64 => "double*", max_true_peak_dbtp: f64 => "double*",
+        min_gain_db: f64 => "double*", max_gain_db: f64 => "double*",
+    });
+    layout!(OscilluxSweetFadeTrack, "OscilluxSweetFadeTrack", {
+        duration_ms: f64 => "double*", integrated_lufs: f64 => "double*",
+        true_peak_linear: f64 => "double*",
+    });
+    layout!(OscilluxSweetFadePlan, "OscilluxSweetFadePlan", {
+        curve: u32 => "uint32_t*", is_gapless_bypass: u32 => "uint32_t*",
+        out_start_ms: f64 => "double*", overlap_ms: f64 => "double*",
+        trim_out_ms: f64 => "double*", trim_in_ms: f64 => "double*",
+        out_fade_ms: f64 => "double*", in_fade_ms: f64 => "double*",
+        out_gain: f64 => "double*", in_gain: f64 => "double*",
+    });
+    layout!(OscilluxSweetFadeGains, "OscilluxSweetFadeGains", {
+        out_gain: f64 => "double*", in_gain: f64 => "double*",
     });
     code
 }
