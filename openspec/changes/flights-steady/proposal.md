@@ -29,7 +29,12 @@ large-area transitions, held is the fraction of pixels the limiter holds):
 | Ocean Glide | Release body | 81 | 0.203 | 0.433 |
 | Ocean Glide | Mirror-luminance hold, broad sun sheen on top of it | 25 | 0.056 | 0.154 |
 | Ocean Glide | Wave swell as the reference | 52 | 0.136 | 0.330 |
-| Ocean Glide | This change | 8 | 0.018 | 0.115 |
+| Ocean Glide | This change (band-limited GGX specular, CORE-3339) | 2 | 0.0013 | 0.0518 |
+
+Multi-resolution coverage for Ocean Glide (`limiter-red-audit.mjs --only ocean-glide --audio loud --beats 32`):
+- `480x270`: `heldMean` 0.0013, `heldMax` 0.0518, `lumaOut` 0/s, `redOut` 0/s
+- `1280x720`: `heldMean` 0.0012, `heldMax` 0.0512, `lumaOut` 0/s, `redOut` 0/s
+- `1920x1080`: `heldMean` 0.0011, `heldMax` 0.0513, `lumaOut` 0/s, `redOut` 0/s
 
 Neon Run's sources were the window grid strobing as sub-pixel windows streamed past, the spectrum
 brightening a window row on every tower at once, and oncoming traffic lights and billboard bars
@@ -62,7 +67,11 @@ broad sun sheen rode on top of it.
   division blend to their mean instead of shimmering.
 - **Ocean Glide.** Each water pixel keeps its hue (amber where the sky shows, teal in the deep,
   foam and spray) but its luminance is pulled 85% of the way, in log space, to what a calm mirror
-  shows there. The broad sun sheen sits under that hold; the sun's narrow glints stay on top so the sun path still sparkles.
+  shows there. The broad sun sheen sits under that hold, and wave-crest specular uses a
+  Kaplanyan-Hill / Toksvig band-limited GGX highlight (`dFdx`/`dFdy` of the surface normal in
+  uniform control flow, widened over the pixel footprint, one 60 Hz frame of forward travel, and
+  filtered near-ripple variance, omitting the hard reflected sun disc on choppy facets; CORE-3339)
+  folded into the held water colour with a soft, energy-bounded glint lift on top.
 
 Render mean luma before and after: Neon Run 0.105 → 0.101 (0.095 on release body), Space Flight 0.206 → 0.193,
 Ocean Glide 0.403 → 0.381.
