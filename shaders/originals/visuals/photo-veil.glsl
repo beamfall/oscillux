@@ -43,7 +43,7 @@ vec2 pvFlight(VisualUniforms u, float cruise, float surge) {
 // A swell that rises and falls within each beat: zero on the kick, so the
 // bass lifts the rims and the haze without a jump on the beat.
 float pvSwell(VisualUniforms u) {
-    return u.beat;
+    return osCalmBeat(u);
 }
 
 vec2 pvMirror(vec2 x) { return 1.0 - abs(1.0 - mod(x, 2.0)); }
@@ -169,7 +169,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // beat sweep: a soft diagonal band of light crosses the silk each beat
     float sweepPos = -3.2 + 6.4 * smoothstep(0.0, 1.0, u.beatPhase);
-    float sweepAmt = sin(3.14159 * saturate(u.beatPhase)) * 0.1;
+    float sweepAmt = sin(3.14159 * saturate(u.beatPhase)) * 0.1 * osBeatGate(u);
 
     // ---- the dark beyond: a faint aurora haze ----
     vec3 col = Q.a * 0.012 + vec3(0.0, 0.0, 0.004);

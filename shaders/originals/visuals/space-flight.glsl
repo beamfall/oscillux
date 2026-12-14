@@ -808,8 +808,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float surge = 2.5 * mix(0.5, 1.5, u.param0);
     vec2 fl = osFlight(u, speed, surge);
     float z = fl.x;
-    float rush = saturate((fl.y - 1.0) / 3.5);
-    float lull = saturate(1.0 - fl.y);
+    float gate = osBeatGate(u);
+    float rush = saturate((fl.y - 1.0) / 3.5) * gate;
+    float lull = saturate(1.0 - fl.y) * gate;
     vec3 ro = sfPath(z);
     vec3 ta = sfPath(z + 6.0);
 
@@ -1051,10 +1052,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     }
     if (evType > 4.5) sfJellies(p, ro, rt, cu, fw, fov, E, sunS, zHit, P, u, col);
 
-    col += sfWarp(p, sunS, roll, z, fl.y, fov, zHit, P, u, detail);
+    col += sfWarp(p, sunS, roll, z, mix(1.0, fl.y, gate), fov, zHit, P, u, detail);
     // gentle beat-locked breath across the scene: answers each kick within a
     // frame (beat-lint) while moving pixel luminance well under the 0.10 step
-    col *= 1.0 + 0.10 * saturate(u.beat);
+    col *= 1.0 + 0.10 * saturate(osCalmBeat(u));
     // break 8-bit banding in the soft halos with a tiny relative noise
     float gn = hash21(floor(uv * u.resolution) + vec2(0.11, 0.53)) - 0.5;
     col = max(col * (1.0 + 0.03 * gn) + vec3(0.0005 * gn), vec3(0.0));

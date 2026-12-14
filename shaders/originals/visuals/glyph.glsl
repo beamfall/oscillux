@@ -75,7 +75,7 @@ float gyDepth(float k, float j, float n, VisualUniforms u) {
     int bi = int(clamp(30.0 + f * 27.0 + k, 0.0, 63.0));
     float b = mix(saturate(u.level), band(u, bi), 0.5);
 
-    return 0.32 + 0.045 * saturate(u.level) + 0.015 * b + 0.07 * u.beat;
+    return 0.32 + 0.045 * saturate(u.level) + 0.015 * b + 0.07 * osCalmBeat(u);
 
 }
 
@@ -251,12 +251,12 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 cool = gyPal(P, 0.78);
     vec3 deep = gyPal(P, 0.97);
     // the beat ring: a front that runs out through the rings on every beat
-    float bw = saturate(u.beatPhase) * (rings + 1.5) - 0.5;
-    float bwAmp = 0.25 * u.beat + 0.15 * u.bassImpact;
+    float cBeat = osCalmBeat(u), bw = saturate(u.beatPhase) * (rings + 1.5) - 0.5;
+    float bwAmp = 0.25 * cBeat + 0.15 * u.bassImpact;
     vec3 coreCol = peakWhite(warm, 0.37);
     float lv = saturate(u.level);
-    float corePow = 1.3 + 0.05 * lv + 0.35 * u.beat;
-    float lensPow = 1.2 + 0.05 * lv + 0.35 * u.beat;
+    float corePow = 1.3 + 0.05 * lv + 0.35 * cBeat;
+    float lensPow = 1.2 + 0.05 * lv + 0.35 * cBeat;
     // the light that fills the frame only breathes with the smoothed level
     float fillPow = 1.25 + 0.04 * lv;
 

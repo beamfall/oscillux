@@ -211,9 +211,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 c2 = orbit * vec2(0.70 * sin(ph * 1.2 + 4.4), 0.46 * sin(ph * 0.8 + 2.2));
     // Einstein radii: the level, mids and treble give each body its mass
     // (shape, not camera), with a gentle pulse on the beat.
-    float t0 = grav * 0.30 * (0.97 + 0.03 * level + 0.025 * u.beat);
-    float t1 = grav * 0.23 * (0.97 + 0.03 * level + 0.025 * u.beat);
-    float t2 = grav * 0.17 * (0.97 + 0.03 * level + 0.025 * u.beat);
+    float cBeat = osCalmBeat(u);
+    float t0 = grav * 0.30 * (0.97 + 0.03 * level + 0.025 * cBeat);
+    float t1 = grav * 0.23 * (0.97 + 0.03 * level + 0.025 * cBeat);
+    float t2 = grav * 0.17 * (0.97 + 0.03 * level + 0.025 * cBeat);
 
     // Deflection and its analytic Jacobian; shadows and photon rings.
     vec2 a = vec2(0.0);
@@ -223,7 +224,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 cm = vec2(0.0);
     float m2 = 0.0;
     float bp = saturate(u.beatPhase);
-    float bell = u.beat;
+    float bell = cBeat;
     for (int i = 0; i < 3; ++i) {
         vec2 c = i == 0 ? c0 : i == 1 ? c1 : c2;
         float te = i == 0 ? t0 : i == 1 ? t1 : t2;

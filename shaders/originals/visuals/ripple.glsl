@@ -294,13 +294,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // ---- the lights ----
     float chorus = step(2.0, mod(floor(u.beatCount / 16.0), 4.0));
     RpLight L;
+    float cBeat = osCalmBeat(u);
     vec3 warm0 = rpVivid(rpPal(P, mix(0.93, 0.99, chorus)) * vec3(1.0, 0.62, 0.34), 1.6);
     vec3 cool0 = rpVivid(rpPal(P, mix(0.48, 0.4, chorus)) * vec3(0.7, 0.9, 1.0), 1.3);
-    L.warm = mix(warm0, atLuma(cool0, max(luma(warm0), 1e-4)), 0.35 * u.beat);
-    L.cool = mix(cool0, atLuma(warm0, max(luma(cool0), 1e-4)), 0.35 * u.beat);
+    L.warm = mix(warm0, atLuma(cool0, max(luma(warm0), 1e-4)), 0.35 * cBeat);
+    L.cool = mix(cool0, atLuma(warm0, max(luma(cool0), 1e-4)), 0.35 * cBeat);
     L.soft = mix(vec3(1.0, 0.97, 0.92), L.warm, 0.1);
     L.acc = mod(n, 2.0) < 1.0 ? L.warm : L.cool;
-    L.accA = exp(-ph * 4.0) * (0.2 + 0.65 * u.beat);
+    L.accA = exp(-ph * 4.0) * (0.2 + 0.65 * cBeat);
     L.gx = 0.48 + 0.12 * sin(tw * 0.11);
     L.gel = 0.22 + 0.12 * u.level;
     vec3 lv3 = vec3(saturate(u.level));
@@ -368,7 +369,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float wb = s < 0.0 ? w * 2.4 : w;
             if (abs(s) < wb * 3.5) {
                 float env = exp(-s * s / (wb * wb));
-                float amp = 0.0065 * c.z * exp(-age * persist) / (1.0 + 1.5 * r) * smoothstep(0.0, 0.1, age) * (1.0 + 0.55 * u.beat);
+                float amp = 0.0065 * c.z * exp(-age * persist) / (1.0 + 1.5 * r) * smoothstep(0.0, 0.1, age) * (1.0 + 0.55 * cBeat);
                 float cs = cos(kf * s), sn = sin(kf * s);
                 float dh = amp * (-2.0 * s / (wb * wb) * cs * exp(-pfw * pfw / (wb * wb)) - kf * sn * aaR) * env;
                 grad += dh * dir;

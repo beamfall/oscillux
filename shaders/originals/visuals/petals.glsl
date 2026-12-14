@@ -217,7 +217,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     PtPal P = PtPal(ptPalSteady(0.02, u), ptPalSteady(0.24, u), ptPalSteady(0.48, u),
                     ptPalSteady(0.72, u), ptPalSteady(0.97, u));
     float bp = saturate(u.beatPhase);
-    float kick = u.beat;
+    float kick = osCalmBeat(u);
     vec3 cool = ptSat(P.c4, 1.35);
     vec3 gold = ptSat(ptPal(P, 0.60 + drift), 1.3);
     // the accent eases between a warm gold and an icy cool light, beat by beat

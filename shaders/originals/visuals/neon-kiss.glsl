@@ -284,7 +284,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     sp.y = -sp.y;
     float t = u.beatCount + saturate(u.beatPhase);
     float ph = saturate(u.beatPhase);
-    float kick = exp(-ph * 3.0) * (0.45 + 0.55 * saturate(u.bassImpact + u.bass * 0.5));
+    float gate = osBeatGate(u);
+    float kick = exp(-ph * 3.0) * (0.45 + 0.55 * saturate(u.bassImpact + u.bass * 0.5)) * gate;
     float glow = 0.5 + u.param0;
     float bokehAmt = 0.3 + 1.2 * u.param2;
     float detail = osDetail(u);
@@ -294,24 +295,23 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 cool = palVisual(0.88, u);
     vec3 gold = palVisual(0.7, u);
 
-    // the sign flips one frame a beat: the new pose strikes on with a stutter while the
-    // last one fades in the glass, which still shows faintly when unlit
+    // the sign flips one frame a beat at full level, and eases continuously when calm:
     VisualUniforms v = u;
-    v.beatCount = floor(t) + 1.0;
+    v.beatCount = floor(t) + mix(ph, 1.0, gate);
     v.beatPhase = 0.0;
     NkPose P = nkPose(v);
     v.beatCount = floor(t);
     NkPose Q = nkPose(v);
     float stutter = (ph < 0.05 ? 0.6 + 0.4 * step(0.5, fract(ph * 60.0)) : 1.0) * smoothstep(0.0, 0.015, ph);
-    float strike = mod(floor(t), 4.0) < 0.5 ? 1.0 : stutter;
-    float fade = exp(-ph * 45.0);
-    float buzz = 1.0 - 0.25 * step(0.86, hash11(floor(t) * 5.3 + 1.7)) * step(0.5, fract(t * 13.0)) * step(ph, 0.4);
+    float strike = mix(1.0, mod(floor(t), 4.0) < 0.5 ? 1.0 : stutter, gate);
+    float fade = exp(-ph * 45.0) * gate;
+    float buzz = 1.0 - 0.25 * gate * step(0.86, hash11(floor(t) * 5.3 + 1.7)) * step(0.5, fract(t * 13.0)) * step(ph, 0.4);
     float litGain = (0.45 + 1.0 * kick) * glow;
 
     // the lips purse through the end of each bar and blow the kiss on the downbeat
     float a = mod(t, 4.0);
     float pk = max(smoothstep(3.3, 3.85, a), 1.0 - smoothstep(0.0, 0.35, a));
-    pk = saturate(pk + 0.3 * u.downbeat * exp(-ph * 4.0));
+    pk = saturate(pk + 0.3 * gate * u.downbeat * exp(-ph * 4.0));
     float mouth;
     float lipsD = nkLips((sp - NK_LIPS) / NK_LS, pk, mouth) * NK_LS;
     mouth *= NK_LS;

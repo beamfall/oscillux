@@ -271,7 +271,8 @@ vec3 orOrb(vec2 p, vec2 stretch, float wAdd, float mirror, int iters, OrCam cam,
             float coc = abs(rd3.z - S.zc) * 0.008 + wAdd;
             float w = sqrt(S.pix * S.pix + coc * coc);
             float d = rd3.x;
-            float core = exp(-d * d / (w * w)) * min(1.0, 1.4 * S.pix / w);
+            float tinyRing = min(1.0, (2.0 / 270.0) / max(S.pix, 1e-4));
+            float core = exp(-d * d / (w * w)) * min(1.0, 1.4 * S.pix / w) * tinyRing;
             // windowed, so the culls never show as edges against the haze
             float hwin = saturate(1.0 - d / (0.05 + 3.0 * coc));
             float halo = hwin * hwin / (1.0 + d * d / (0.00025 + 4.0 * coc * coc));
@@ -558,7 +559,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // ---- beat clock and the painting state ----
     float bc = u.beatCount + saturate(u.beatPhase);
     float bph = saturate(u.beatPhase);
-    float kick = u.beat;
+    float kick = osCalmBeat(u);
     float warmBeat = mod(floor(u.beatCount), 2.0) < 0.5 ? 1.0 : 0.0;
     S.n = osSteps(7.0, 12.0, detail);
     S.nR = float(S.n);

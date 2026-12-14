@@ -306,11 +306,13 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 dd = floor(qd);
         vec3 hd = vec3(hash22(dd + key * 0.37), hash21(dd * 1.37 + key));
         vec2 sd = dd + 0.25 + 0.5 * hd.xy;
-        float rd = max(0.0016 / z + 0.0009, px * 0.55);
+        float rd0 = 0.0016 / z + 0.0009;
+        float rd = max(rd0, px * 0.55);
         float bd = hd.z * hd.z * hd.z * (0.6 + 1.6 * cnPick(bq, hd.x)) * (1.0 + 1.5 * sweep);
         vec2 dqd = (qd - sd) * sc / CN_DUST;
         vec3 dTint = fract(hd.x * 13.0) < 0.18 ? mix(cGold, white, 0.4) : mix(white, cBlue, 0.35);
-        light += dTint * cnGlow(dqd, rd, blur * 0.8) * bd * 2.2;
+        float tinyFade = min(1.0, (2.0 / 270.0) / max(px, 1e-4));
+        light += dTint * cnGlow(dqd, rd, blur * 0.8) * bd * 2.2 * tinyFade;
 
         col += light * fog;
     }

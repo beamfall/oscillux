@@ -109,7 +109,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     CyPal C = CyPal(cyPal(0.0, u), cyPal(0.25, u), cyPal(0.5, u),
                     cyPal(0.75, u), cyPal(0.98, u));
     float bp = saturate(u.beatPhase);
-    float kick = u.beat;
+    float kick = osCalmBeat(u);
     float bc = u.beatCount + bp;
     float sec = floor(bc / 8.0);
     float ph8 = fract(bc / 8.0);

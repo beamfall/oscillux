@@ -269,7 +269,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     sp.y = -sp.y;
     float t = u.beatCount + saturate(u.beatPhase);
     float ph = saturate(u.beatPhase);
-    float kick = exp(-ph * 3.0) * (0.45 + 0.55 * saturate(u.bassImpact + u.bass * 0.5));
+    float gate = osBeatGate(u);
+    float kick = exp(-ph * 3.0) * (0.45 + 0.55 * saturate(u.bassImpact + u.bass * 0.5)) * gate;
     float glow = 0.5 + u.param0;
     float grain = 0.3 + 1.4 * u.param2;
     float amt = 0.6 + 0.9 * u.param1;

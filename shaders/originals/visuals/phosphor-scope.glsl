@@ -308,7 +308,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // phosphor emission is purer than the palette's display mix
     core = max(mix(vec3(luma(core)), core, 1.3), 0.0);
     halo = max(mix(vec3(luma(halo)), halo, 1.3), 0.0);
-    float energy = 1.15 + 0.08 * u.level + 0.20 * u.beat;
+    float cBeat = osCalmBeat(u);
+    float energy = 1.15 + 0.08 * u.level + 0.20 * cBeat;
 
     // a faint aperture grille that only shows where the phosphor is lit
     vec2 mg = sp * vec2(260.0, 150.0);
@@ -320,7 +321,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // the write head: a white-hot spot with a thin anamorphic flare
     // (one on each figure while they dissolve)
-    float hotHead = 0.6 + 0.06 * u.level + 0.55 * u.beat;
+    float hotHead = 0.6 + 0.06 * u.level + 0.55 * cBeat;
 
 
     for (int fig = 0; fig < 2; fig++) {

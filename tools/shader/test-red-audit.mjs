@@ -14,6 +14,7 @@ import {
   subBlockLookup,
 } from './audit-metrics.mjs';
 import { BLOCKS_X, BLOCKS_Y } from './limiter-model.mjs';
+import { windowOf } from './limiter-geometry.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -143,11 +144,37 @@ test('committed web-player dt trace parses cleanly', () => {
   assert.ok(trace.every(dt => dt > 0.005 && dt < 0.1));
 });
 
-test('limiter-red-audit.mjs --help lists player fidelity flags', () => {
+test('limiter-red-audit.mjs --help lists player fidelity and calm audit flags', () => {
   const run = spawnSync(process.execPath, [join(HERE, 'limiter-red-audit.mjs'), '--help'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /--size /);
   assert.match(run.stdout, /--dt-trace /);
   assert.match(run.stdout, /--audio-clip /);
   assert.match(run.stdout, /breakbeat/);
+  assert.match(run.stdout, /calm/);
+  assert.match(run.stdout, /--max-calm-motion /);
+  assert.match(run.stdout, /--max-calm-beat-spike /);
+
+  const tiny = spawnSync(process.execPath, [join(HERE, 'limiter-red-audit.mjs'), '--size', '32x32'], { encoding: 'utf8' });
+  assert.equal(tiny.status, 64);
+  assert.match(tiny.stderr, /64x36/);
+});
+
+test('windowOf adapts phone viewing geometry to portrait orientation', () => {
+  const land = windowOf('phone', 844, 390);
+  const port = windowOf('phone', 390, 844);
+  assert.equal(land.fwPx, port.fhPx);
+  assert.equal(land.fhPx, port.fwPx);
+});
+
+test('calmAudioAtTime produces quiet, low-transient signals with active beat clock', async () => {
+  const { calmAudioAtTime } = await import('./limiter-red-audit.mjs');
+  for (let i = 0; i < 60; i++) {
+    const a = calmAudioAtTime(i / 60, 120);
+    assert.ok(a.level >= 0.08 && a.level <= 0.20, `calm level low: ${a.level}`);
+    assert.ok(a.amplitude >= 0.05 && a.amplitude <= 0.20, `calm amplitude low: ${a.amplitude}`);
+    assert.ok(a.onset <= 0.025 && a.bassImpact <= 0.025 && a.flux <= 0.05, 'calm transients stay small');
+    assert.equal(a.spectrum.length, 64);
+    assert.ok(a.spectrum.every(v => v >= 0 && v <= 0.25));
+  }
 });

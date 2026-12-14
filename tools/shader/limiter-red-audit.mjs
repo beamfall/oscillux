@@ -16,16 +16,18 @@
 //   - regionLumaIn and regionLumaOut (max 1/3 x 1/3 viewing-field mean luma transitions/s)
 //   - redIn, redOut, lumaIn, lumaOut, redOverFrames, redOverOutFrames, patternIn, patternOut
 //
-// --audio lint|loud|breakbeat|drop|rock selects the beat clock, loud full-band mix, or a short
-// real-music clip analyzed through Oscillux DSP v4, mapper and reaction sampler; --audio-clip
-// FILE loads a custom JSON audio clip. --dt-trace FILE (or `web`) replays recorded host frame
-// intervals. --size WxH renders at a player's canvas size.
+// --audio lint|loud|calm|breakbeat|drop|rock selects the beat clock, loud full-band mix, calm
+// quiet mix, or a short real-music clip analyzed through Oscillux DSP v4, mapper and reaction
+// sampler; --audio-clip FILE loads a custom JSON audio clip. --dt-trace FILE (or `web`) replays
+// recorded host frame intervals. --size WxH renders at a player's canvas size.
 //
 //   node tools/shader/limiter-red-audit.mjs [manifest.json ... | --release] [--only id1,id2]
 //        [--beats 12] [--bpm 120] [--size 480x270] [--dt-trace FILE|web] [--jobs 6]
-//        [--audio lint|loud|breakbeat|drop|rock] [--audio-clip FILE] [--held-only]
+//        [--audio lint|loud|calm|breakbeat|drop|rock] [--audio-clip FILE] [--held-only]
 //        [--max-held F] [--max-held-peak F] [--allow-held id1,id2] [--max-luma N]
-//        [--max-pattern-frames N] [--out out/limiter-red-audit]
+//        [--max-pattern-frames N] [--max-calm-motion F] [--max-calm-motion-peak F]
+//        [--max-calm-luma-delta F] [--max-calm-luma-range F] [--max-calm-beat-spike F]
+//        [--out out/limiter-red-audit]
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -35,6 +37,7 @@ import { AUDIO_CLIPS, loadAudioClip, sampleClipAt } from './audio-clips.mjs';
 import { parseDtTrace, parseSize, resolveFrameSchedule } from './audit-metrics.mjs';
 import { lintAudioAt, setUp } from './beat-lint.mjs';
 import { heldBudgetVerdict } from './held-budget.mjs';
+import { BLOCKS_X, BLOCKS_Y } from './limiter-model.mjs';
 import { loadManifest, loadReleaseSet, mergeVisualSets, RELEASE_CATALOG, RELEASE_ORIGINALS, safetyFields } from './manifest.mjs';
 import {
   BLOOM_BLOCK_SIZE, BLOOM_LEVELS, PRESENT_HEAD, PRESENT_POST_OFFSET, bloomLevelSize,
@@ -46,11 +49,15 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
 const WEB_TRACE_PATH = join(HERE, 'traces', 'web-player-dt.json');
 const USAGE = 'usage: limiter-red-audit.mjs [manifest.json ... | --release] [--only id1,id2] [--beats 12] [--bpm 120]\n' +
-  '       [--size 480x270] [--dt-trace FILE|web] [--jobs 6] [--audio lint|loud|breakbeat|drop|rock]\n' +
+  '       [--size 480x270] [--dt-trace FILE|web] [--jobs 6] [--audio lint|loud|calm|breakbeat|drop|rock]\n' +
   '       [--audio-clip FILE] [--held-only] [--max-held F] [--max-held-peak F] [--allow-held id1,id2]\n' +
-  '       [--max-luma N] [--max-pattern-frames N] [--check-safety | --write-safety] [--out DIR]';
+  '       [--max-luma N] [--max-pattern-frames N] [--max-calm-motion F] [--max-calm-motion-peak F]\n' +
+  '       [--max-calm-luma-delta F] [--max-calm-luma-range F] [--max-calm-beat-spike F]\n' +
+  '       [--check-safety | --write-safety] [--out DIR]';
 
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 const { values: opts, positionals } = parseArgs({
+  args: isMain ? process.argv.slice(2) : [],
   allowPositionals: true,
   options: {
     out: { type: 'string', default: '' },
@@ -68,6 +75,11 @@ const { values: opts, positionals } = parseArgs({
     'allow-held': { type: 'string', default: '' },
     'max-luma': { type: 'string', default: '' },
     'max-pattern-frames': { type: 'string', default: '' },
+    'max-calm-motion': { type: 'string', default: '' },
+    'max-calm-motion-peak': { type: 'string', default: '' },
+    'max-calm-luma-delta': { type: 'string', default: '' },
+    'max-calm-luma-range': { type: 'string', default: '' },
+    'max-calm-beat-spike': { type: 'string', default: '' },
     release: { type: 'boolean', default: false },
     'check-safety': { type: 'boolean', default: false },
     'write-safety': { type: 'boolean', default: false },
@@ -79,6 +91,10 @@ if (opts.help) { console.log(USAGE); process.exit(0); }
 let W, H;
 try { [W, H] = parseSize(opts.size); }
 catch (e) { console.error(`limiter-red-audit: ${e.message}`); process.exit(64); }
+if (W < BLOCKS_X || H < BLOCKS_Y) {
+  console.error(`limiter-red-audit: --size ${W}x${H} must be at least ${BLOCKS_X}x${BLOCKS_Y} for the frame limiter`);
+  process.exit(64);
+}
 
 const FPS = 60, BPM = Number(opts.bpm), BEATS = parseInt(opts.beats, 10);
 const FRAMES = Math.round(BEATS * FPS * 60 / BPM);
@@ -90,8 +106,14 @@ const HELD_ONLY = opts['held-only'];
 const ALLOW_HELD = opts['allow-held'].split(',').filter(Boolean);
 const MAX_LUMA = opts['max-luma'] === '' ? Infinity : Number(opts['max-luma']);
 const MAX_PATTERN_FRAMES = opts['max-pattern-frames'] === '' ? Infinity : Number(opts['max-pattern-frames']);
+const MAX_CALM_MOTION = opts['max-calm-motion'] === '' ? Infinity : Number(opts['max-calm-motion']);
+const MAX_CALM_MOTION_PEAK = opts['max-calm-motion-peak'] === '' ? Infinity : Number(opts['max-calm-motion-peak']);
+const MAX_CALM_LUMA_DELTA = opts['max-calm-luma-delta'] === '' ? Infinity : Number(opts['max-calm-luma-delta']);
+const MAX_CALM_LUMA_RANGE = opts['max-calm-luma-range'] === '' ? Infinity : Number(opts['max-calm-luma-range']);
+const MAX_CALM_BEAT_SPIKE = opts['max-calm-beat-spike'] === '' ? Infinity : Number(opts['max-calm-beat-spike']);
 const SAFETY = opts['check-safety'] || opts['write-safety'];
-const AUDIO_MODES = ['lint', 'loud', ...AUDIO_CLIPS];
+const CALM_AUDIT = opts.audio === 'calm' || Number.isFinite(MAX_CALM_MOTION) || Number.isFinite(MAX_CALM_MOTION_PEAK) || Number.isFinite(MAX_CALM_LUMA_DELTA) || Number.isFinite(MAX_CALM_LUMA_RANGE) || Number.isFinite(MAX_CALM_BEAT_SPIKE);
+const AUDIO_MODES = ['lint', 'loud', 'calm', ...AUDIO_CLIPS];
 
 if (!(BPM > 0) || !(BEATS > 0) || !(FRAMES > 0)) {
   console.error('limiter-red-audit: --bpm and --beats must be positive');
@@ -408,7 +430,7 @@ function renderWithPresent({ v, audio, dts, times, W, H }) {
     gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
     histIdx ^= 1;
 
-    if (window.lint.onFrame) window.lint.onFrame(px, fr, dt);
+    if (window.lint.onFrame) window.lint.onFrame(px, fr, dt, au);
   }
 
   const glError = gl.getError();
@@ -419,7 +441,7 @@ function renderWithPresent({ v, audio, dts, times, W, H }) {
 }
 
 // In the page: the model and all auditors on every rendered frame.
-async function attach({ W, H, heldOnly, safety }) {
+async function attach({ W, H, heldOnly, safety, calmAudit, warmFrames }) {
   const { createLimiter } = await import('/limiter-model.mjs');
   const { createAuditor } = await import('/limiter-audit.mjs');
   const { createPatternAuditor } = await import('/limiter-pattern.mjs');
@@ -463,10 +485,17 @@ async function attach({ W, H, heldOnly, safety }) {
         overByDirection: { lumaUp: 0, lumaDown: 0, redUp: 0, redDown: 0 },
         heldOutsideOverSum: 0, heldOutsideOverMax: 0, heldOutsideOverMaxPx: 0, heldOutsideOverFrames: 0,
         redOver: 0, redOverOut: 0, held: 0, heldMax: 0, heldMaxPx: 0, fromPrev: 0, pixels: W * H, frames: 0,
-        Y: new Float64Array(W * H), spare: [], recent: [], prev: null,
+        Y: new Float64Array(W * H), prevY: calmAudit ? new Float64Array(W * H) : null, hasPrevY: false,
+        spare: [], recent: [], prev: null,
         lumaDeltaMax: 0, band: { upper: [0, 0], center: [0, 0], lower: [0, 0] },
+        calm: calmAudit ? {
+          count: 0, lumaSum: 0, lumaMin: Infinity, lumaMax: 0, prevMeanY: null,
+          lumaFrameDeltaMax: 0, motionSum: 0, motionMax: 0, motionCount: 0,
+          beatMotionSum: 0, beatMotionN: 0, offMotionSum: 0, offMotionN: 0,
+          beatLumaSum: 0, beatLumaN: 0, offLumaSum: 0, offLumaN: 0,
+        } : null,
       };
-      window.lint.onFrame = (px, _fr, dt) => {
+      window.lint.onFrame = (px, fr, dt, au) => {
         const r = s.lim.step(px, dt);
         const isOver = r.stats.over.some(Boolean);
         if (isOver) {
@@ -488,6 +517,41 @@ async function attach({ W, H, heldOnly, safety }) {
         s.heldMaxPx = Math.max(s.heldMaxPx, r.held);
         s.fromPrev += r.stats.fromPrev;
         s.frames++;
+        if (s.calm) {
+          let sumY = 0;
+          let sumMotion = 0;
+          for (let j = 0, i = 0; j < s.pixels; j++, i += 4) {
+            const y = 0.2126 * lin[px[i]] + 0.7152 * lin[px[i + 1]] + 0.0722 * lin[px[i + 2]];
+            s.Y[j] = y;
+            sumY += y;
+            if (s.hasPrevY) sumMotion += Math.abs(y - s.prevY[j]);
+          }
+          const meanY = sumY / s.pixels;
+          const motion = s.hasPrevY ? sumMotion / s.pixels : 0;
+          if (fr >= warmFrames) {
+            const c = s.calm;
+            c.count++;
+            c.lumaSum += meanY;
+            c.lumaMin = Math.min(c.lumaMin, meanY);
+            c.lumaMax = Math.max(c.lumaMax, meanY);
+            const onBeat = (au?.beat ?? 0) >= 0.35;
+            if (onBeat) { c.beatLumaSum += meanY; c.beatLumaN++; }
+            else { c.offLumaSum += meanY; c.offLumaN++; }
+            if (c.prevMeanY !== null) {
+              c.lumaFrameDeltaMax = Math.max(c.lumaFrameDeltaMax, Math.abs(meanY - c.prevMeanY));
+            }
+            c.prevMeanY = meanY;
+            if (s.hasPrevY) {
+              c.motionSum += motion;
+              c.motionMax = Math.max(c.motionMax, motion);
+              c.motionCount++;
+              if (onBeat) { c.beatMotionSum += motion; c.beatMotionN++; }
+              else { c.offMotionSum += motion; c.offMotionN++; }
+            }
+          }
+          s.prevY.set(s.Y);
+          s.hasPrevY = true;
+        }
         if (heldOnly) return;
         s.inA.push(px, dt);
         s.outA.push(r.out, dt);
@@ -528,12 +592,34 @@ async function attach({ W, H, heldOnly, safety }) {
         pixels: s.pixels,
         frames: s.frames,
       };
+      const calm = s.calm ? (() => {
+        const c = s.calm;
+        const lumaMean = c.count ? c.lumaSum / c.count : 0;
+        const lumaRange = c.count ? Math.max(0, c.lumaMax - c.lumaMin) : 0;
+        const motionMean = c.motionCount ? c.motionSum / c.motionCount : 0;
+        const beatMotion = c.beatMotionN ? c.beatMotionSum / c.beatMotionN : motionMean;
+        const offMotion = c.offMotionN ? c.offMotionSum / c.offMotionN : motionMean;
+        const beatLuma = c.beatLumaN ? c.beatLumaSum / c.beatLumaN : lumaMean;
+        const offLuma = c.offLumaN ? c.offLumaSum / c.offLumaN : lumaMean;
+        return {
+          calm: {
+            lumaMean: +lumaMean.toFixed(5),
+            lumaPeak: +(c.count ? c.lumaMax : 0).toFixed(5),
+            lumaRange: +lumaRange.toFixed(5),
+            lumaFrameDeltaMax: +c.lumaFrameDeltaMax.toFixed(5),
+            motionMean: +motionMean.toFixed(5),
+            motionMax: +c.motionMax.toFixed(5),
+            beatMotionSpike: +Math.max(0, beatMotion - offMotion).toFixed(5),
+            beatLumaSwing: +Math.abs(beatLuma - offLuma).toFixed(5),
+          },
+        };
+      })() : {};
       if (heldOnly) {
         const none = { exceedFrames: 0, maxArea: 0, maxAreaOrientation: 'none' };
         return {
           redIn: 0, redOut: 0, lumaIn: 0, lumaOut: 0, regionLumaIn: 0, regionLumaOut: 0,
           redOverFrames: 0, redOverOutFrames: 0, redOutAt: [],
-          ...held, lumaDeltaMax: 0, patternIn: none, patternOut: none,
+          ...held, ...calm, lumaDeltaMax: 0, patternIn: none, patternOut: none,
         };
       }
       return {
@@ -542,7 +628,7 @@ async function attach({ W, H, heldOnly, safety }) {
         regionLumaIn: s.regIn.maxPerWindow(1), regionLumaOut: s.regOut.maxPerWindow(1),
         redOverFrames: s.redOver, redOverOutFrames: s.redOverOut,
         redOutAt: [...s.outA.transitions[2], ...s.outA.transitions[3], ...s.outA.transitions[5]].sort((a, b) => a - b),
-        ...held,
+        ...held, ...calm,
         lumaDeltaMax: s.lumaDeltaMax,
         bands: Object.fromEntries(Object.entries(s.band).map(([b, [l, d]]) => [b, { mean: l / s.frames, change: d / Math.max(1, s.frames - 1) }])),
         patternIn: s.patIn.summary(),
@@ -575,6 +661,28 @@ export function loudAudioAtTime(t, bpm) {
 
 export function loudAudioAt(fr, bpm) {
   return loudAudioAtTime(fr / 60, bpm);
+}
+
+export function calmAudioAtTime(t, bpm) {
+  const a = lintAudioAtTime(t, bpm);
+  const swell = 0.5 + 0.5 * Math.sin(2 * Math.PI * t / 4);
+  return {
+    ...a,
+    amplitude: 0.10 + 0.05 * swell,
+    level: 0.12 + 0.04 * swell,
+    bass: 0.14 + 0.05 * swell,
+    mid: 0.12 + 0.04 * swell,
+    treble: 0.08 + 0.03 * swell,
+    onset: 0.02 * a.onset,
+    bassImpact: 0.02 * a.bassImpact,
+    flux: 0.03 * swell,
+    spectralCentroid: 0.25 + 0.05 * swell,
+    spectrum: a.spectrum.map((_, i) => Math.max(0, Math.min(1, (0.14 - 0.08 * (i / 63)) * (0.85 + 0.3 * swell)))),
+  };
+}
+
+export function calmAudioAt(fr, bpm) {
+  return calmAudioAtTime(fr / 60, bpm);
 }
 
 // The safety block a visual's measures support (manifest.mjs): flashes are half the luma
@@ -628,7 +736,7 @@ function buildAudioFrames(times) {
       frames: times.map(t => sampleClipAt(clip, t)),
     };
   }
-  const fn = opts.audio === 'loud' ? loudAudioAtTime : lintAudioAtTime;
+  const fn = opts.audio === 'loud' ? loudAudioAtTime : opts.audio === 'calm' ? calmAudioAtTime : lintAudioAtTime;
   return { label: opts.audio, frames: times.map(t => fn(t, BPM)) };
 }
 
@@ -677,7 +785,7 @@ async function main() {
         bloomBlockSize: BLOOM_BLOCK_SIZE, bloomLevels: BLOOM_LEVELS,
         bloomLevelSizes, presentHead: PRESENT_HEAD, presentPostOffset: PRESENT_POST_OFFSET,
       });
-      await page.evaluate(attach, { W, H, heldOnly: HELD_ONLY, safety: SAFETY });
+      await page.evaluate(attach, { W, H, heldOnly: HELD_ONLY, safety: SAFETY, calmAudit: CALM_AUDIT, warmFrames: Math.min(Math.floor(times.length / 4), 60) });
       renderer ||= await page.evaluate(() => {
         const gl = window.lint.gl, ext = gl.getExtension('WEBGL_debug_renderer_info');
         return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
@@ -723,7 +831,14 @@ async function main() {
   const ok = results.filter(r => !r.error);
   for (const r of results) {
     if (r.error) { console.log(`${r.id.padEnd(22)} COMPILE-FAIL ${r.error}`); continue; }
-    if (ONLY.length || r.redIn || r.redOut || r.redOverFrames || r.overFrames || r.heldMaxPx || r.fromPrev || r.regionLumaIn || r.regionLumaOut) {
+    if (r.calm) {
+      const c = r.calm;
+      console.log(`${r.id.padEnd(22)} luma=${c.lumaMean.toFixed(4)}..${c.lumaPeak.toFixed(4)} ` +
+        `range=${c.lumaRange.toFixed(4)} dLuma=${c.lumaFrameDeltaMax.toFixed(4)} ` +
+        `motion=${c.motionMean.toFixed(4)} (max ${c.motionMax.toFixed(4)}) ` +
+        `beatSpike=${c.beatMotionSpike.toFixed(4)} beatLuma=${c.beatLumaSwing.toFixed(4)} ` +
+        `held=${r.heldMax} luma/s=${r.lumaIn}`);
+    } else if (ONLY.length || r.redIn || r.redOut || r.redOverFrames || r.overFrames || r.heldMaxPx || r.fromPrev || r.regionLumaIn || r.regionLumaOut) {
       const d = r.overByDirection;
       console.log(`${r.id.padEnd(22)} held ${r.heldMean} max ${r.heldMax}  over ${r.overFrames} ` +
         `(up ${d.lumaUp} down ${d.lumaDown} redUp ${d.redUp} redDown ${d.redDown})  ` +
@@ -765,11 +880,28 @@ async function main() {
   for (const r of overPattern) {
     console.log(`${r.id.padEnd(22)} PATTERN ${r.patternOut.exceedFrames} frames (maxArea ${r.patternOut.maxArea} ${r.patternOut.maxAreaOrientation}), over --max-pattern-frames ${MAX_PATTERN_FRAMES}`);
   }
+  const overCalm = CALM_AUDIT ? ok.filter(r => r.calm && (
+    r.calm.motionMean > MAX_CALM_MOTION
+    || r.calm.motionMax > MAX_CALM_MOTION_PEAK
+    || r.calm.lumaFrameDeltaMax > MAX_CALM_LUMA_DELTA
+    || r.calm.lumaRange > MAX_CALM_LUMA_RANGE
+    || r.calm.beatMotionSpike > MAX_CALM_BEAT_SPIKE
+  )) : [];
+  for (const r of overCalm) {
+    console.log(`${r.id.padEnd(22)} CALM motion=${r.calm.motionMean} max=${r.calm.motionMax} dLuma=${r.calm.lumaFrameDeltaMax} range=${r.calm.lumaRange} beatSpike=${r.calm.beatMotionSpike}`);
+  }
+  if (CALM_AUDIT && ok.some(r => r.calm)) {
+    console.log(`calm audio: max motionMean ${Math.max(0, ...ok.map(r => r.calm?.motionMean ?? 0)).toFixed(5)}, ` +
+      `max motionMax ${Math.max(0, ...ok.map(r => r.calm?.motionMax ?? 0)).toFixed(5)}, ` +
+      `max lumaFrameDeltaMax ${Math.max(0, ...ok.map(r => r.calm?.lumaFrameDeltaMax ?? 0)).toFixed(5)}, ` +
+      `max lumaRange ${Math.max(0, ...ok.map(r => r.calm?.lumaRange ?? 0)).toFixed(5)}, ` +
+      `max beatMotionSpike ${Math.max(0, ...ok.map(r => r.calm?.beatMotionSpike ?? 0)).toFixed(5)}`);
+  }
   const overBudget = ok.filter(r => r.redOut > 1 || r.lumaOut > 6);
   for (const r of overBudget) console.log(`${r.id.padEnd(22)} OUTPUT red/s ${r.redOut} luma/s ${r.lumaOut}, over 1 red or 6 luma a second`);
   if (overBudget.length) process.exit(2);
-  if (results.length > ok.length && (Number.isFinite(MAX_HELD) || Number.isFinite(MAX_HELD_PEAK) || Number.isFinite(MAX_LUMA) || Number.isFinite(MAX_PATTERN_FRAMES))) process.exit(3);
-  process.exit(overBudget.length ? 2 : overHeld.length ? 3 : flashing.length ? 4 : overPattern.length ? 6 : 0);
+  if (results.length > ok.length && (Number.isFinite(MAX_HELD) || Number.isFinite(MAX_HELD_PEAK) || Number.isFinite(MAX_LUMA) || Number.isFinite(MAX_PATTERN_FRAMES) || overCalm.length)) process.exit(3);
+  process.exit(overBudget.length ? 2 : overHeld.length ? 3 : flashing.length ? 4 : overPattern.length ? 6 : overCalm.length ? 7 : 0);
 }
 
-await main();
+if (isMain) await main();

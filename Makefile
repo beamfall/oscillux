@@ -449,6 +449,13 @@ limiter-player-check: tools/shader/node_modules
 
 GATE_BODY += limiter-player-check
 
+# Calm-audio audit: renders all 85 merged visuals under calm, quiet audio with an active beat
+# clock and checks motion, frame-to-frame luma delta, luma range, beat-spike activity and
+# limiter hold budgets. Needs Playwright Chromium.
+.PHONY: calm-audit
+calm-audit: tools/shader/node_modules
+	node tools/shader/limiter-red-audit.mjs --audio calm --size 320x180 --beats 12 --held-only --max-held 0.05 --max-held-peak 0.20 --max-calm-motion 0.010 --max-calm-beat-spike 0.004 --max-calm-luma-delta 0.025 --max-calm-luma-range 0.08 --jobs 4
+
 # Source flash budget: every release-leg visual (the release set, CORE-2760) keeps within the general
 # flash limit on its own, before the limiter, under the red audit's loud audio: at most 6
 # large-area luma transitions in any second and no large-area red transition. It takes several

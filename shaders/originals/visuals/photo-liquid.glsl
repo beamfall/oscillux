@@ -161,7 +161,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float re = 0.06;
     vec2 gRip = vec2(pqNoise3(rq + vec2(re, 0.0)) - r0, pqNoise3(rq + vec2(0.0, re)) - r0) / re;
 
-    vec2 grad = gDrop * (0.28 + 0.04 * u.beat) + gRip * 0.006;
+    float beat = osCalmBeat(u);
+    vec2 grad = gDrop * (0.28 + 0.04 * beat) + gRip * 0.006;
     vec3 n = normalize(vec3(-grad, 1.0));
 
     // ---- the melting photo: a marbled domain warp ----
@@ -216,11 +217,11 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float fil = exp(-abs(ink - 0.50) * 55.0) * vmask;   // bright leading edge
     float vb = bandAt(u, fract(ink * 1.7 + 0.2 * w1.x));
     vec3 inkCol0 = PQPAL(hueOff + 0.30 + 0.5 * smoothstep(0.45, 0.9, ink));
-    vec3 inkCol = mix(inkCol0, atLuma(acc, max(luma(inkCol0), 1e-4)), 0.35 * u.beat);
+    vec3 inkCol = mix(inkCol0, atLuma(acc, max(luma(inkCol0), 1e-4)), 0.35 * beat);
     float inkVis = veinAmt * (1.0 - 0.55 * inDrop);
     col = mix(col, col * 0.45 + inkCol * inkCol * (0.27 + 0.04 * u.level + 0.04 * vb), saturate(dens * 0.65 * inkVis));
     vec3 filCol = mix(inkCol, acc, 0.3 * smoothstep(0.35, 0.9, vb));   // loud bands lean toward the accent
-    col += filCol * fil * (0.37 + 0.04 * u.level + 0.04 * vb + 0.40 * u.beat) * inkVis;
+    col += filCol * fil * (0.37 + 0.04 * u.level + 0.04 * vb + 0.40 * beat) * inkVis;
 
     // ---- lighting on the liquid surface ----
     vec3 v = vec3(0.0, 0.0, 1.0);
@@ -228,8 +229,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 l2 = normalize(vec3(0.70, 0.35, 0.60));
     float s1 = safePow(saturate(dot(n, safeNorm(l1 + v))), 120.0);
     float s2 = safePow(saturate(dot(n, safeNorm(l2 + v))), 60.0);
-    col += vec3(2.6, 2.5, 2.35) * s1 * (0.3 + 0.04 * u.level + 0.35 * u.beat) * bloomAmt * (0.25 + 0.75 * inDrop);
-    col += PQPAL(hueOff + 0.62) * s2 * (0.8 + 0.04 * u.level + 0.40 * u.beat) * bloomAmt * (0.3 + 0.7 * inDrop);
+    col += vec3(2.6, 2.5, 2.35) * s1 * (0.3 + 0.04 * u.level + 0.35 * beat) * bloomAmt * (0.25 + 0.75 * inDrop);
+    col += PQPAL(hueOff + 0.62) * s2 * (0.8 + 0.04 * u.level + 0.40 * beat) * bloomAmt * (0.3 + 0.7 * inDrop);
     // Fresnel: the meniscus reflects a soft, tinted copy of the photo
     float fres = pow(1.0 - saturate(n.z), 3.0) * inDrop;
     vec3 env = pqPhoto(uv - n.xy * 0.25, u);
@@ -238,9 +239,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float film = hDrop * 2.2 + 0.4 * r0;
     vec3 irid = 0.5 + 0.5 * cos(6.2831853 * (film + vec3(0.0, 0.33, 0.67)));
     irid *= irid;    // saturated, not pastel
-    col += irid * inDrop * pow(1.0 - hDrop, 3.0) * (0.37 + 0.04 * u.level + 0.35 * u.beat) * bloomAmt;
+    col += irid * inDrop * pow(1.0 - hDrop, 3.0) * (0.37 + 0.04 * u.level + 0.35 * beat) * bloomAmt;
     // a hairline of light on the drop edge
-    col += tint * exp(-abs(phi - th) * 60.0) * (0.37 + 0.04 * u.level + 0.45 * u.beat);
+    col += tint * exp(-abs(phi - th) * 60.0) * (0.37 + 0.04 * u.level + 0.45 * beat);
 
     // vignette
     col *= 1.0 - 0.5 * smoothstep(0.8, 2.0, length(p));

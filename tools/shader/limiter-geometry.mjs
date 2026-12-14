@@ -53,8 +53,11 @@ export function windowOf(geometry, W, H) {
   const g = typeof geometry === 'string' ? GEOMETRY[geometry] : geometry;
   if (!g) throw new Error(`unknown geometry ${geometry}`);
   if (!(W > 0 && H > 0)) throw new Error('windowOf: frame size required');
-  const fwPx = Math.max(1, Math.min(W, Math.round(g.fw * W)));
-  const fhPx = Math.max(1, Math.min(H, Math.round(g.fh * H)));
+  const portraitPhone = geometry === 'phone' && W < H;
+  const fw = portraitPhone ? g.fh : g.fw;
+  const fh = portraitPhone ? g.fw : g.fh;
+  const fwPx = Math.max(1, Math.min(W, Math.round(fw * W)));
+  const fhPx = Math.max(1, Math.min(H, Math.round(fh * H)));
   return { cols: span(fwPx, W, GRID_X), rows: span(fhPx, H, GRID_Y),
     bcols: blockSpan(fwPx, W, GRID_X * SUB), brows: blockSpan(fhPx, H, GRID_Y * SUB),
     fwPx, fhPx, limit: Math.floor((fwPx * fhPx) / 4) };

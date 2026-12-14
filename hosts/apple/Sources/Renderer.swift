@@ -684,8 +684,9 @@ final class Renderer: NSObject, MTKViewDelegate {
                    out == nil || blended != nil ? 1 : t * t * (3 - 2 * t), tone ? 1 : 0,
                    model.vivid ? PaletteTour.vividVibrance : 0)
         let post = cur.visual.post
-        let chroma = post?.chroma ?? 0
-        let grain = model.overlay.reducedMotion ? 0 : (post?.grain ?? 0)
+        let lowQuality = Renderer.ladder[level].reduce >= 1
+        let chroma = lowQuality ? 0 : (post?.chroma ?? 0)
+        let grain = (model.overlay.reducedMotion || lowQuality) ? 0 : (post?.grain ?? 0)
         let rawVignette = post?.vignette ?? 0
         let vignette = rawVignette.isFinite ? min(max(rawVignette, 0), 1) : 0
         putPresent(presentPost, 0, chroma, grain, 1)

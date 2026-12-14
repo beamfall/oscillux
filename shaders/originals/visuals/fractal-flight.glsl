@@ -162,8 +162,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // every frame, which the frame limiter has to hold back as ghosting
     vec2 fl = osFlight(u, 0.0, 1.0);
     float z = mod(u.time * speed * 1.4 + fl.x * speed * 0.13, FF_LOOP);
-    float rush = saturate((fl.y - 1.0) / 3.5);
-    float lull = saturate(1.0 - fl.y);
+    float gate = osBeatGate(u);
+    float rush = saturate((fl.y - 1.0) / 3.5) * gate;
+    float lull = saturate(1.0 - fl.y) * gate;
     vec3 ro = ffPath(z);
     vec3 ahead = ffPath(z + 0.9);
 
@@ -189,7 +190,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float bars = mod(u.beatCount + saturate(u.beatPhase), 512.0);
     float hue = bars / 48.0;
     float bp = saturate(u.beatPhase);
-    float flare = (1.0 - bp) * (1.0 - bp);
+    float flare = (1.0 - bp) * (1.0 - bp) * gate;
     float fseed = fract(floor(mod(u.beatCount, 512.0)) * 0.618034);
 
     // the sun: high above and ahead, fixed in the world; the panes tint it

@@ -107,11 +107,12 @@ LqPose lqPose(VisualUniforms u) {
     float sway = sign(c) * pow(abs(c), 0.7);
     float cl = sin(1.5707963 * (t - 0.45));
     float hx = 0.08 * amt * sway * (1.0 - 0.4 * P.turn);
-    P.dy = 0.03 * amt * (0.5 + 0.5 * cos(6.2831853 * t)) + 0.03 * u.beat * amt;
+    float gate = osBeatGate(u);
+    P.dy = 0.03 * amt * (0.5 + 0.5 * cos(6.2831853 * t)) + 0.03 * u.beat * gate * amt;
     P.hip = vec2(hx, 0.93 - P.dy);
     P.chest = vec2(-0.45 * 0.08 * amt * sign(cl) * pow(abs(cl), 0.7) * (1.0 - 0.4 * P.turn), 1.30 - 0.85 * P.dy);
     P.head = P.chest + vec2(-0.3 * hx + 0.02 * P.facing * P.turn, 0.29);
-    P.lag = 0.08 * amt * sin(1.5707963 * (t - 0.6)) + 0.05 * u.downbeat * P.facing;
+    P.lag = 0.08 * amt * sin(1.5707963 * (t - 0.6)) + 0.05 * u.downbeat * gate * P.facing;
 
     // the outline: an hourglass from the front, bust and seat as she turns
     vec3 fLo = vec3(0.165, 0.192, 0.12);
@@ -303,7 +304,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     sp.y = -sp.y;
     float t = u.beatCount + saturate(u.beatPhase);
     float ph = saturate(u.beatPhase);
-    float kick = exp(-ph * 3.0) * (0.45 + 0.55 * saturate(u.bassImpact + u.bass * 0.5));
+    float gate = osBeatGate(u);
+    float kick = exp(-ph * 3.0) * (0.45 + 0.55 * saturate(u.bassImpact + u.bass * 0.5)) * gate;
     float glow = 0.5 + u.param0;
     float liquid = 0.3 + 1.2 * u.param2;
     float detail = osDetail(u);
@@ -316,9 +318,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 c1 = mix(lqEven(palVisual(fract(hA + 0.33), u)), lqEven(palVisual(fract(hB + 0.33), u)), lf);
     vec3 c2 = mix(lqEven(palVisual(fract(hA + 0.66), u)), lqEven(palVisual(fract(hB + 0.66), u)), lf);
     vec3 deep = palVisual(0.1, u);
-    // the rings jump round early in every beat and hold, a further step on the downbeat
-    float jump = smoothstep(0.0, 0.35, ph);
-    float bar = floor(t / 4.0) - 1.0 + ((mod(floor(t), 4.0) < 0.5) ? jump : 1.0);
+    // the rings jump round early in every beat when lively, and glide steadily when calm
+    float jump = mix(ph, smoothstep(0.0, 0.35, ph), gate);
+    float bar = floor(t / 4.0) - 1.0 + mix(mod(t, 4.0) * 0.25, (mod(floor(t), 4.0) < 0.5) ? jump : 1.0, gate);
     float spin = (floor(t) + jump) * 0.6 + 0.4 * bar;
     float pump = (0.6 + 0.55 * kick) * glow;
 

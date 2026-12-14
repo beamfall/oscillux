@@ -151,7 +151,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 trace = vyPalSteady(0.25, u);
     // small highlights (stylus, strobe dots, label ring) pulse on a smooth beat swell
     float bp = saturate(u.beatPhase);
-    float bSw = u.beat;
+    float bSw = osCalmBeat(u);
     float pulse = 0.4 * u.level + 0.40 * bSw;
 
     // ---- camera: a low macro drift on a slow, steady clock ----

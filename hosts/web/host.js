@@ -574,6 +574,7 @@ function start(bundle, audio) {
       dither: 1, frame: presentFrame++, reducedMotion: overlay.reducedMotion,
     });
     post[0] = 0;
+    if (LADDER[level].reduce >= 1) { post[1] = 0; post[2] = 0; }
     presentBlock.set(post, 84);
     gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, presentBlock);

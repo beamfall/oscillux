@@ -50,7 +50,7 @@ vec3 spPal(float t, VisualUniforms u) {
 vec2 spColumn(VisualUniforms u, float c) {
     float bin = spBin(c);
     float b = saturate(mix(u.level * (1.0 - 0.25 * bin / 63.0), band(u, int(bin)), 0.45) * (1.0 + bin * 0.014));
-    return vec2(1.24 + 0.22 * safePow(b, 0.8) + 0.12 * u.beat, b);
+    return vec2(1.24 + 0.22 * safePow(b, 0.8) + 0.12 * osCalmBeat(u), b);
 
 
 
@@ -113,7 +113,7 @@ vec3 spTrace(vec3 ro, vec3 rd, float tmax, int ncell, bool full, bool caps, floa
         // hue, warm over cool, like the red zone of an analyser
         vec3 cHot = (vec3(max(cBody.r, max(cBody.g, cBody.b)) + min(cBody.r, min(cBody.g, cBody.b))) - cBody)
                   * vec3(1.0, 0.85, 0.7) * 1.3;
-        cBody = mix(cBody, atLuma(cHot, max(luma(cBody), 1e-4)), 0.35 * u.beat);
+        cBody = mix(cBody, atLuma(cHot, max(luma(cBody), 1e-4)), 0.35 * osCalmBeat(u));
         // the beat runs down the row as a wave of light
         float wv = wave.y * exp(-abs(c - wave.x) * 0.9);
 

@@ -65,7 +65,7 @@ vec2 wtPath(float z) {
 // lvl is the spectrum read at this angle; one read per ring keeps it cheap.
 float wtSlice(float t01, float id, float lvl, VisualUniforms u) {
     float seed = hash11(id * 3.71);
-    float w = (lvl - 0.45) * (0.04 + 0.06 * u.beat);
+    float w = (lvl - 0.45) * (0.04 + 0.06 * osCalmBeat(u));
     w += sin(t01 * 6.2831853 * 3.0 + id * 1.7) * 0.17;
     w += sin(t01 * 6.2831853 * 7.0 - id * 2.3 + seed * 6.0) * 0.14;
     w += sin(t01 * 6.2831853 * 13.0 + id * 5.1) * 0.006 * saturate(u.level);
@@ -112,8 +112,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float gas = smoothstep(0.42, 0.9, neb);
     vec3 col = nebCol * (gas * gas * 0.16 + 0.03 * smoothstep(0.6, 0.9, neb2) * gas) * (1.0 - 0.9 * lane);
     // the beat sends a wave of light down the corridor, away from the camera
+    float cBeat = osCalmBeat(u);
     float wave = 2.0 + 30.0 * saturate(u.beatPhase);
-    float waveAmp = 0.20 * u.beat + 0.10 * u.bassImpact;
+    float waveAmp = 0.20 * cBeat + 0.10 * u.bassImpact;
 
     // ---- the rings, front to back ----
     int nR = osSteps(10.0, 30.0, detail);
@@ -171,9 +172,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // keep the rings saturated: push away from their own grey
         rc = wtSat(rc, 1.8);
         vec3 rc2 = wtSat(wtPal(P, hue + 0.42), 1.8);
-        rc = mix(rc, atLuma(rc2, max(luma(rc), 1e-4)), 0.45 * u.beat);
+        rc = mix(rc, atLuma(rc2, max(luma(rc), 1e-4)), 0.45 * cBeat);
         float pw = exp(-(tk - wave) * (tk - wave) * 0.12) * waveAmp;
-        float e = (1.24 + 0.02 * saturate(u.level) + 0.08 * u.beat) * fog * nearFade;
+        float e = (1.24 + 0.02 * saturate(u.level) + 0.08 * cBeat) * fog * nearFade;
         // a white-hot filament inside a saturated glow, split slightly by
         // dispersion toward the edge of the view
         float ca = 0.008 * rq;
@@ -190,7 +191,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float core2 = exp(-d2 * d2 / (w2 * w2)) * 0.016 / w2;
         float lo = min(d, d2), hi = max(d, d2);
         float rib = smoothstep(-fp - 0.01, fp + 0.01, -lo) * smoothstep(-fp - 0.01, fp + 0.01, hi);
-        float ribF = rib * (0.2 + 0.10 * pw + 0.10 * u.beat) * (0.94 + 0.06 * sin(t01 * 6.2831853 * 24.0 + rid * 3.0 - tt * 0.4) * (1.0 - saturate(fp * 30.0)));
+        float ribF = rib * (0.2 + 0.10 * pw + 0.10 * cBeat) * (0.94 + 0.06 * sin(t01 * 6.2831853 * 24.0 + rid * 3.0 - tt * 0.4) * (1.0 - saturate(fp * 30.0)));
         col += (rc2 * (core2 * 1.5 + exp(-abs(d2) * 7.0) * 0.06) + mix(rc, rc2, 0.5) * ribF) * e;
 
         // beads on the trace peaks: they line up across rings into streams
@@ -206,7 +207,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 farDir = normalize(vec3(wtPath(z + 40.0), z + 40.0) - ro);
     float fd = max(1.0 - dot(rd, farDir), 0.0);
     vec3 coal = mix(wtPal(P, 0.16 + hueShift), wtPal(P, 0.03 + 0.18 * 0.06), 0.65);
-    col += coal * (exp(-fd * 300.0) * 0.8 + exp(-fd * 30.0) * 0.12) * (0.95 + 0.05 * saturate(u.level) + 0.15 * u.beat);
+    col += coal * (exp(-fd * 300.0) * 0.8 + exp(-fd * 30.0) * 0.12) * (0.95 + 0.05 * saturate(u.level) + 0.15 * cBeat);
     // shafts of contrasting light fan out of the coal down the corridor
     vec3 fx = normalize(cross(farDir, vec3(0.0, 1.0, 0.0)));
     vec3 fy = cross(fx, farDir);

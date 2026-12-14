@@ -171,7 +171,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float hueOff = mod(bc, 256.0) * (0.137 / 16.0) + 0.02 * rush;
     // a light chase runs round the ring, a prism and a half per beat
     float cpos = mod(bc * 0.25, PP_K);
-    float kick = u.beat;
+    float kick = osCalmBeat(u);
     vec3 pc0 = ppPalSteady(0.02, u);
     vec3 pc1 = ppPalSteady(0.34, u);
     vec3 pc2 = ppPalSteady(0.62, u);

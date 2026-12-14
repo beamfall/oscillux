@@ -134,7 +134,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float hueOff = mod(bc, 128.0) / 128.0;
     // a swell that rises and falls within the beat: zero on the kick, so
     // nothing large jumps on the downbeat
-    float kick = u.beat;
+    float kick = osCalmBeat(u);
     // gentle beat swell
     vec3 pc0 = plPalStill(0.04, u);
     vec3 pc1 = plPalStill(0.26, u);

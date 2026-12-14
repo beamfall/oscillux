@@ -123,18 +123,20 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // ionisation wave: every bar it leaves the core, slowing as it spreads
     float bp = saturate(u.beatPhase);
     float b4 = (mod(u.beatCount, 4.0) + bp) * 0.25;
+    float cBeat = osCalmBeat(u);
     // each beat the rims and core lift gently and recolour toward the core accent
-    float kick = u.beat * (0.4 + 0.6 * u.bassImpact);
+    float kick = cBeat * (0.4 + 0.6 * u.bassImpact);
     float waveR = 0.04 + 1.5 * (1.0 - (1.0 - b4) * (1.0 - b4));
     float waveA = (1.0 - b4) * (1.0 - b4) * smoothstep(0.0, 0.25, b4) * (0.45 + 0.25 * u.bass) + 0.35 * kick;
     float waveW = 0.05 + 0.12 * b4;
 
-    float bassLift = 0.97 + 0.06 * u.bass + 0.30 * u.beat;
+    float bassLift = 0.97 + 0.06 * u.bass + 0.30 * cBeat;
     vec3 hot = nbPal(P, 0.70);
     vec3 white = peakWhite(hot, 0.75);
     vec3 cyan = nbPal(P, 0.97);
     vec3 warm = nbPal(P, 0.66);
 
+    float starScale = min(1.0, (2.0 / 270.0) / max(px, 1e-4));
     // deep background, the ionised cyan glow round the core, the core itself
     vec3 col = P.c0 * 0.006 + nbPal(P, 0.08) * 0.035 * exp(-r * 1.2);
     col += white * (3.0 * exp(-r * r * 300.0) + 0.35 * exp(-r * 12.0)) * bassLift;
@@ -145,7 +147,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 d = pc - hk * vec2(0.16, 0.11) * (0.4 + float(k) * 0.08);
         float tw = 0.8 + 0.2 * sin(t * (1.3 + float(k) * 0.37) + float(k));
         vec3 sc = mix(white, vec3(1.3, 1.7, 2.4), hash11(float(k) + 3.0));
-        col += sc * nbSpikes(d, px, 0.025 + 0.015 * hash11(float(k))) * 0.3 * tw * bassLift;
+        col += sc * nbSpikes(d, px, 0.025 + 0.015 * hash11(float(k))) * 0.3 * tw * bassLift * starScale;
     }
 
     // gas layers, far to near; each layer keeps its identity as it moves forward
@@ -193,7 +195,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float ion = exp(-r * 3.0) * (1.0 - 0.6 * z);
         vec3 gas = mix(nbPal(P, 0.08 + 0.2 * hash11(id) + 0.1 * rush), warm, 0.55 * smoothstep(0.15, 0.7, lit * facing));
         gas = mix(gas, cyan, saturate(ion * 1.5));
-        gas = mix(gas, atLuma(warm, max(luma(gas), 1e-4)), 0.35 * u.beat);
+        gas = mix(gas, atLuma(warm, max(luma(gas), 1e-4)), 0.35 * cBeat);
         vec3 em = gas * glow * (0.025 + 0.9 * lit * (0.3 + 0.9 * facing) + 0.15 * wave * fil) * far;
 
         // 2. dust: crisp, frayed and dark, it swallows the light behind it; its
@@ -228,7 +230,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float tw = 0.75 + 0.25 * sin(t * (2.0 + 3.0 * h.y) + h.y * 30.0);
             float br = (0.25 + 1.2 * h.y) * fade * (0.6 + 1.4 * z) * tw * (1.0 + 1.5 * u.treble * big) / sqrt(stretch);
             vec3 sc = mix(P.c4, vec3(1.0, 0.92, 0.85), 0.6);
-            float shape = big > 0.5 ? nbSpikes(d, px, 0.05 + 0.08 * z) : 2.0 * exp(-dot(d, d) / (px * px * 1.5));
+            float shape = big > 0.5 ? nbSpikes(d, px, 0.05 + 0.08 * z) * starScale
+                                    : 2.0 * exp(-dot(d, d) / (px * px * 1.5)) * starScale * starScale;
             // fade the glare out before the cell border so it never shows a seam
             vec2 cf = fract(sg);
             float win = smoothstep(0.0, 0.22, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));
