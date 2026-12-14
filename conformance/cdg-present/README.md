@@ -26,8 +26,9 @@ Otherwise it is the index with the highest count, the lowest index on a tie.
 
 ## Backdrop indices
 
-An index belongs to the backdrop when it is the background index or when `count[i] * 4 >= 8928`
-over the same edge ring. Backdrop indices are never drawn as graphics and never cast a shadow.
+An index belongs to the backdrop when it is the background index, when `count[i] * 4 >= 8928`
+over the same edge ring, or when Define Transparent Colour gave it transparency `>= 56` (of 63).
+Backdrop indices are never drawn as graphics and never cast a shadow.
 
 ## Rank
 
@@ -37,15 +38,16 @@ and B of the squared difference of the 4-bit levels of `colour[i]` and `colour[b
 ## Scale2x
 
 The window (288 x 192) doubles to 576 x 384. For pixel `P` at `(x, y)`, with neighbours clamped at
-the window edge: `A` above, `B` right, `C` left, `D` below and the diagonals `UL`, `UR`, `DL`, `DR`.
-`take(Q, G)` is true when `G != P` or `rank(Q) > rank(P)`. The 2 x 2 output is:
+the window edge: `A` above, `B` right, `C` left, `D` below, the two-step neighbours `A2`, `B2`,
+`C2`, `D2`, and the diagonals `UL`, `UR`, `DL`, `DR`. `take(Q, G)` is true when `G != P` or
+`rank(Q) > rank(P)`. Starting from `P` in all four outputs:
 
-| Output | Value |
-|---|---|
-| top-left | `A` if `C == A` and `C != D` and `A != B` and `take(A, UL)`, else `P` |
-| top-right | `B` if `A == B` and `A != C` and `B != D` and `take(B, UR)`, else `P` |
-| bottom-left | `C` if `D == C` and `D != B` and `C != A` and `take(C, DL)`, else `P` |
-| bottom-right | `D` if `B == D` and `B != A` and `D != C` and `take(D, DR)`, else `P` |
+| Corner | Condition | Primary | Extended (when two-step arms and diagonals match) |
+|---|---|---|---|
+| top-left | `C == A` and `C != D` and `A != B` and `take(A, UL)` | `tl = A` | if `UR == A` and `DL == C` and `A2 == A` and `C2 == C`: `tr = A`, `bl = C` |
+| top-right | `A == B` and `A != C` and `B != D` and `take(B, UR)` | `tr = B` | if `UL == A` and `DR == B` and `A2 == A` and `B2 == B`: `tl = A`, `br = B` |
+| bottom-left | `D == C` and `D != B` and `C != A` and `take(C, DL)` | `bl = C` | if `UL == C` and `DR == D` and `C2 == C` and `D2 == D`: `tl = C`, `br = D` |
+| bottom-right | `B == D` and `B != A` and `D != C` and `take(D, DR)` | `br = D` | if `UR == B` and `DL == D` and `B2 == B` and `D2 == D`: `tr = B`, `bl = D` |
 
 ## Layers
 
@@ -65,7 +67,7 @@ Each index `i` has an 8-bit colour `rgb(i) = (level * 17, ...)` of `colour[i]`, 
 
 With `stage` the 8.8 background colour `(level * 17) << 8` of `colour[background]` (not the
 eased stage) and `base`, `light`, `warm` and `lighten` as in Backdrop:
-- For each of the 8 corners `(wl, ww, v)` with `wl` in `{0, 36000}`, `ww` in `{0, 30000}` and
+- For each of the 8 corners `(wl, ww, v)` with `wl` in `{0, 30000}`, `ww` in `{0, 26000}` and
   `v` in `{65536, 35536}`: `p = base`, then for `(colour, w)` in `(light, wl)` and `(warm, ww)`,
   each channel `p += ((colour - p) * w) >> 16`; then each channel
   `min(max((p * v) >> 16, 0), 65280) >> 8`.
@@ -94,11 +96,11 @@ from `rgb(i)` and replacing it only on a strictly higher value.
 ## Shadow mask
 
 Ink is any index that is not a backdrop index and has `(rank - 1) >> 4 >= 12` (`d >= 12`). Take a
-296 x 200 mask of zeros. Set the window pixel `(x, y)` to 255 at `(x + 4, y + 4)` when that pixel
-is ink. Then blur twice. Each pass:
-- Rows: `h[x] = m[x-1] + m[x] + m[x+1]` for `1 <= x <= 294`, and 0 at `x = 0` and `x = 295`.
-- Columns: `m[y] = (h[y-1] + h[y] + h[y+1] + 4) // 9` for `1 <= y <= 198`, and 0 at `y = 0` and
-  `y = 199`.
+584 x 392 mask of zeros. Set the doubled pixel `(x, y)` to 255 at `(x + 4, y + 4)` when that pixel
+is ink. Then blur twice with `[1, 2, 1]`. Each pass:
+- Rows: `h[x] = m[x-1] + 2 * m[x] + m[x+1]` for `1 <= x <= 582`, and 0 at `x = 0` and `x = 583`.
+- Columns: `m[y] = (h[y-1] + 2 * h[y] + h[y+1] + 8) >> 4` for `1 <= y <= 390`, and 0 at `y = 0` and
+  `y = 391`.
 
 ## Geometry and taps
 
@@ -122,9 +124,9 @@ A tap for frame cell `t` on an axis with rectangle start `s`, span `n` (`rw` or 
 
 There are two sets of taps:
 - **Graphics:** `S` is 576 across and 384 down, `M = S - 1`, `k = 0`. The feather is
-  `rw * 6 // 288` across and `rh * 12 // 192` down.
-- **Shadow:** `S` is 288 across and 192 down, `M` is 295 across and 199 down (the padded
-  mask), `k = 4 * 65536 - 65536`, feather 0. A shadow tap whose `edge` is 0 becomes
+  `rw * 2 // 288` across and `rh * 3 // 192` down.
+- **Shadow:** `S` is 576 across and 384 down, `M` is 583 across and 391 down (the padded
+  doubled mask), `k = 4 * 65536 - 65536`, feather 0. A shadow tap whose `edge` is 0 becomes
   `i0 = i1 = 0`, `frac = 0`, so cells outside the rectangle read the mask's zero corner.
 
 Bilinear: `top = v[y0][x0] * (256 - fx) + v[y0][x1] * fx`, likewise `bottom` on row `y1`. The
@@ -147,16 +149,18 @@ The backdrop is drawn per frame from the `stage` (8.8, three channels) and `mill
 on these non-negative values is integer division, and `>>` is an arithmetic shift.
 
 - `lighten(v, k) = v + (65280 - v) * k / 1024`.
-- `base[c] = stage[c] * 230 / 1024 + 1536`.
-- `light[c] = lighten(stage[c], 180)`.
-- `warm[c] = lighten((stage[c] + stage[(c + 2) % 3]) / 2, 80)`.
+- `darkness = 65280 - max(stage[0], stage[1], stage[2])`.
+- `floor = (1280, 1536, 2304)`, `cool = (2560, 4096, 8704)`, `warm_amb = (5632, 2560, 7168)`.
+- `base[c] = stage[c] * 210 / 1024 + floor[c]`.
+- `light[c] = min(lighten(stage[c], 140) + cool[c] * darkness / 65280, 65280)`.
+- `warm[c] = min(lighten((stage[c] + stage[(c + 2) % 3]) / 2, 70) + warm_amb[c] * darkness / 65280, 65280)`.
 - `drift(t, P)`: `u = t mod P` (the non-negative remainder),
   `tri = abs(2 * u * 65536 / P - 65536)` (here `/` truncates toward zero), and the result is
   `(((tri * tri) >> 16) * (196608 - 2 * tri)) >> 16`, a smoothstep from 0 to 65536.
 
 There are two glows, each `(colour, x range, y range, radius, strength, Px, Py)`:
-1. `(light, [18, 34], [20, 40], 75, 36000, 23000, 31000)`.
-2. `(warm, [66, 84], [60, 82], 65, 30000, 27000, 37000)`.
+1. `(light, [18, 34], [20, 40], 75, 30000, 23000, 31000)`.
+2. `(warm, [66, 84], [60, 82], 65, 26000, 27000, 37000)`.
 
 For a glow, with `L = max(W, H)`:
 - `cx = W * (x0 + (x1 - x0) * drift(millis, Px) / 65536) / 100`.
@@ -179,7 +183,7 @@ is `(a * (x1 - x0 - t) + b * t + (x1 - x0) // 2) // (x1 - x0)` per channel.
 
 For frame pixel `(x, y)`:
 
-1. **Shadow.** `m = bilinear(shadow mask, shadow taps) >> 16`, and `keep = 255 - div255(m * 110)`.
+1. **Shadow.** `m = bilinear(shadow mask, shadow taps) >> 16`, and `keep = 255 - div255(m * 96)`.
 2. **Graphics.** Start from `g = (0, 0, 0, 0)`, premultiplied RGBA. If `edge = ex * ey` is non-zero,
    for each layer in order:
    - `v = bilinear(layer mask, graphics taps) >> 8`.
@@ -189,8 +193,8 @@ For frame pixel `(x, y)`:
      would only fringe the next layer. A tap's weight is zero when its axis fraction puts all the
      weight on the other tap: the second column's taps when `fx = 0`, the second row's when
      `fy = 0`.
-   - `cov = clamp((((v - 171 * 256) * ramp) >> 16) + 128, 0, 255)`, with
-     `ramp = max(rw * 256 // 150, 388)` and an arithmetic shift. 388 is the least ramp that takes a
+   - `cov = clamp((((v - 128 * 256) * ramp) >> 16) + 128, 0, 255)`, with
+     `ramp = max(rw * 256 // 150, 256)` and an arithmetic shift. 256 is the least ramp that takes a
      full mask (`v = 255 * 256`) to `cov = 255`.
    - If `cov > 0`, then for each channel `g = div255(p * cov + g * (255 - cov))`. Here `p` is the
      layer's drawn colour (Colours) with alpha 255. All four channels, alpha included, use this.

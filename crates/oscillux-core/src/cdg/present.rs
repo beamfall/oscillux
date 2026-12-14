@@ -4,26 +4,27 @@
 //! [`Presenter`] turns the decoder state into an opaque RGBA8 frame of any size:
 //!
 //! - The background colour index comes from the window's edge ring ([`background_index`]). Every
-//!   index covering a quarter of the ring belongs to the backdrop too ([`backdrop_indices`]), so
-//!   painted backgrounds of several shades are not drawn as graphics.
+//!   index covering a quarter of the ring or marked transparent (`>= 56` of 63) by Define
+//!   Transparent Colour belongs to the backdrop too ([`backdrop_indices`]), so painted or keyed
+//!   backgrounds are not drawn as graphics.
 //! - The stage colour eases to the background colour over [`EASE_MS`] of media time; the first
-//!   frame and a backwards seek snap. The backdrop fills the frame from it: a deep base, a light
-//!   glow and a hue-shifted glow drifting slowly with media time, and a vignette, with ordered
-//!   dither.
-//! - The 288 x 192 window is doubled with Scale2x (EPX) on the colour indices, then drawn as
-//!   smooth vector-like shapes into a centred 3:2 rectangle of the frame height (or width, for
-//!   frames narrower than 3:2). Each colour present is a layer, ordered by its distance from the
-//!   background colour; a layer's coverage mask (that colour or any farther one) is blurred with
-//!   a `[1, 4, 1]` kernel and cut at [`EDGE_THRESHOLD`] with a ramp a little over half a frame
-//!   pixel wide, which rounds corners and turns pixel stair-steps into crisp anti-aliased lines
-//!   of regular weight. A layer draws only where its own colour is under the blur, so it never
-//!   fringes a farther colour's edges. Backdrop-index pixels are transparent, so the backdrop
-//!   shows through and there is no border or pillarbox.
+//!   frame and a backwards seek snap. The backdrop fills the frame from it: a deep base with a
+//!   velvety ambient floor on dark stages, a light glow and a hue-shifted glow drifting slowly
+//!   with media time, and a vignette, with ordered dither.
+//! - The 288 x 192 window is doubled with slope-aware Scale2x (EPX with 2 x 2 curve smoothing) on
+//!   the colour indices, then drawn as smooth vector-like shapes into a centred 3:2 rectangle of
+//!   the frame height (or width, for frames narrower than 3:2). Each colour present is a layer,
+//!   ordered by its distance from the background colour; a layer's coverage mask (that colour or
+//!   any farther one) is blurred with a `[1, 4, 1]` kernel and cut at [`EDGE_THRESHOLD`] with a
+//!   crisp anti-aliased ramp, which rounds corners, keeps 1-pixel diagonal strokes connected, and
+//!   preserves authored stroke weights. A layer draws only where its own colour is under the
+//!   blur, so it never fringes a farther colour's edges. Backdrop-index pixels are transparent, so
+//!   the backdrop shows through and there is no border or pillarbox.
 //! - A graphics colour that touches the backdrop and has less than [`MIN_CONTRAST_X10`] / 10
 //!   contrast against its darkest or brightest point is mixed toward white or black until it
 //!   does, unless it is outlined by a colour that is legible there.
-//! - A box-blurred mask of the ink pixels is drawn under the graphics as a translucent black
-//!   shadow, offset one window pixel down and right.
+//! - A `[1, 2, 1]`-blurred doubled-resolution mask of the ink pixels is drawn under the graphics as
+//!   a crisp translucent black shadow, offset half a window pixel down and right.
 //!
 //! All buffers are allocated in [`Presenter::new`]; [`Presenter::present`] never allocates,
 //! locks or does I/O. Everything is integer arithmetic, so every target draws the same bytes.
@@ -31,30 +32,26 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::{
-    Decoder, Region, EDGE_PIXELS, SCREEN_WIDTH, TILE_HEIGHT, TILE_WIDTH, WINDOW_HEIGHT,
-    WINDOW_WIDTH,
-};
+use super::{Decoder, Region, EDGE_PIXELS, SCREEN_WIDTH, WINDOW_HEIGHT, WINDOW_WIDTH};
 
 /// Largest accepted frame width or height.
 pub const MAX_DIMENSION: usize = 8192;
 /// Media time the stage takes to ease to a new background colour.
 pub const EASE_MS: i64 = 300;
 /// Shadow opacity where the blurred mask is full, out of 255.
-pub const SHADOW_ALPHA: u32 = 110;
+pub const SHADOW_ALPHA: u32 = 96;
 /// Squared colour distance (4-bit levels) from the background at which a colour casts a shadow.
 pub const INK_DISTANCE: i32 = 12;
 /// Brightness of the backdrop's base relative to the background colour, out of 1024.
-pub const BASE_LEVEL: i64 = 230;
+pub const BASE_LEVEL: i64 = 210;
 /// Drift periods of the two glows' centres (x, y), in media milliseconds.
 pub const GLOW_PERIODS_MS: [[i64; 2]; 2] = [[23_000, 31_000], [27_000, 37_000]];
 /// Centre weight of the layer blur kernel `[1, BLUR_CENTRE, 1]` (per axis).
 pub const BLUR_CENTRE: u32 = 4;
-/// Level (of 255) of a blurred layer mask where its edge is drawn. Just below the 177 a lone
-/// window pixel reaches after the blur, so it still draws, and above the 127.5 of a straight
-/// edge, so strokes are drawn at regular weight (each edge about 0.15 magnified pixels inside
-/// the unblurred one) and letter counters stay open.
-pub const EDGE_THRESHOLD: i64 = 171;
+/// Level (of 255) of a blurred layer mask where its edge is drawn. Centered at 128 (the exact
+/// midpoint of a straight edge), so strokes keep their authored weight, 1-pixel diagonals stay
+/// connected, counters stay open, and lone pixels reach full opacity.
+pub const EDGE_THRESHOLD: i64 = 128;
 /// Least edge ramp: the smallest that still takes a full mask (255) to full coverage.
 const MIN_RAMP: i64 = (127 * 256 + (255 - EDGE_THRESHOLD) - 1) / (255 - EDGE_THRESHOLD);
 /// The steepest edge ramp, at the widest frame.
@@ -104,8 +101,8 @@ fn nonzero_lanes(x: u128) -> u32 {
 }
 /// Zero padding around the shadow mask, wider than the blur so the blur never reaches its edge.
 const PAD: usize = 4;
-const MASK_WIDTH: usize = WINDOW_WIDTH + 2 * PAD;
-const MASK_HEIGHT: usize = WINDOW_HEIGHT + 2 * PAD;
+const MASK_WIDTH: usize = X2_WIDTH + 2 * PAD;
+const MASK_HEIGHT: usize = X2_HEIGHT + 2 * PAD;
 /// Words in a row of change bits: one bit per doubled pixel, and one per mask pixel.
 const X2_WORDS: usize = X2_WIDTH.div_ceil(64);
 const MASK_WORDS: usize = MASK_WIDTH.div_ceil(64);
@@ -114,7 +111,7 @@ const MASK_WORDS: usize = MASK_WIDTH.div_ceil(64);
 fn changed(bits: &[u64], x: u32) -> bool {
     bits[x as usize / 64] >> (x % 64) & 1 != 0
 }
-/// Shadow offset, one window pixel in 16.16 fixed point.
+/// Shadow offset, one doubled pixel (0.5 CD+G pixel) in 16.16 fixed point.
 const SHADOW_OFFSET: i64 = 1 << 16;
 /// Backdrop sample spacing in frame pixels; the glows and vignette are interpolated between.
 const BACKDROP_STEP: usize = 8;
@@ -139,13 +136,18 @@ pub fn background_index(decoder: &Decoder) -> u8 {
     best as u8
 }
 
-/// The indices that belong to the backdrop: the background index and every index covering at
-/// least a quarter of the edge ring, so a painted background of several shades is not drawn as
-/// graphics and casts no shadow.
+/// The indices that belong to the backdrop: the background index, every index covering at
+/// least a quarter of the edge ring, and any index marked near-fully transparent (`>= 56` of 63)
+/// by Define Transparent Colour, so painted multi-shade or keyed backgrounds are not drawn as
+/// graphics and cast no shadow.
 pub fn backdrop_indices(decoder: &Decoder) -> [bool; 16] {
     let mut counts = [0u32; 16];
     decoder.index_counts(Region::Edge, &mut counts);
-    let mut set = counts.map(|count| count as usize * 4 >= EDGE_PIXELS);
+    let transparent = decoder.state().transparent;
+    let mut set = [false; 16];
+    for i in 0..16 {
+        set[i] = counts[i] as usize * 4 >= EDGE_PIXELS || transparent[i] >= 56;
+    }
     set[background_index(decoder) as usize] = true;
     set
 }
@@ -195,51 +197,70 @@ fn taps(
     }
 }
 
-/// Scale2x (EPX) with ink priority: doubles `src` (`w` x `h` colour indices) into `dst`
-/// (`2w` x `2h`). Corners round as in EPX, except where two diagonals cross (the diagonal
-/// neighbour has the pixel's own colour, a 2 x 2 checker): there the corner takes the
-/// neighbours' colour only when it ranks above the pixel's own. Diagonal ink steps then join
-/// instead of both diagonals cutting each other into an X. Only the source columns
-/// `spans[y].0..spans[y].1` of each row `y` are doubled; the rest of `dst` is left as it was.
+/// Slope-aware Scale2x (EPX + 2x2-corner curve smoothing) with ink priority: doubles `src`
+/// (`w` x `h` colour indices) into `dst` (`2w` x `2h`). Corners round as in EPX, except where two
+/// diagonals cross (the diagonal neighbour has the pixel's own colour, a 2 x 2 checker): there the
+/// corner takes the neighbours' colour only when it ranks above the pixel's own. When a corner's
+/// two matching arms each extend at least two pixels and continue diagonally (`ur`/`dl` or
+/// `ul`/`dr`), the two adjacent subpixels round too, turning 2 x 2 staircase blocks (common on
+/// doubled karaoke fonts) into smooth 45-degree arcs without thickening 1-pixel fonts. Only the
+/// source columns `spans[y].0..spans[y].1` of each row `y` are doubled; the rest of `dst` is left
+/// as it was.
 fn scale2x(src: &[u8], w: usize, h: usize, rank: &[u16; 16], spans: &[Span], dst: &mut [u8]) {
     let dw = 2 * w;
     for (y, &(lo, hi)) in spans.iter().enumerate().take(h) {
-        let up = if y == 0 { 0 } else { y - 1 };
-        let down = if y + 1 == h { y } else { y + 1 };
+        let up = y.saturating_sub(1);
+        let up2 = y.saturating_sub(2);
+        let down = (y + 1).min(h - 1);
+        let down2 = (y + 2).min(h - 1);
         for x in lo..hi {
-            let left = if x == 0 { 0 } else { x - 1 };
-            let right = if x + 1 == w { x } else { x + 1 };
+            let left = x.saturating_sub(1);
+            let left2 = x.saturating_sub(2);
+            let right = (x + 1).min(w - 1);
+            let right2 = (x + 2).min(w - 1);
             let p = src[y * w + x];
             let a = src[up * w + x];
             let b = src[y * w + right];
             let c = src[y * w + left];
             let d = src[down * w + x];
-            let at = 2 * y * dw + 2 * x;
-            let take = |q: u8, diagonal: u8| diagonal != p || rank[q as usize] > rank[p as usize];
+            let a2 = src[up2 * w + x];
+            let b2 = src[y * w + right2];
+            let c2 = src[y * w + left2];
+            let d2 = src[down2 * w + x];
             let ul = src[up * w + left];
             let ur = src[up * w + right];
             let dl = src[down * w + left];
             let dr = src[down * w + right];
-            dst[at] = if c == a && c != d && a != b && take(a, ul) {
-                a
-            } else {
-                p
-            };
-            dst[at + 1] = if a == b && a != c && b != d && take(b, ur) {
-                b
-            } else {
-                p
-            };
-            dst[at + dw] = if d == c && d != b && c != a && take(c, dl) {
-                c
-            } else {
-                p
-            };
-            dst[at + dw + 1] = if b == d && b != a && d != c && take(d, dr) {
-                d
-            } else {
-                p
-            };
+            let take = |q: u8, diagonal: u8| diagonal != p || rank[q as usize] > rank[p as usize];
+            let c_ul = c == a && c != d && a != b && take(a, ul);
+            let c_ur = a == b && a != c && b != d && take(b, ur);
+            let c_dl = d == c && d != b && c != a && take(c, dl);
+            let c_dr = b == d && b != a && d != c && take(d, dr);
+            let mut tl = if c_ul { a } else { p };
+            let mut tr = if c_ur { b } else { p };
+            let mut bl = if c_dl { c } else { p };
+            let mut br = if c_dr { d } else { p };
+            if c_ul && ur == a && dl == c && a2 == a && c2 == c {
+                tr = a;
+                bl = c;
+            }
+            if c_ur && ul == a && dr == b && a2 == a && b2 == b {
+                tl = a;
+                br = b;
+            }
+            if c_dl && ul == c && dr == d && c2 == c && d2 == d {
+                tl = c;
+                br = d;
+            }
+            if c_dr && ur == b && dl == d && b2 == b && d2 == d {
+                tr = b;
+                bl = d;
+            }
+            let at = 2 * y * dw + 2 * x;
+            dst[at] = tl;
+            dst[at + 1] = tr;
+            dst[at + dw] = bl;
+            dst[at + dw + 1] = br;
         }
     }
 }
@@ -258,13 +279,18 @@ fn union(a: Span, b: Span) -> Span {
     }
 }
 
-/// `a` widened by one column each side and clipped to `0..len`; empty stays empty.
-fn widen(a: Span, len: usize) -> Span {
+/// `a` widened by `pad` columns each side and clipped to `0..len`; empty stays empty.
+fn widen_by(a: Span, pad: usize, len: usize) -> Span {
     if a.0 >= a.1 {
         a
     } else {
-        (a.0.saturating_sub(1), (a.1 + 1).min(len))
+        (a.0.saturating_sub(pad), (a.1 + pad).min(len))
     }
+}
+
+/// `a` widened by one column each side and clipped to `0..len`; empty stays empty.
+fn widen(a: Span, len: usize) -> Span {
+    widen_by(a, 1, len)
 }
 
 /// `round(x / 255)` for `x <= 65535`.
@@ -418,14 +444,14 @@ impl Presenter {
             ease_start: 0,
         };
         let shift = ((PAD as i64) << 16) - SHADOW_OFFSET;
-        // Feather the rectangle over one tile, so a painted window edge fades into the stage.
+        // Softly feather the outer 2x3 CD+G pixels at the window edge without dimming lyric rows.
         taps(
             &mut presenter.cols,
             (rx, rw),
             X2_WIDTH,
             X2_WIDTH - 1,
             0,
-            rw * TILE_WIDTH / WINDOW_WIDTH,
+            rw * 2 / WINDOW_WIDTH,
         );
         taps(
             &mut presenter.rows,
@@ -433,13 +459,13 @@ impl Presenter {
             X2_HEIGHT,
             X2_HEIGHT - 1,
             0,
-            rh * TILE_HEIGHT / WINDOW_HEIGHT,
+            rh * 3 / WINDOW_HEIGHT,
         );
-        // The shadow samples the padded mask out to its far edge, so the shadow of ink at the
+        // The shadow samples the padded 2x mask out to its far edge, so the shadow of ink at the
         // window's right or bottom edge is not clamped onto the window.
         let (cols, rows) = (&mut presenter.shadow_cols, &mut presenter.shadow_rows);
-        taps(cols, (rx, rw), WINDOW_WIDTH, MASK_WIDTH - 1, shift, 0);
-        taps(rows, (ry, rh), WINDOW_HEIGHT, MASK_HEIGHT - 1, shift, 0);
+        taps(cols, (rx, rw), X2_WIDTH, MASK_WIDTH - 1, shift, 0);
+        taps(rows, (ry, rh), X2_HEIGHT, MASK_HEIGHT - 1, shift, 0);
         // Outside the rectangle the shadow reads the mask's zero corner.
         for taps in [cols, rows] {
             for tap in taps.iter_mut() {
@@ -501,14 +527,18 @@ impl Presenter {
         if rebuilt {
             let backdrop = backdrop_indices(decoder);
             let rank = ranks(background, &palette);
-            // Per window row, the pixels whose doubled 2 x 2 block may differ: those beside a
+            // Per window row, the pixels whose doubled 2 x 2 block may differ: those within 2 of a
             // changed pixel, or all of them when the backdrop or ranks moved.
             let partial = self.layers_for == Some((backdrop, rank));
             let mut doubled: [Span; WINDOW_HEIGHT] = [(0, WINDOW_WIDTH); WINDOW_HEIGHT];
             if partial {
                 for (y, span) in doubled.iter_mut().enumerate() {
-                    let near = &changed[y.saturating_sub(1)..(y + 2).min(WINDOW_HEIGHT)];
-                    *span = widen(near.iter().fold((0, 0), |a, &b| union(a, b)), WINDOW_WIDTH);
+                    let near = &changed[y.saturating_sub(2)..(y + 3).min(WINDOW_HEIGHT)];
+                    *span = widen_by(
+                        near.iter().fold((0, 0), |a, &b| union(a, b)),
+                        2,
+                        WINDOW_WIDTH,
+                    );
                 }
             }
             scale2x(
@@ -703,42 +733,64 @@ impl Presenter {
         }
     }
 
-    /// Marks ink pixels 255 in the padded mask and box blurs it twice (radius 1, separable).
-    /// Ink is any index outside the backdrop whose colour is at least [`INK_DISTANCE`]
-    /// (squared, in 4-bit levels) from the background colour.
+    /// Marks doubled (`x2`) ink pixels 255 in the padded mask and blurs it twice with `[1, 2, 1]`
+    /// per axis (pure bit-shifts, skipping empty rows). Ink is any index outside the backdrop whose
+    /// colour is at least [`INK_DISTANCE`] (squared, in 4-bit levels) from the background colour.
     fn build_mask(&mut self, backdrop: &[bool; 16], rank: &[u16; 16]) {
         let mut ink = [false; 16];
         for (i, flag) in ink.iter_mut().enumerate() {
             *flag = !backdrop[i] && ((rank[i] as i32 - 1) >> 4) >= INK_DISTANCE;
         }
         self.mask.fill(0);
-        for y in 0..WINDOW_HEIGHT {
-            let src = &self.window[y * WINDOW_WIDTH..(y + 1) * WINDOW_WIDTH];
-            let at = (y + PAD) * MASK_WIDTH + PAD;
-            for (m, &index) in self.mask[at..at + WINDOW_WIDTH].iter_mut().zip(src) {
-                *m = if ink[index as usize] { 255 } else { 0 };
+        let mut row_ink = [false; MASK_HEIGHT];
+        for y in 0..X2_HEIGHT {
+            if !self.layer_ink[y] {
+                continue;
             }
+            let src = &self.x2[y * X2_WIDTH..(y + 1) * X2_WIDTH];
+            let at = (y + PAD) * MASK_WIDTH + PAD;
+            let mut any = false;
+            for (m, &index) in self.mask[at..at + X2_WIDTH].iter_mut().zip(src) {
+                if ink[index as usize] {
+                    *m = 255;
+                    any = true;
+                }
+            }
+            row_ink[y + PAD] = any;
         }
+        let mut next_ink = [false; MASK_HEIGHT];
         for _ in 0..2 {
-            for y in 0..MASK_HEIGHT {
-                let row = &self.mask[y * MASK_WIDTH..(y + 1) * MASK_WIDTH];
+            for (y, &has_ink) in row_ink.iter().enumerate() {
                 let out = &mut self.blur[y * MASK_WIDTH..(y + 1) * MASK_WIDTH];
+                if !has_ink {
+                    out.fill(0);
+                    continue;
+                }
+                let row = &self.mask[y * MASK_WIDTH..(y + 1) * MASK_WIDTH];
                 out[0] = 0;
                 out[MASK_WIDTH - 1] = 0;
                 for x in 1..MASK_WIDTH - 1 {
-                    out[x] = row[x - 1] as u16 + row[x] as u16 + row[x + 1] as u16;
+                    out[x] = row[x - 1] as u16 + ((row[x] as u16) << 1) + row[x + 1] as u16;
                 }
             }
             self.mask[..MASK_WIDTH].fill(0);
             self.mask[(MASK_HEIGHT - 1) * MASK_WIDTH..].fill(0);
+            next_ink.fill(false);
             for y in 1..MASK_HEIGHT - 1 {
+                if !(row_ink[y - 1] || row_ink[y] || row_ink[y + 1]) {
+                    self.mask[y * MASK_WIDTH..(y + 1) * MASK_WIDTH].fill(0);
+                    continue;
+                }
+                next_ink[y] = true;
+                let (u, m, d) = ((y - 1) * MASK_WIDTH, y * MASK_WIDTH, (y + 1) * MASK_WIDTH);
                 for x in 0..MASK_WIDTH {
-                    let sum = self.blur[(y - 1) * MASK_WIDTH + x] as u32
-                        + self.blur[y * MASK_WIDTH + x] as u32
-                        + self.blur[(y + 1) * MASK_WIDTH + x] as u32;
-                    self.mask[y * MASK_WIDTH + x] = ((sum + 4) / 9) as u8;
+                    let sum = self.blur[u + x] as u32
+                        + ((self.blur[m + x] as u32) << 1)
+                        + self.blur[d + x] as u32;
+                    self.mask[m + x] = ((sum + 8) >> 4) as u8;
                 }
             }
+            row_ink = next_ink;
         }
         let rows = self.mask.chunks_exact(MASK_WIDTH);
         let prev = self.mask_prev.chunks_exact_mut(MASK_WIDTH);
@@ -1096,20 +1148,35 @@ fn contrast_x1024(a: i64, b: i64) -> i64 {
     (hi + 3251) * 1024 / (lo + 3251)
 }
 
+/// Base, primary light glow, and secondary warm/hue-shifted glow for a stage colour (8.8).
+fn backdrop_palette(stage: [i64; 3]) -> ([i64; 3], [i64; 3], [i64; 3]) {
+    let lighten = |v: i64, k: i64| v + (65280 - v) * k / 1024;
+    let max_c = stage[0].max(stage[1]).max(stage[2]);
+    let darkness = 65280 - max_c;
+    let floor = [5 << 8, 6 << 8, 9 << 8];
+    let cool_ambient = [10 << 8, 16 << 8, 34 << 8];
+    let warm_ambient = [22 << 8, 10 << 8, 28 << 8];
+    let base = [0, 1, 2].map(|c| stage[c] * BASE_LEVEL / 1024 + floor[c]);
+    let light =
+        [0, 1, 2].map(|c| (lighten(stage[c], 140) + cool_ambient[c] * darkness / 65280).min(65280));
+    let warm = [0, 1, 2].map(|c| {
+        (lighten((stage[c] + stage[(c + 2) % 3]) / 2, 70) + warm_ambient[c] * darkness / 65280)
+            .min(65280)
+    });
+    (base, light, warm)
+}
+
 /// Luminances bounding every backdrop point for a stage colour in 8.8 fixed point. Each backdrop
 /// channel is a chain of rounded blends, each monotone in its input and in its weight (the two
 /// glow weights, 0 up to their strengths, and the vignette factor), so its extremes lie at the
 /// corners of that box; luminance grows with every channel, so
 /// the per-channel minimum and maximum over the eight corners bound it from below and above.
 fn backdrop_range(stage: [i64; 3]) -> (i64, i64) {
-    let lighten = |v: i64, k: i64| v + (65280 - v) * k / 1024;
-    let base = stage.map(|v| v * BASE_LEVEL / 1024 + (6 << 8));
-    let warm = [0, 1, 2].map(|c| lighten((stage[c] + stage[(c + 2) % 3]) / 2, 80));
-    let light = stage.map(|v| lighten(v, 180));
+    let (base, light, warm) = backdrop_palette(stage);
     let (mut lo, mut hi) = ([i64::MAX; 3], [0i64; 3]);
     for corner in 0..8 {
         let mut c = base;
-        for (bit, (colour, strength)) in [(light, 36_000), (warm, 30_000)].into_iter().enumerate() {
+        for (bit, (colour, strength)) in [(light, 30_000), (warm, 26_000)].into_iter().enumerate() {
             let a = if corner >> bit & 1 == 1 { strength } else { 0 };
             for ch in 0..3 {
                 c[ch] += ((colour[ch] - c[ch]) * a) >> 16;
@@ -1185,10 +1252,7 @@ struct Backdrop {
 
 impl Backdrop {
     fn new(stage: [i64; 3], width: i64, height: i64, millis: i64) -> Self {
-        let lighten = |v: i64, k: i64| v + (65280 - v) * k / 1024;
-        let base = stage.map(|v| v * BASE_LEVEL / 1024 + (6 << 8));
-        let warm = [0, 1, 2].map(|c| lighten((stage[c] + stage[(c + 2) % 3]) / 2, 80));
-        let light = stage.map(|v| lighten(v, 180));
+        let (base, light, warm) = backdrop_palette(stage);
         let long = width.max(height);
         // (colour, centre x, centre y, 2^32 / radius^2, strength of 65536).
         let glow = |colour, n: usize, x: [i64; 2], y: [i64; 2], radius: i64, strength| {
@@ -1205,8 +1269,8 @@ impl Backdrop {
             height,
             base,
             glows: [
-                glow(light, 0, [18, 34], [20, 40], 75, 36_000),
-                glow(warm, 1, [66, 84], [60, 82], 65, 30_000),
+                glow(light, 0, [18, 34], [20, 40], 75, 30_000),
+                glow(warm, 1, [66, 84], [60, 82], 65, 26_000),
             ],
         }
     }
@@ -1231,7 +1295,7 @@ impl Backdrop {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cdg::{BORDER_X, BORDER_Y};
+    use crate::cdg::{BORDER_X, BORDER_Y, TILE_HEIGHT, TILE_WIDTH};
 
     #[test]
     fn level_rounds_every_count_in_every_lane() {

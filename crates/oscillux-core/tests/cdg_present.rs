@@ -251,3 +251,110 @@ fn outline_protection_resets_when_the_palette_changes() {
     let mut fresh = Presenter::new(160, 90).unwrap();
     assert_eq!(after, fresh.present(&decoder, 100));
 }
+
+#[test]
+fn diagonal_one_pixel_stroke_stays_connected() {
+    // 5 x 7 'X' in colour 1 (white) on black (0): every row of the glyph at 960 x 540 must
+    // remain connected with bright foreground pixels (no severed diagonal neck).
+    let mut tile = [0u8; 16];
+    tile[0] = 0;
+    tile[1] = 1;
+    tile[2] = 8;
+    tile[3] = 24;
+    let glyph = [
+        0b100010, 0b100010, 0b010100, 0b001000, 0b010100, 0b100010, 0b100010,
+    ];
+    for (r, bits) in glyph.iter().enumerate() {
+        tile[4 + 3 + r] = *bits;
+    }
+    let mut stream = Vec::new();
+    stream.extend(load_colours([0x000, 0xfff, 0, 0, 0, 0, 0, 0]));
+    stream.extend(pack(1, [0; 16]));
+    stream.extend(pack(6, tile));
+    let mut decoder = Decoder::new(&stream);
+    decoder.advance_to(decoder.pack_count());
+
+    let mut presenter = Presenter::new(960, 540).unwrap();
+    let frame = presenter.present(&decoder, 0);
+    // Find first and last frame rows containing bright foreground pixels (>= 200).
+    let mut lit_rows = Vec::new();
+    for y in 0..540 {
+        let row = &frame[y * 960 * 4..(y + 1) * 960 * 4];
+        if row
+            .chunks_exact(4)
+            .any(|px| px[0] >= 200 && px[1] >= 200 && px[2] >= 200)
+        {
+            lit_rows.push(y);
+        }
+    }
+    assert!(
+        lit_rows.len() >= 14,
+        "expected >= 14 lit rows for 7-row glyph at 2.81x, got {}",
+        lit_rows.len()
+    );
+    let first = *lit_rows.first().unwrap();
+    let last = *lit_rows.last().unwrap();
+    assert_eq!(
+        lit_rows.len(),
+        last - first + 1,
+        "diagonal stroke severed: missing row(s) in {first}..={last}: {lit_rows:?}"
+    );
+}
+
+#[test]
+fn transparent_table_keys_interior_colour() {
+    // Define Transparent Colour marks index 2 with 63 (fully transparent); even though index 2
+    // is only in the middle of the window, backdrop_indices includes it and it is not drawn.
+    let mut transp = [0u8; 16];
+    transp[2] = 63;
+    let mut tile = [0u8; 16];
+    tile[0] = 0;
+    tile[1] = 2;
+    tile[2] = 8;
+    tile[3] = 24;
+    for b in &mut tile[4..16] {
+        *b = 0b11_1111;
+    }
+    let mut stream = Vec::new();
+    stream.extend(load_colours([0x000, 0xfff, 0xf00, 0, 0, 0, 0, 0]));
+    stream.extend(pack(1, [0; 16]));
+    stream.extend(pack(28, transp));
+    stream.extend(pack(6, tile));
+    let mut decoder = Decoder::new(&stream);
+    decoder.advance_to(decoder.pack_count());
+
+    assert!(backdrop_indices(&decoder)[2]);
+    let mut presenter = Presenter::new(320, 180).unwrap();
+    let frame = presenter.present(&decoder, 0);
+    assert!(
+        !frame
+            .chunks_exact(4)
+            .any(|px| px[0] > 180 && px[1] < 40 && px[2] < 40),
+        "transparent-table colour 2 should not draw red graphics"
+    );
+}
+
+#[test]
+fn dark_stage_preserves_saturated_red_chroma() {
+    let mut tile = [0u8; 16];
+    tile[0] = 0;
+    tile[1] = 1;
+    tile[2] = 8;
+    tile[3] = 24;
+    for b in &mut tile[4..16] {
+        *b = 0b11_1111;
+    }
+    let mut stream = Vec::new();
+    stream.extend(load_colours([0x000, 0xf00, 0, 0, 0, 0, 0, 0]));
+    stream.extend(pack(1, [0; 16]));
+    stream.extend(pack(6, tile));
+    let mut decoder = Decoder::new(&stream);
+    decoder.advance_to(decoder.pack_count());
+
+    let mut presenter = Presenter::new(320, 180).unwrap();
+    let frame = presenter.present(&decoder, 0);
+    assert!(
+        frame.chunks_exact(4).any(|px| px == [255, 0, 0, 255]),
+        "saturated red on black stage should keep pure red"
+    );
+}
