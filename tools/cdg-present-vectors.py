@@ -46,8 +46,9 @@ WIN_W, WIN_H = 288, 192
 DW, DH = 576, 384
 EDGE_PIXELS = 8928
 BAYER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
-GLOWS = ((0, (18, 34), (20, 40), 75, 36000, 23000, 31000),   # colour 0 = light
-         (1, (66, 84), (60, 82), 65, 30000, 27000, 37000))   # colour 1 = warm
+GLOWS = ((0, (18, 34), (20, 40), 75, 30000, 23000, 31000),   # colour 0 = light
+         (1, (66, 84), (60, 82), 65, 26000, 27000, 37000))   # colour 1 = warm
+SHADOW_W, SHADOW_H = DW + 8, DH + 8
 
 
 def div255(x):
@@ -125,8 +126,9 @@ def background(count, preset):
     return best
 
 
-def backdrop_set(count, bg):
-    return {i for i in range(16) if i == bg or count[i] * 4 >= EDGE_PIXELS}
+def backdrop_set(count, bg, transparent):
+    return {i for i in range(16)
+            if i == bg or count[i] * 4 >= EDGE_PIXELS or transparent[i] >= 56}
 
 
 def ranks(colours, bg):
@@ -142,29 +144,45 @@ def ranks(colours, bg):
 
 
 def scale2x(win, rank):
-    """The doubled window as indices, 384 rows of 576."""
+    """The doubled window as indices, 384 rows of 576 (slope-aware EPX + 2x2 curve smoothing)."""
     out = []
     for y in range(WIN_H):
-        row, up, dn = win[y], win[max(y - 1, 0)], win[min(y + 1, WIN_H - 1)]
+        row = win[y]
+        up, dn = win[max(y - 1, 0)], win[min(y + 1, WIN_H - 1)]
+        up2, dn2 = win[max(y - 2, 0)], win[min(y + 2, WIN_H - 1)]
         top, bot = [0] * DW, [0] * DW
         for x in range(WIN_W):
-            p, a, d = row[x], up[x], dn[x]
+            p, a, d, a2, d2 = row[x], up[x], dn[x], up2[x], dn2[x]
             xl, xr = max(x - 1, 0), min(x + 1, WIN_W - 1)
-            c, b = row[xl], row[xr]
+            xl2, xr2 = max(x - 2, 0), min(x + 2, WIN_W - 1)
+            c, b, c2, b2 = row[xl], row[xr], row[xl2], row[xr2]
             tl = tr = bl = br = p
             if not (a == p and b == p and c == p and d == p):
                 rp = rank[p]
 
                 def take(q, g):
                     return g != p or rank[q] > rp
-                if c == a and c != d and a != b and take(a, up[xl]):
+
+                c_ul = c == a and c != d and a != b and take(a, up[xl])
+                c_ur = a == b and a != c and b != d and take(b, up[xr])
+                c_dl = d == c and d != b and c != a and take(c, dn[xl])
+                c_dr = b == d and b != a and d != c and take(d, dn[xr])
+                if c_ul:
                     tl = a
-                if a == b and a != c and b != d and take(b, up[xr]):
+                if c_ur:
                     tr = b
-                if d == c and d != b and c != a and take(c, dn[xl]):
+                if c_dl:
                     bl = c
-                if b == d and b != a and d != c and take(d, dn[xr]):
+                if c_dr:
                     br = d
+                if c_ul and up[xr] == a and dn[xl] == c and a2 == a and c2 == c:
+                    tr, bl = a, c
+                if c_ur and up[xl] == a and dn[xr] == b and a2 == a and b2 == b:
+                    tl, br = a, b
+                if c_dl and up[xl] == c and dn[xr] == d and c2 == c and d2 == d:
+                    tl, br = c, d
+                if c_dr and up[xr] == b and dn[xl] == d and b2 == b and d2 == d:
+                    tr, bl = b, d
             top[2 * x], top[2 * x + 1], bot[2 * x], bot[2 * x + 1] = tl, tr, bl, br
         out.append(top)
         out.append(bot)
@@ -172,18 +190,25 @@ def scale2x(win, rank):
 
 
 def blur_shadow(m):
-    """One pass of the README's shadow blur on a 200 x 296 mask, zero at the border."""
+    """One pass of the README's [1, 2, 1] shadow blur on a 584 x 392 mask, zero at the border."""
     h = []
+    nonzero = []
     for row in m:
-        r = [0] * 296
-        for x in range(1, 295):
-            r[x] = row[x - 1] + row[x] + row[x + 1]
+        r = [0] * SHADOW_W
+        if any(row):
+            for x in range(1, SHADOW_W - 1):
+                r[x] = row[x - 1] + 2 * row[x] + row[x + 1]
+            nonzero.append(True)
+        else:
+            nonzero.append(False)
         h.append(r)
-    out = [[0] * 296 for _ in range(200)]
-    for y in range(1, 199):
+    out = [[0] * SHADOW_W for _ in range(SHADOW_H)]
+    for y in range(1, SHADOW_H - 1):
+        if not (nonzero[y - 1] or nonzero[y] or nonzero[y + 1]):
+            continue
         a, b, c, o = h[y - 1], h[y], h[y + 1], out[y]
-        for x in range(296):
-            o[x] = (a[x] + b[x] + c[x] + 4) // 9
+        for x in range(SHADOW_W):
+            o[x] = (a[x] + 2 * b[x] + c[x] + 8) >> 4
     return out
 
 
@@ -202,16 +227,28 @@ def contrast(a, b):
     return (hi + 3251) * 1024 // (lo + 3251)
 
 
+def backdrop_palette(stage):
+    floor = (5 << 8, 6 << 8, 9 << 8)
+    cool_ambient = (10 << 8, 16 << 8, 34 << 8)
+    warm_ambient = (22 << 8, 10 << 8, 28 << 8)
+    darkness = 65280 - max(stage)
+    base = [stage[c] * 210 // 1024 + floor[c] for c in range(3)]
+    light = [min(lighten(stage[c], 140) + cool_ambient[c] * darkness // 65280, 65280)
+             for c in range(3)]
+    warm = [min(lighten((stage[c] + stage[(c + 2) % 3]) // 2, 70)
+                + warm_ambient[c] * darkness // 65280, 65280)
+            for c in range(3)]
+    return base, light, warm
+
+
 def backdrop_range(stage):
     """Luminances bounding the backdrop for an 8.8 stage colour: per-channel extremes over the
     corners of the (light weight, warm weight, vignette) box."""
-    base = [v * 230 // 1024 + 1536 for v in stage]
-    light = [lighten(v, 180) for v in stage]
-    warm = [lighten((stage[c] + stage[(c + 2) % 3]) // 2, 80) for c in range(3)]
+    base, light, warm = backdrop_palette(stage)
     lo, hi = [None] * 3, [0] * 3
     for corner in range(8):
         c = list(base)
-        for bit, (colour, strength) in enumerate(((light, 36000), (warm, 30000))):
+        for bit, (colour, strength) in enumerate(((light, 30000), (warm, 26000))):
             a = strength if corner >> bit & 1 else 0
             c = [c[ch] + (((colour[ch] - c[ch]) * a) >> 16) for ch in range(3)]
         v = 35536 if corner & 4 else 65536
@@ -276,10 +313,10 @@ def boundaries(win, colours, backdrop):
 class Scene:
     """Everything that depends only on the decoder's window, colours and preset."""
 
-    def __init__(self, win, colours, preset):
+    def __init__(self, win, colours, preset, transparent):
         count = edge_counts(win)
         self.bg = background(count, preset)
-        self.backdrop = backdrop_set(count, self.bg)
+        self.backdrop = backdrop_set(count, self.bg, transparent)
         self.rank = rank = ranks(colours, self.bg)
         self.colours = colours
         self.doubled = scale2x(win, rank)
@@ -294,11 +331,11 @@ class Scene:
         self.drank = [[0 if v in self.backdrop else rank[v] for v in row] for row in self.doubled]
         self.values = {}
         ink = [i not in self.backdrop and (rank[i] - 1) >> 4 >= 12 for i in range(16)]
-        m = [[0] * 296 for _ in range(200)]
+        m = [[0] * SHADOW_W for _ in range(SHADOW_H)]
         any_ink = False
-        for y in range(WIN_H):
-            row, mrow = win[y], m[y + 4]
-            for x in range(WIN_W):
+        for y in range(DH):
+            row, mrow = self.doubled[y], m[y + 4]
+            for x in range(DW):
                 if ink[row[x]]:
                     mrow[x + 4] = 255
                     any_ink = True
@@ -331,10 +368,10 @@ SCENES = {}
 def scene_for(decoder):
     m = decoder.model
     win = decoder.window()
-    key = (tuple(m.colours), m.preset, bytes(v for row in win for v in row))
+    key = (tuple(m.colours), m.preset, tuple(m.transparent), bytes(v for row in win for v in row))
     s = SCENES.get(key)
     if s is None:
-        s = SCENES[key] = Scene(win, list(m.colours), m.preset)
+        s = SCENES[key] = Scene(win, list(m.colours), m.preset, list(m.transparent))
     return s
 
 
@@ -391,9 +428,7 @@ def lighten(v, k):
 
 
 def backdrop_rows(w, h, stage, millis):
-    base = [stage[c] * 230 // 1024 + 1536 for c in range(3)]
-    light = [lighten(stage[c], 180) for c in range(3)]
-    warm = [lighten((stage[c] + stage[(c + 2) % 3]) // 2, 80) for c in range(3)]
+    base, light, warm = backdrop_palette(stage)
     big = max(w, h)
     glows = []
     for which, (x0, x1), (y0, y1), radius, strength, px, py in GLOWS:
@@ -442,11 +477,11 @@ class Presenter:
         self.start = self.last = 0
         rw, rh, rx, ry = geometry(w, h)
         self.rw = rw
-        self.gx = graphics_taps(w, rx, rw, DW, rw * 6 // 288)
-        self.gy = graphics_taps(h, ry, rh, DH, rh * 12 // 192)
-        self.sx = shadow_taps(w, rx, rw, WIN_W, 295)
-        self.sy = shadow_taps(h, ry, rh, WIN_H, 199)
-        self.ramp = max(rw * 256 // 150, 388)
+        self.gx = graphics_taps(w, rx, rw, DW, rw * 2 // 288)
+        self.gy = graphics_taps(h, ry, rh, DH, rh * 3 // 192)
+        self.sx = shadow_taps(w, rx, rw, DW, SHADOW_W - 1)
+        self.sy = shadow_taps(h, ry, rh, DH, SHADOW_H - 1)
+        self.ramp = max(rw * 256 // 150, 256)
         self.protected = set()
         self.built = None
 
@@ -500,7 +535,7 @@ class Presenter:
                 top = srow0[sx0] * (256 - sfx) + srow0[sx1] * sfx
                 bot = srow1[sx0] * (256 - sfx) + srow1[sx1] * sfx
                 m = (top * (256 - sfy) + bot * sfy) >> 16
-                keep = 255 - div255(m * 110)
+                keep = 255 - div255(m * 96)
                 g = [0, 0, 0, 0]
                 gx0, gx1, fx, ex = gx[x]
                 edge = ex * ey
@@ -523,7 +558,7 @@ class Presenter:
                         top = a * (256 - fx) + b * fx
                         bot = c * (256 - fx) + d * fx
                         v = (top * (256 - fy) + bot * fy) >> 8
-                        cov = clamp((((v - 171 * 256) * ramp) >> 16) + 128, 0, 255)
+                        cov = clamp((((v - 128 * 256) * ramp) >> 16) + 128, 0, 255)
                         if cov > 0:
                             p = lcol[li]
                             g = [div255(p[ch] * cov + g[ch] * (255 - cov)) for ch in range(4)]
@@ -599,7 +634,7 @@ def expect(name, head):
         dec.advance(p)
         count = edge_counts(dec.window())
         bg = background(count, dec.model.preset)
-        mask = sum(1 << i for i in backdrop_set(count, bg))
+        mask = sum(1 << i for i in backdrop_set(count, bg, dec.model.transparent))
         lines.append("bg %d %d %04x" % (p, bg, mask))
     frames = frames_for(name, packs)
     nframes = 0

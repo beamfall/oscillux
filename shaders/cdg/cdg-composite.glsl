@@ -21,18 +21,20 @@
 //   halo     x the contrast target (4.5 for WCAG AA), y the feather width in output pixels,
 //            z 1 to enable the halo.
 //
-// Upscaling is nearest-neighbour (sharp pixel art). The transparency key is whatever alpha the
-// host asked oscillux_cdg_window_rgba for; keyed (alpha 0) pixels show bg. The halo clamps the
-// relative luminance of bg near lyric pixels: within OSC_CDG_CORE output pixels of an opaque
-// lyric pixel it is held to at most (L + 0.05) / T - 0.05 next to a light colour and at least
-// T (L + 0.05) - 0.05 next to a dark one (T the target times OSC_CDG_MARGIN, which absorbs 8-bit
-// rounding; L the lyric colour's WCAG relative luminance, light when L >= 0.17913, where black
-// and white give equal contrast), so every lyric pixel reaches the target against every
-// background pixel it touches. Beyond the core the clamp fades out over the feather width. A
-// background pixel within reach of both a light and a dark lyric colour takes the clamp of the
-// nearer one, the light one's at equal distance: next to an outlined letter (a downloaded
-// karaoke screen's white or coloured fill inside a black outline) the outline it touches decides,
-// not the fill behind it. Pixels the halo does not reach are returned exactly as bg.
+// Upscaling uses analytical edge-aware anti-aliased reconstruction (Scale2x corner bevels with
+// ink/alpha priority plus sub-pixel straight-edge anti-aliasing, with zero dark fringing on keyed
+// edges). The transparency key is whatever alpha the host asked oscillux_cdg_window_rgba for;
+// keyed (alpha 0) pixels show bg. The halo clamps the relative luminance of bg near lyric pixels:
+// within OSC_CDG_CORE output pixels of an opaque lyric pixel it is held to at most
+// (L + 0.05) / T - 0.05 next to a light colour and at least T (L + 0.05) - 0.05 next to a dark one
+// (T the target times OSC_CDG_MARGIN, which absorbs 8-bit rounding; L the lyric colour's WCAG
+// relative luminance, light when L >= 0.17913, where black and white give equal contrast), so
+// every lyric pixel reaches the target against every background pixel it touches. Beyond the core
+// the clamp fades out over the feather width. A background pixel within reach of both a light and
+// a dark lyric colour takes the clamp of the nearer one, the light one's at equal distance: next to
+// an outlined letter (a downloaded karaoke screen's white or coloured fill inside a black outline)
+// the outline it touches decides, not the fill behind it. Pixels the halo does not reach are
+// returned exactly as bg.
 
 const int OSC_CDG_WINDOW_W = 288;
 const int OSC_CDG_WINDOW_H = 192;
@@ -74,21 +76,93 @@ bool oscCdgInside(ivec2 cell) {
   return cell.x >= 0 && cell.y >= 0 && cell.x < OSC_CDG_WINDOW_W && cell.y < OSC_CDG_WINDOW_H;
 }
 
+vec4 oscCdgFetchClamped(ivec2 cell) {
+  return oscCdgInside(cell) ? OSC_CDG_FETCH(cell) : vec4(0.0);
+}
+
+bool oscCdgSame(vec4 a, vec4 b) {
+  if (a.a <= 0.004 && b.a <= 0.004) return true;
+  return dot(abs(a - b), vec4(1.0)) < 0.015;
+}
+
+float oscCdgPriority(vec4 c) {
+  if (c.a <= 0.004) return 0.0;
+  return 1.0 + dot(c.rgb, vec3(0.299, 0.587, 0.114));
+}
+
+// Blend from `a` to `b` by `t` in [0, 1] without dark-fringing transparent boundaries.
+vec4 oscCdgBlendEdge(vec4 a, vec4 b, float t) {
+  if (t <= 0.0) return a;
+  if (t >= 1.0) return b;
+  if (a.a <= 0.004 && b.a <= 0.004) return vec4(0.0);
+  if (a.a <= 0.004) return vec4(b.rgb, b.a * t);
+  if (b.a <= 0.004) return vec4(a.rgb, a.a * (1.0 - t));
+  return mix(a, b, t);
+}
+
+// Edge-aware sub-pixel sampling of the 288 x 192 CD+G window at continuous cell coordinate `uvCell`.
+vec4 oscCdgSample(vec2 uvCell, vec2 scale) {
+  ivec2 cell = ivec2(floor(uvCell));
+  if (!oscCdgInside(cell)) return vec4(0.0);
+  vec4 c = OSC_CDG_FETCH(cell);
+  vec2 f = fract(uvCell);
+  int isx = f.x < 0.5 ? -1 : 1;
+  int isy = f.y < 0.5 ? -1 : 1;
+  vec4 h = oscCdgFetchClamped(cell + ivec2(isx, 0));
+  vec4 v = oscCdgFetchClamped(cell + ivec2(0, isy));
+  bool diffH = !oscCdgSame(c, h);
+  bool diffV = !oscCdgSame(c, v);
+  if (!diffH && !diffV) return c;
+
+  // Sub-pixel AA half-width in cell units: ~0.68 output pixels total ramp width so strokes look
+  // crisp and smooth while interior-adjacent edges retain full-alpha pixels for contrast checks.
+  float pxScale = max(min(scale.x, scale.y), 1.0);
+  float aa = 0.34 / pxScale;
+  float ax = abs(f.x - 0.5);
+  float ay = abs(f.y - 0.5);
+
+  if (diffH && diffV && oscCdgSame(h, v)) {
+    vec4 ho = oscCdgFetchClamped(cell + ivec2(-isx, 0));
+    vec4 vo = oscCdgFetchClamped(cell + ivec2(0, -isy));
+    vec4 d = oscCdgFetchClamped(cell + ivec2(isx, isy));
+    if (!oscCdgSame(h, ho) && !oscCdgSame(v, vo) && (!oscCdgSame(d, c) || oscCdgPriority(h) > oscCdgPriority(c))) {
+      float sd = (ax + ay - 0.5) * 0.70710678;
+      float t = smoothstep(-aa, aa, sd);
+      return oscCdgBlendEdge(c, h, t);
+    }
+  }
+
+  float tx = diffH ? smoothstep(0.5 - aa, 0.5 + aa, ax) : 0.0;
+  float ty = diffV ? smoothstep(0.5 - aa, 0.5 + aa, ay) : 0.0;
+  if (tx <= 0.0 && ty <= 0.0) return c;
+  if (tx >= ty) return oscCdgBlendEdge(c, h, tx);
+  return oscCdgBlendEdge(c, v, ty);
+}
+
 vec4 oscCdgComposite(vec3 bg, vec2 frag, vec2 outSize, vec4 place, vec4 halo) {
   vec4 pl = oscCdgPlacement(outSize, place);
   vec2 origin = pl.xy;
   vec2 scale = pl.zw;
-  ivec2 cell = ivec2(floor((frag - origin) / scale));
-  vec4 lyric = oscCdgInside(cell) ? OSC_CDG_FETCH(cell) : vec4(0.0);
+  vec2 uvCell = (frag - origin) / scale;
+  ivec2 cell = ivec2(floor(uvCell));
   vec3 back = clamp(bg, 0.0, 1.0);
+  if (cell.x < -OSC_CDG_HALO_CELLS || cell.y < -OSC_CDG_HALO_CELLS
+    || cell.x >= OSC_CDG_WINDOW_W + OSC_CDG_HALO_CELLS
+    || cell.y >= OSC_CDG_WINDOW_H + OSC_CDG_HALO_CELLS) {
+    return vec4(back, 0.0);
+  }
+  vec4 lyric = oscCdgSample(uvCell, scale);
   if (halo.z > 0.5 && lyric.a < 1.0) {
     float target = max(halo.x, 1.0) * OSC_CDG_MARGIN;
+    float core = max(OSC_CDG_CORE, 0.28 * min(scale.x, scale.y));
     float reach = float(OSC_CDG_HALO_CELLS) * min(scale.x, scale.y);
-    float feather = clamp(halo.y, 0.0, max(reach - OSC_CDG_CORE, 0.0));
+    float feather = clamp(halo.y, 0.0, max(reach - core, 0.0));
     float lo = 0.0;
     float hi = 1.0;
     float nearLight = 1e9;
     float nearDark = 1e9;
+    float shadow = 0.0;
+    vec2 shadowShift = scale * 0.45;
     for (int dy = -OSC_CDG_HALO_CELLS; dy <= OSC_CDG_HALO_CELLS; dy++) {
       for (int dx = -OSC_CDG_HALO_CELLS; dx <= OSC_CDG_HALO_CELLS; dx++) {
         ivec2 n = cell + ivec2(dx, dy);
@@ -97,9 +171,12 @@ vec4 oscCdgComposite(vec3 bg, vec2 frag, vec2 outSize, vec4 place, vec4 halo) {
         if (t.a <= 0.0) continue;
         vec2 rmin = origin + vec2(n) * scale;
         float d = length(max(max(rmin - frag, frag - (rmin + scale)), vec2(0.0)));
-        float w = d <= OSC_CDG_CORE ? 1.0
-          : feather > 0.0 ? 1.0 - smoothstep(OSC_CDG_CORE, OSC_CDG_CORE + feather, d) : 0.0;
+        float w = d <= core ? 1.0
+          : feather > 0.0 ? 1.0 - smoothstep(core, core + feather, d) : 0.0;
         w *= t.a;
+        float ds = length(max(max((rmin + shadowShift) - frag, frag - (rmin + shadowShift + scale)), vec2(0.0)));
+        float sw = 1.0 - smoothstep(0.0, max(1.5, min(scale.x, scale.y) * 0.75), ds);
+        shadow = max(shadow, sw * t.a);
         float l = oscCdgLuminance(t.rgb);
         if (l >= OSC_CDG_LIGHT) {
           hi = min(hi, mix(1.0, max((l + 0.05) / target - 0.05, 0.0), w));
@@ -112,10 +189,11 @@ vec4 oscCdgComposite(vec3 bg, vec2 frag, vec2 outSize, vec4 place, vec4 halo) {
     }
     if (nearDark < nearLight) hi = max(hi, lo);
     else lo = min(lo, hi);
-    vec3 lin = oscCdgLinear(back);
+    vec3 lin = oscCdgLinear(back) * (1.0 - 0.28 * shadow);
     float y = dot(lin, vec3(0.2126, 0.7152, 0.0722));
-    if (y > hi) back = oscCdgEncode(lin * (hi / y));
+    if (y > hi) back = oscCdgEncode(y > 0.0 ? lin * (hi / y) : vec3(hi));
     else if (y < lo) back = oscCdgEncode(mix(lin, vec3(1.0), (lo - y) / (1.0 - y)));
+    else if (shadow > 0.0) back = oscCdgEncode(lin);
   }
   return vec4(mix(back, lyric.rgb, lyric.a), lyric.a);
 }
