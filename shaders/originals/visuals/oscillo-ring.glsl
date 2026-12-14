@@ -558,7 +558,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // ---- beat clock and the painting state ----
     float bc = u.beatCount + saturate(u.beatPhase);
     float bph = saturate(u.beatPhase);
-    float kick = sin(3.14159265 * bph) * sin(3.14159265 * bph);
+    float kick = u.beat;
     float warmBeat = mod(floor(u.beatCount), 2.0) < 0.5 ? 1.0 : 0.0;
     S.n = osSteps(7.0, 12.0, detail);
     S.nR = float(S.n);
@@ -568,11 +568,11 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     S.O = O;
     S.t = t;
     float swing = mix(0.4, 1.7, u.param1);
-    S.sw = swing * vec4(S.sb[1] + 0.25, S.sb[3] + 0.15, S.sb[5] + 0.1, S.sb[7] + 0.1 * lv) * 0.7;
+    S.sw = swing * vec4(S.sb[1] + 0.25, S.sb[3] + 0.15, S.sb[5] + 0.1, S.sb[7] + 0.1 * lv) * (0.7 + 0.16 * kick);
     S.wob = dot(S.sw, vec4(0.10, 0.07, 0.045, 0.03));
     S.zc = orProj(cam, O).z;
     S.pix = 2.0 / u.resolution.y;
-    S.coolKick = (1.0 - warmBeat) * kick * (0.02 + 0.01 * u.level);
+    S.coolKick = kick * (0.28 + 0.18 * u.bassImpact);
     int iters = detail > 0.5 ? 2 : 1;
     float lift = 0.55 + 0.1 * saturate(u.level);
 
@@ -599,7 +599,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float sparkPow = mix(0.0, 1.4, u.param2) * (0.18 + 0.06 * u.level);
     vec3 warmLit = mix(vec3(1.0, 0.45, 0.1), P.c4, 0.3);
     float wAge = bc - 2.0 * floor(u.beatCount * 0.5);
-    float warmGlow = (0.2 + 0.08 * (0.5 - 0.5 * cos(3.14159265 * wAge))) * sparkPow;
+    float warmGlow = (0.2 + 0.35 * kick) * sparkPow;
     vec3 cLight = coolAvg * (2.2 + 1.5 * lift + 1.0 * S.coolKick) + warmLit * 3.0 * warmGlow;
     vec4 colm = orColumns(ro, rd, O, cLight, hPos[0], hCol[0] * 2.0, hPos[1], hCol[1] * 2.0);
     float tFl = rd.y < -0.002 ? -ro.y / rd.y : 1e4;

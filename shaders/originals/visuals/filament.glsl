@@ -284,14 +284,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float aperture = 0.055;
 
     // ---- the string's state: the coil's axis ----
-    float pluck = 0.38 * 0.62;
-    float bow = 0.015 + 0.01 * u.level;
+    float pluck = 0.38 * (0.62 + 0.45 * u.bassImpact);
+    float bow = 0.015 + 0.01 * u.level + 0.045 * u.beat;
     vec4 bw0, bw1;
     flBands(u, bw0, bw1);
     // the shape and heat read the bands smoothed toward the level, so no
     // single bin can jerk the bright wire from frame to frame
-    bw0 = mix(vec4(0.4 + 0.08 * u.level), bw0, 0.06);
-    bw1 = mix(vec4(0.4 + 0.08 * u.level), bw1, 0.06);
+    bw0 = mix(vec4(0.4 + 0.08 * u.level), bw0, 0.25);
+    bw1 = mix(vec4(0.4 + 0.08 * u.level), bw1, 0.25);
     vec4 y0, y1, z0, z1, e0, e1;
     flCoefs(u, bw0, bw1, tension, pluck, 0.0, y0, y1, z0, z1, e0, e1);
     float sp = 0.25 + 0.5 * hash11(bn + 3.0);
@@ -299,7 +299,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float kinkB = abs(sp - bp * 0.9);
     kinkA = kinkA > 1.0 ? 2.0 - kinkA : kinkA;
     float kinkAmp = 0.0045 * smoothstep
-(0.0, 0.3, bp) * exp(-2.0 * bp) * (0.8 + 0.2 * u.level);
+(0.0, 0.3, bp) * exp(-2.0 * bp) * (0.8 + 0.2 * u.level) + 0.016 * u.beat;
     vec3 kink = vec3(kinkA, kinkB, kinkAmp);
 
     // ---- colours ----
@@ -310,10 +310,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 cHi = flPal(P, 0.999);
     vec3 amber = vec3(1.0, 0.52, 0.16);
     // the beat accent alternates cool and warm, easing out over the beat
-    float acc = 0.05 * exp(-1.5 * bp);
+    float acc = 0.05 * exp(-1.5 * bp) + 0.35 * u.beat;
     vec3 cAcc = mix(cCool * 1.4 + 0.1, amber * 1.3, odd);
     // a steady base heat that the level warms only slightly
-    float heat0 = heatAmt * (0.43 + 0.04 * u.level);
+    float heat0 = heatAmt * (0.43 + 0.04 * u.level + 0.04 * u.beat);
 
     // ---- glass tube: where the ray meets it, for the reflections at the end ----
     float gA = rd.y * rd.y + rd.z * rd.z;
@@ -446,7 +446,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // ---- pluck sparks: tungsten glints thrown off the pluck point ----
     int nspk = osSteps(4.0, 10.0, detail);
-    float spkLife = (1.0 - bp) * (1.0 - bp) * 0.05 * (0.5 + 0.5 * u.level);
+    float spkLife = (1.0 - bp) * (1.0 - bp) * (0.05 + 0.18 * u.onset) * (0.5 + 0.5 * u.level);
 
     vec3 sp0 = flPoint(sp, y0, y1, z0, z1, bow, kink);
     vec3 cPkA = flHeat(1.05, tint) * 0.9;

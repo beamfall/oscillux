@@ -111,7 +111,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float bp = saturate(u.beatPhase);
     float beats = mod(u.beatCount, 512.0) + bp;
     float lev = saturate(u.level);
-    float bass = 0.0;
+    float bass = u.bassImpact;
 
     // palette read once at fixed stops, blended locally
     vec3 cA = ltPalStill(0.02, u);
@@ -197,9 +197,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // light level: one spectrum band per fixture, and a chase down the
         // shaft that hits the next fixture on every beat
         float bl = bandAt(u, fract(0.08 + hs * 0.8));
-        float chase = (mod(seg - fixture, 4.0) < 0.5 ? 1.0 : 0.0) * sin(3.14159265 * bp) * sin(3.14159265 * bp) * (0.03 + 0.02 * lev);
-        float lvl = 0.35 + 0.25 * lev + 0.05 * bl + chase;
-        vec3 sc = mix(ltWarm(hue + 0.13 * hs, cA, cB, cC), cool, fanM);
+        float chase = (mod(seg - fixture, 4.0) < 0.5 ? 1.0 : 0.0) * (0.28 * u.beat);
+        float lvl = 0.35 + 0.25 * lev + 0.12 * bl + chase + 0.12 * u.beat;
+        vec3 sc0 = mix(ltWarm(hue + 0.13 * hs, cA, cB, cC), cool, fanM);
+        vec3 sc = mix(sc0, atLuma(mix(cool, cB, fanM), max(luma(sc0), 1e-4)), 0.4 * u.beat);
 
         // ---- the plane in the haze ----
         float den = dot(rd, N);
@@ -288,7 +289,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float corner = mod(hit.y + (s > 0.0 ? 1.0 : 0.0), sides);
     float rb = bandAt(u, fract(corner * 0.13 + 0.1));
     float pulse = 0.75 + 0.25 * sin(h.z * 0.7 - tt * 0.4 + corner * 1.7);
-    col += cool * (rail * 0.3 + exp(-ec * 14.0) * 0.03) * railGlow * (0.6 + 0.3 * lev + 0.06 * rb) * pulse;
+    col += cool * (rail * 0.3 + exp(-ec * 14.0) * 0.03) * railGlow * (0.6 + 0.3 * lev + 0.12 * rb + 0.25 * u.beat) * pulse;
 
     // depth haze toward a deep throat
     col *= exp(-t * fogK);
@@ -302,7 +303,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 qs = ro.xy + rd.xy * ts;
         float dwS = max(ltInside(qs, sides), 0.0);
         float smS = vnoise(qs * 2.2 + vec2(smokeT, beats));
-        float fade = sin(3.14159265 * bp) * (0.04 + 0.04 * lev + bass) * smoothstep(0.8, 4.0, ts);
+        float fade = exp(-bp * 3.0) * (0.04 + 0.04 * lev + 0.14 * bass + 0.18 * u.beat) * smoothstep(0.8, 4.0, ts);
         col += mix(cB, cA, 0.62) * (exp(-dwS * 20.0) * 2.2 + exp(-dwS * 3.0) * 0.25 * smS) * fade * exp(-ts * fogK);
     }
 

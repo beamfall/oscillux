@@ -209,9 +209,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // minor contours stay in one warm palette family; index contours and the
     // beat's survey pulse carry the complementary accent
     vec3 minorCol = PTPAL(fract(ci * 0.37) * 0.22 + 0.05 + hueOff);
-    vec3 lineCol = mix(minorCol * (0.45 + 0.3 * u.level + 0.12 * bnd), accent * (1.0 + 0.3 * u.level + 0.15 * bnd), isIdx);
+    vec3 lineCol = mix(mix(minorCol * (0.45 + 0.3 * u.level + 0.12 * bnd), accent * (1.0 + 0.3 * u.level + 0.15 * bnd), isIdx), atLuma(accent, max(luma(mix(minorCol * (0.45 + 0.3 * u.level + 0.12 * bnd), accent * (1.0 + 0.3 * u.level + 0.15 * bnd), isIdx)), 1e-4)), 0.45 * u.beat);
     vec3 pulseCol = accent * 1.4;
-    vec3 glowC = (lineCol + pulseCol * 1.2 * pulse) * line * (0.8 + 0.2 * u.level)
+    vec3 glowC = (lineCol + pulseCol * 1.2 * pulse) * line * (0.8 + 0.2 * u.level + 0.45 * u.beat)
                + pulseCol * pulse * 0.03;
 
     if (!hit && !onWater) {
@@ -252,7 +252,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     if (hit || onWater) col = mix(col, fogCol, fogAmt);
     // the horizon breathes with the bass
-    col += mix(PTPAL(0.4 + hueOff), PTPAL(0.08 + hueOff), 0.65) * exp(-abs(rd.y + 0.02) * 30.0) * (0.06 + 0.04 * u.level);
+    col += mix(PTPAL(0.4 + hueOff), PTPAL(0.08 + hueOff), 0.65) * exp(-abs(rd.y + 0.02) * 30.0) * (0.06 + 0.04 * u.level + 0.08 * u.beat);
     col *= 0.45 + 0.55 * (1.0 - smoothstep(0.6, 2.2, length(p)));
     return col; // LINEAR HDR — post chain tonemaps
 }

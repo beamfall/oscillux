@@ -133,7 +133,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float wOld = 1.0 - xf;
 
     float th = 6.2831853 * fract(wr.x);
-    float ringAmp = 0.0012 * (0.6 + 0.4 * u.sensitivity);
+    float ringAmp = 0.016 * (0.6 + 0.4 * u.sensitivity);
     // a fixed figure size: the level never breathes the strokes across the face
     vec3 amp = vec3(0.94, 0.93, 0.7) * vec3(PS_W * 0.50, PS_H * 0.46, 0.70);
     // slow tumble of the figure
@@ -308,7 +308,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // phosphor emission is purer than the palette's display mix
     core = max(mix(vec3(luma(core)), core, 1.3), 0.0);
     halo = max(mix(vec3(luma(halo)), halo, 1.3), 0.0);
-    float energy = 1.15 + 0.08 * u.level;
+    float energy = 1.15 + 0.08 * u.level + 0.20 * u.beat;
 
     // a faint aperture grille that only shows where the phosphor is lit
     vec2 mg = sp * vec2(260.0, 150.0);
@@ -320,7 +320,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // the write head: a white-hot spot with a thin anamorphic flare
     // (one on each figure while they dissolve)
-    float hotHead = 0.6 + 0.06 * u.level;
+    float hotHead = 0.6 + 0.06 * u.level + 0.55 * u.beat;
 
 
     for (int fig = 0; fig < 2; fig++) {

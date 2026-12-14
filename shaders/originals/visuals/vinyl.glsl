@@ -151,8 +151,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 trace = vyPalSteady(0.25, u);
     // small highlights (stylus, strobe dots, label ring) pulse on a smooth beat swell
     float bp = saturate(u.beatPhase);
-    float bSw = smoothstep(0.0, 0.3, bp) * (1.0 - bp) * (1.0 - bp) * 2.0;
-    float pulse = 0.4 * u.level + 0.15 * bSw;
+    float bSw = u.beat;
+    float pulse = 0.4 * u.level + 0.40 * bSw;
 
     // ---- camera: a low macro drift on a slow, steady clock ----
     float fl = mod(u.time, 36000.0) * 0.8;
@@ -314,9 +314,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             // grating colour: hue walks with the offset from the streak's core
             vec3 kc = vyPal(P, 0.62 + 0.3 * clamp(tk * 8.0, -1.0, 1.0));
             kc = mix(kc, vec3(1.0, 0.94, 0.88), ak * ak * 0.6);
+            kc = mix(kc, atLuma(teal, max(luma(kc), 1e-4)), 0.35 * bSw);
             vec3 rc = vyPal(P, 0.2 + 0.12 * fBin);
             // the key light swells softly on each beat
-            float kick = 1.2;
+            float kick = 1.2 + 0.75 * bSw;
             col = kc * (ak * 1.2 + akw * 0.06) * specMul * (1.2 + 1.0 * lvl) * level * kick;
             col += rc * ar * specMul * (0.8 + 0.8 * lvl) * level;
             col += teal * ao * specMul * (0.8 + 0.3 * u.level + 0.5 * lvl) * level;
@@ -343,7 +344,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             // each beat a faint teal wave runs out through the grooves from the label,
             // brightest as it leaves
             float wr = VY_LABEL + (1.0 - VY_LABEL) * (1.0 - (1.0 - bp) * (1.0 - bp));
-            float wv = exp(-(r - wr) * (r - wr) * 900.0) * (1.0 - bp) * 0.12;
+            float wv = exp(-(r - wr) * (r - wr) * 900.0) * (1.0 - bp) * 0.08;
             col += teal * wv * (0.35 + 0.65 * micro) * (0.3 + 0.35 * u.level) * (1.0 - polish);
 
             // playing groove: the stylus line glows on the beat

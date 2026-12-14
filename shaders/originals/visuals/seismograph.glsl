@@ -170,8 +170,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // Quake: epicentre 22 ahead of the camera; the ring runs out with the beat,
     // swelling in and dying away so no line jumps when the next one starts.
     float age = saturate(u.beatPhase);
-    float qe = smoothstep(0.0, 0.25, age) * (1.0 - age) * (1.0 - age) * 1.75;
-    float qa = (0.005 + 0.002 * lev) * qe;
+    float qe = exp(-age * 3.5) * (0.5 + 0.9 * u.beat);
+    float qa = (0.04 + 0.06 * u.bassImpact) * qe;
     vec4 q = vec4(1.0 + 9.0 * age, qa, 0.0, 0.0);
     float zEpi = z + 22.0;
 
@@ -235,12 +235,12 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float qlit = exp(-qr * qr * 0.25) * qe;
         // the ring recolours the line it passes at about the line's own
         // brightness, so the wave reads as a hue sweep rather than a flash
-        vec3 qc = quakeCol * (dot(lc, vec3(0.2126, 0.7152, 0.0722)) / max(dot(quakeCol, vec3(0.2126, 0.7152, 0.0722)), 1e-3));
-        lc = mix(lc, qc, 0.25 * smoothstep(0.15, 0.7, qlit));
+        vec3 qc = atLuma(quakeCol, max(luma(lc), 1e-4));
+        lc = mix(lc, qc, saturate(0.25 * smoothstep(0.15, 0.7, qlit) + 0.4 * u.beat));
         // Pen heads: ink pulses creep outward along every line, slow and
         // soft enough that a field of them never blinks.
         float pen = pow(0.5 + 0.5 * sin(abs(x) * 0.7 - tm * 0.3 + hash11(kk) * 6.28), 6.0);
-        lc *= 1.0 + 0.08 * pen * (1.0 - 0.5 * heat);
+        lc *= 1.0 + 0.08 * pen * (1.0 - 0.5 * heat) + 0.22 * u.beat;
         float halo = exp(-abs(d) * (14.0 / bleed)) * 0.035 * bleed;
         acc += lc * vis * fog * (line * 2.2 + halo);
         if (d < 0.0) {

@@ -134,8 +134,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float hueOff = mod(bc, 128.0) / 128.0;
     // a swell that rises and falls within the beat: zero on the kick, so
     // nothing large jumps on the downbeat
-    float kick = sin(3.14159265 * saturate(u.beatPhase));
-    kick *= kick;
+    float kick = u.beat;
+    // gentle beat swell
     vec3 pc0 = plPalStill(0.04, u);
     vec3 pc1 = plPalStill(0.26, u);
     vec3 pc2 = plPalStill(0.80, u);
@@ -158,7 +158,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // lens placement: large, slow drift, gentle breathing with the level
     vec2 lc = vec2(0.10 * sin(t * 0.09), 0.05 * sin(t * 0.13 + 1.3));
-    float R = 0.88 + 0.015 * sin(t * 0.21) + 0.004 * u.level;
+    float R = 0.88 + 0.015 * sin(t * 0.21) + 0.004 * u.level + 0.018 * kick;
     vec2 q = (p - lc) / R;
     float r = length(q);
 
@@ -173,7 +173,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 caus = vec3(1.0, 0.25, 0.08) * exp(-sq((cr - 0.035) * 38.0))
               + accent * 1.3 * exp(-sq(cr * 38.0))
               + vec3(0.35, 0.15, 1.0) * exp(-sq((cr + 0.035) * 38.0));
-    col += caus * cmask * (0.42 + 0.06 * u.level + 0.02 * u.level * kick);
+    col += caus * cmask * (0.42 + 0.06 * u.level + 0.35 * kick);
 
     float inside = aaFill(r - 1.0);
     if (inside > 0.0) {
@@ -268,7 +268,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // thick edge: the glass bends the backdrop inward and darkens
         vec3 edgeView = plPhoto(clamp(uv - q * 0.18 * rimB, 0.0, 1.0), u);
         vec3 lensCol = mix(glass, luma(edgeView * edgeView) * PLPAL(hueOff + 0.02) * 0.5, rimB * rimB);
-        lensCol += mix(PLPAL(hueOff + 0.26 + 0.12 * sin(a * 0.5)), accent, 0.85) * pow(rimB, 8.0) * (1.0 + 0.1 * kick * u.level);
+        lensCol += mix(PLPAL(hueOff + 0.26 + 0.12 * sin(a * 0.5)), accent, 0.85) * pow(rimB, 8.0) * (1.0 + 0.45 * kick);
 
         // softbox reflection on the dome, up and to the left
         vec3 rv = reflect(vec3(0.0, 0.0, -1.0), nS);
@@ -281,17 +281,16 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec3 hv2 = normalize(vec3(0.6, 0.45, 0.66) + vec3(0.0, 0.0, 1.0));
         float g = pow(saturate(dot(n, hv)), 180.0);
         float g2 = pow(saturate(dot(n, hv2)), 120.0);
-        lensCol += peakWhite(PLPAL(hk + 0.1), 0.6) * 1.6 * g * glints * (0.5 + 0.08 * u.level);
-        lensCol += PLPAL(hueOff + 0.85) * 1.6 * g2 * glints * (0.45 + 0.08 * u.level);
+        lensCol += peakWhite(PLPAL(hk + 0.1), 0.6) * 1.6 * g * glints * (0.5 + 0.08 * u.level + 0.45 * kick);
+        lensCol += PLPAL(hueOff + 0.85) * 1.6 * g2 * glints * (0.45 + 0.08 * u.level + 0.45 * kick);
 
-        // borders: spectral seams, brighter as each beat's ring passes; the
-        // dispersed violet and blue are the accent against the palette pair
+        // borders: spectral seams, brighter on each beat
         float ringR = saturate(u.beatPhase) * 1.2;
         float ring = exp(-sq((r - ringR) / 0.10)) * (1.0 - saturate(u.beatPhase));
         float seamL = exp(-edge * 260.0) + 0.45 * fold * exp(-sector2 * 480.0);
         vec3 seamC = mix(PLPAL((h1 < 0.5 ? 0.26 : 0.80) + 0.1 * h2 + hueOff),
                          plSpectrum(fract(0.55 + 0.4 * h2 + 2.0 * hueOff)) * 1.2, 0.5) * 1.5;
-        lensCol += seamC * seamL * glints * (0.38 + 0.06 * u.level + 0.05 * ring + 0.1 * chase) * (1.0 - rimB);
+        lensCol += seamC * seamL * glints * (0.38 + 0.06 * u.level + 0.05 * ring + 0.1 * chase + 0.45 * kick) * (1.0 - rimB);
         lensCol += vec3(1.5) * seamL * (g + g2) * glints;
 
         // twinkling star sparkles on a few shards, brighter with the treble
@@ -306,7 +305,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         }
 
         // a hairline of light where the glass meets the air
-        lensCol += mix(vec3(1.7), accent * 2.0, 0.6) * exp(-(1.0 - r) * 220.0) * 0.45;
+        lensCol += mix(vec3(1.7), accent * 2.0, 0.6) * exp(-(1.0 - r) * 220.0) * (0.45 + 0.45 * kick);
 
         // coloured gels: cool from the upper left, warm from the lower right
         vec3 gel = mix(PLPAL(hueOff + 0.26), PLPAL(hueOff + 0.80), smoothstep(-0.9, 0.9, q.x + 0.6 * q.y));

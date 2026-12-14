@@ -107,7 +107,7 @@ SjPose sjPose(float t, float amt, float beat, float male, float mirror, vec2 rea
     float sway = mirror * sign(cs) * pow(abs(cs), 0.7);
     float cl = sin(1.5707963 * (t - 0.45));
     float hx = 0.08 * amt * sway * (1.0 - 0.4 * P.turn);
-    P.dy = 0.03 * amt * (0.5 + 0.5 * cos(6.2831853 * t)) + 0.03 * beat * amt;
+    P.dy = 0.018 * amt * (0.5 + 0.5 * cos(6.2831853 * t));
     P.hip = vec2(hx + 0.02 * c, 0.93 - P.dy);
     P.chest = vec2(-0.45 * 0.08 * amt * mirror * sign(cl) * pow(abs(cl), 0.7) * (1.0 - 0.4 * P.turn) + 0.05 * c, 1.30 - 0.85 * P.dy);
     // leaning in, the head comes forward and tips toward the other's
@@ -264,11 +264,6 @@ float sjCouple(vec2 q, SjPose W, SjPose M, vec2 herO, vec2 hisO, float c) {
     return osSmin(dw, dm, 0.01 + 0.08 * c * c);
 }
 
-// A palette colour brought to one brightness, so the paper is as bright in teal as in amber.
-vec3 sjEven(vec3 c) {
-    return c * clamp(0.3 / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3), 0.5, 2.5);
-}
-
 vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 sp = centered(uv, u.resolution);
     sp.y = -sp.y;
@@ -283,7 +278,6 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // through each bar they drift together, closest on the downbeat, and part again
     float a = mod(t, 4.0);
     float c = max(smoothstep(1.8, 4.0, a), 1.0 - smoothstep(0.0, 1.4, a));
-    c = saturate(c + 0.15 * u.downbeat * exp(-ph * 3.0));
     float sep = mix(0.95, 0.31, c);
     float hs = SJ_SC * SJ_HIM;
     vec2 herO = vec2(-0.5 * sep, SJ_FLOOR), hisO = vec2(0.5 * sep, SJ_FLOOR);
@@ -295,32 +289,32 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float block = floor(t / 8.0);
     float lf = smoothstep(0.0, 1.5, mod(t, 8.0));
     float hA = fract(0.08 + 0.382 * (block - 1.0)), hB = fract(0.08 + 0.382 * block);
-    vec3 warm = mix(sjEven(palVisual(hA, u)), sjEven(palVisual(hB, u)), lf);
-    vec3 cool = mix(sjEven(palVisual(fract(hA + 0.5), u)), sjEven(palVisual(fract(hB + 0.5), u)), lf);
+    vec3 warm = mix(atLuma(palVisual(hA, u), 0.3), atLuma(palVisual(hB, u), 0.3), lf);
+    vec3 warmAcc = mix(atLuma(palVisual(fract(hA + 0.28), u), 0.3), atLuma(palVisual(fract(hB + 0.28), u), 0.3), lf);
+    vec3 warmBeat = mix(warm, warmAcc, 0.7 * kick);
+    vec3 cool = mix(atLuma(palVisual(fract(hA + 0.5), u), 0.3), atLuma(palVisual(fract(hB + 0.5), u), 0.3), lf);
     vec3 deep = palVisual(0.1, u);
-    float flame = 1.0 + 0.07 * sin(u.time * 23.0 + 3.0 * sin(u.time * 7.0)) * (0.4 + u.mid);
-    float pump = (0.5 + 0.8 * kick) * glow * flame;
+    float flame = 1.0 + 0.02 * sin(u.time * 5.0 + 2.0 * sin(u.time * 2.0)) * (0.4 + u.mid);
+    float pump = 0.88 * glow * flame;
 
-    // the lantern swells on the kick: the shadows swell from it and their edges harden
+    // the lantern sways gently; the shadows move with the dance and the light shifts hue on the kick
     vec2 lc = vec2(0.04 * sin(t * 0.7853982), 0.12);
-    float grow = 1.0 + 0.07 * kick;
-    float pen = mix(0.045, 0.015, saturate(kick * 1.2));
-    float sh1 = 1.0 - smoothstep(-pen, pen, sjCouple(lc + (sp - lc) / grow, W, M, herO, hisO, c));
+    float sh1 = 1.0 - smoothstep(-0.095, 0.095, sjCouple(sp, W, M, herO, hisO, c));
     // the second light, off to the left, throws a softer shadow a little to the right
     vec2 l2 = vec2(-1.1, 0.4);
     float sh2 = 0.0;
-    if (detail > 0.3) sh2 = 1.0 - smoothstep(-0.09, 0.09, sjCouple(l2 + (sp - vec2(0.14, -0.01) - l2) / 1.03, W, M, herO, hisO, c));
+    if (detail > 0.3) sh2 = 1.0 - smoothstep(-0.12, 0.12, sjCouple(l2 + (sp - vec2(0.14, -0.01) - l2) / 1.03, W, M, herO, hisO, c));
 
     // the paper: fibres and pulp that show most where the light comes through
     float fib = fbm(sp * vec2(2.5, 14.0) + 3.7) - 0.5;
     float pulp = vnoise(sp * vec2(70.0, 9.0)) - 0.5;
     float tex = 1.0 + (0.28 * fib + 0.18 * pulp) * grain;
     float r2 = dot(sp - lc, sp - lc);
-    float i1 = (0.25 + 0.9 * exp(-r2 * 0.7)) * pump;
-    float i2 = (0.3 + 0.2 * exp(-dot(sp - l2, sp - l2) * 0.4)) * glow;
-    vec3 col = (warm * i1 * (1.0 - 0.93 * sh1) + cool * i2 * (1.0 - 0.9 * sh2)) * 0.32 * tex;
+    float i1 = (0.36 + 0.60 * exp(-r2 * 0.7)) * pump;
+    float i2 = (0.34 + 0.2 * exp(-dot(sp - l2, sp - l2) * 0.4)) * glow;
+    vec3 col = (warmBeat * i1 * (1.0 - 0.72 * sh1) + cool * i2 * (1.0 - 0.72 * sh2)) * 0.32 * tex;
     // the lantern itself, a soft bright patch through the paper that they eclipse
-    col += warm * exp(-r2 * 9.0) * 0.12 * pump * (1.0 - 0.75 * sh1);
+    col += warmBeat * exp(-r2 * 9.0) * 0.08 * pump * (1.0 - 0.56 * sh1);
     col += deep * 0.01;
 
     // the lattice: dark wood in front of the paper, wider stiles where the panels meet, the

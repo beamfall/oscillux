@@ -114,8 +114,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float swell = mix(0.2, 1.6, u.param1);
     // the shells burn a little hotter just after each beat
     float bp = saturate(u.beatPhase);
-    float bSw = smoothstep(0.0, 0.3, bp) * (1.0 - bp) * (1.0 - bp) * 2.0;
-    float burn = mix(0.5, 1.6, u.param1) * (0.98 + 0.04 * bSw);
+    float bSw = u.beat;
+    float burn = mix(0.5, 1.6, u.param1) * (0.98 + 0.22 * bSw);
     float polish = mix(0.15, 1.0, u.param2);
     float tm = mod(u.time, 600.0);
     // The shells drift steadily outward; the phase wraps at a whole multiple
@@ -136,9 +136,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // Spectrum by shell radius: inner shells bass, middle mids, outer treble.
     float sens = 0.6 + 0.4 * u.sensitivity;
-    float aB = 0.45 + 0.6 * mix(u.level, bandRange(u, 0, 10), 0.1) * sens;
-    float aM = 0.45 + 0.6 * mix(u.level * 0.9, bandRange(u, 10, 32), 0.1) * sens;
-    float aT = 0.45 + 0.65 * mix(u.level * 0.8, bandRange(u, 32, 64), 0.1) * sens;
+    float aB = 0.45 + 0.6 * mix(u.level, bandRange(u, 0, 10), 0.35) * sens + 0.28 * u.bassImpact;
+    float aM = 0.45 + 0.6 * mix(u.level * 0.9, bandRange(u, 10, 32), 0.25) * sens;
+    float aT = 0.45 + 0.65 * mix(u.level * 0.8, bandRange(u, 32, 64), 0.25) * sens;
 
     // Three shell hues: a warm one against two cool ones, each swaying within
     // its family. (The green
@@ -146,12 +146,13 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 hA = ltPalSteady(fract(0.03 + 0.05 * sin(tm * 0.05) ), u);
     vec3 hB = ltPalSteady(0.56 + 0.05 * sin(tm * 0.037 + 1.0), u);
     vec3 hC = ltPalSteady(0.86 + 0.06 * sin(tm * 0.043 + 2.0) , u);
+    hA = mix(hA, atLuma(hB, max(luma(hA), 1e-4)), 0.4 * bSw);
     // The beat shell burns a faint gold, the warm counterpoint to the shells.
     vec3 peak = mix(ltPalSteady(0.62, u), vec3(1.8, 0.7, 0.22), 0.75);
     // The cymatic source at the focus: a white-hot core with a coloured corona.
-    float pulse = 0.95 + 0.08 * bSw;
+    float pulse = 0.95 + 0.28 * bSw;
     vec3 coreCol = mix(ltPalSteady(fract(0.86 + tm * 0.013), u), vec3(1.0, 0.9, 0.95), 0.15) * pulse;
-    float bAmt = 0.07;
+    float bAmt = 0.24;
     // the gold shell leaves the focus at full heat and cools as it races out,
     // so the beat lands when it fires, not when the shell reaches the camera
     vec4 bt = vec4(2.0 + 32.0 * bAge, exp(-bAge * 4.5) * bAmt, 34.0 + 32.0 * bAge, exp(-(bAge + 1.0) * 4.5) * bAmt);

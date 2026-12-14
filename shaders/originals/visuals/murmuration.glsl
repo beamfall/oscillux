@@ -99,7 +99,7 @@ vec3 muSky(vec2 p, float t, int oct, MuPal P, VisualUniforms u) {
     // afterglow: brightest low and toward the set sun on the right
     float sunX = 0.55;
     float side = exp(-abs(p.x - sunX) * 0.9);
-    float warmth = 1.0 + 0.03 * saturate(u.level);
+    float warmth = 1.0 + 0.03 * saturate(u.level) + 0.07 * u.beat;
     vec3 col = mix(mid, dome, smoothstep(0.15, 1.3, h));
     col = mix(col, ember * (0.35 + 0.5 * side) * warmth, exp(-h * 5.0) * 0.85);
     col += glow * exp(-h * 16.0) * (0.6 + 1.9 * side) * warmth;
@@ -165,7 +165,7 @@ vec3 muScene(vec2 p, float t, float tau, int lay, int oct, float px, MuPal P, Vi
     float wavePos = -2.0 + 4.0 * b4;
     float waveAmp = (0.012 + 0.012 * saturate(u.level)) * mix(0.3, 1.2, u.param1);
     vec3 sh3 = muSheet(q, tau, wavePos, waveAmp);
-    vec2 sg = sh3.xy;
+    vec2 sg = sh3.xy + vec2(0.55, -0.35) * u.beat;
     float fold = sh3.z;                          // the narrow bands where the sheet turns edge-on
     float edgeOn = fold;
     float proj = 1.0 + 1.6 * fold;               // birds per area in projection
@@ -181,6 +181,7 @@ vec3 muScene(vec2 p, float t, float tau, int lay, int oct, float px, MuPal P, Vi
     under = max(under, turn);
     float coolMix = 0.5 - 0.5 * cos(3.14159265 * (mod(u.beatCount, 16.0) + saturate(u.beatPhase)) / 8.0);
     vec3 paleC = mix(P.pale, mix(P.mid * 2.2, vec3(0.75, 0.85, 1.0), 0.55), coolMix);
+    paleC = mix(paleC, atLuma(P.gl1, max(luma(paleC), 1e-4)), 0.45 * u.beat);
 
     // the mass: sub-pixel birds as a translucent dark body, densest in folds
     float lowLight = exp(-max(p.y - MU_HY, 0.0) * 2.5);
@@ -193,7 +194,7 @@ vec3 muScene(vec2 p, float t, float tau, int lay, int oct, float px, MuPal P, Vi
     // flapping wings, far ones fine; each layer on its own tilted grid. A
     // fourth, finest layer fills the folds, where the edge-on sheet packs the
     // birds tight in projection.
-    float glintBoost = 0.85 + 0.15 * saturate(u.level);
+    float glintBoost = 0.85 + 0.15 * saturate(u.level) + 0.75 * u.beat;
     for (int k = 0; k < 4; ++k) {
         if (k >= lay) break;
         int L = lay == 1 ? 1 : k;   // a single layer draws the full mid-depth flock
@@ -312,7 +313,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 gc = vec2(p.x * dz * 9.0, dz * 3.0 - t * 0.15);
         float gl = step(0.93, hash21(floor(gc))) * (1.0 - smoothstep(0.0, 0.35, length(fract(gc) - 0.5)));
         col += P.glit * gl * exp(-abs(p.x - 0.55) * 2.5) * exp(-below * 6.0) *
-               (0.7 + 0.3 * saturate(u.level));
+               (0.7 + 0.3 * saturate(u.level) + 0.65 * u.beat);
     }
 
     // reed beds in the foreground corners, black against the water

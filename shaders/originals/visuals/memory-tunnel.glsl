@@ -119,13 +119,13 @@ vec3 mtWall(vec3 pos, float w, float t, vec4 lk, float detail,
     col += mtPal(P, 0.0) * 0.004;
 
     // slim ledge under the print, lit by a spectrum band (eased toward the
-    // level) and swelling softly just after each beat
+    // level) and swelling on each beat
     float ledge = (1.0 - smoothstep(0.0, 0.012 + fp.y * 1.5, abs(y - (MT_PY0 - 0.08))))
                 * step(abs(zr), MT_PW);
-    float bp = saturate(u.beatPhase);
-    float lift = 0.9 + 0.1 * lk.y * smoothstep(0.0, 0.3, bp) * (1.0 - bp) * (1.0 - bp) * 2.0;
-    float lvl = mix(saturate(u.level), band(u, int(mod(row * 5.0 + w * 23.0, 48.0)) + 4), 0.2) * lift;
-    vec3 ledgeCol = mtPal(P, (mod(row + w, 2.0) < 1.0 ? 0.97 : 0.27) + lk.z);
+    float lift = 0.9 + 0.45 * lk.y * u.beat;
+    float lvl = mix(saturate(u.level), band(u, int(mod(row * 5.0 + w * 23.0, 48.0)) + 4), 0.35) * lift;
+    vec3 ledgeCol0 = mtPal(P, (mod(row + w, 2.0) < 1.0 ? 0.97 : 0.27) + lk.z);
+    vec3 ledgeCol = mix(ledgeCol0, atLuma(mtPal(P, 0.55 + lk.z), max(luma(ledgeCol0), 1e-4)), 0.45 * u.beat);
     col += peakWhite(ledgeCol, 0.15) * ledge * (0.5 + 0.8 * lvl);
     // the ledge washes the wall below it in its colour
     col += ledgeCol * exp(-max(MT_PY0 - 0.08 - y, 0.0) * 5.0) * step(y, MT_PY0 - 0.08)
@@ -301,7 +301,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // light at the end of the hall
     float exitDot = saturate(rd.z);
     vec3 exitCol = peakWhite(mtPal(P, 0.75 + acc), 0.3);
-    col += exitCol * (pow(exitDot, 300.0) * 0.6 + pow(exitDot, 30.0) * 0.06) * (0.9 + 0.15 * saturate(u.level));
+    col += exitCol * (pow(exitDot, 300.0) * 0.6 + pow(exitDot, 30.0) * 0.06) * (0.9 + 0.15 * saturate(u.level) + 0.4 * u.beat);
 
     col *= 1.0 - 0.3 * smoothstep(0.9, 2.0, length(p));
     return col; // LINEAR HDR

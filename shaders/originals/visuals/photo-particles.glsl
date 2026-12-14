@@ -148,7 +148,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float pulse = exp(-sq((length(bo) - 2.4 * bph) / 0.18)) * (1.0 - bph);
     // the bead grades its pixel through the palette wheel: dark pixels sink to
     // the deep end, bright ones climb into the lead colours
-    vec3 tintB = PKPAL(hueOff + 0.20 + 0.62 * lum + 0.10 * hb + 0.06 * pulse);
+    vec3 tintB = mix(PKPAL(hueOff + 0.20 + 0.62 * lum + 0.10 * hb + 0.06 * pulse), atLuma(accent, max(luma(PKPAL(hueOff + 0.20 + 0.62 * lum + 0.10 * hb + 0.06 * pulse)), 1e-4)), 0.35 * u.beat);
     vec3 tn = tintB / max(max(tintB.r, max(tintB.g, tintB.b)), 0.05);
     vec3 duoB = tn * tn * lum * (0.15 + 0.85 * lum);
     // the beads keep the photo's own colour; the palette only grades them
@@ -159,7 +159,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     beadCol *= 1.0 + pulse * 0.10;
     beadCol += accent * accent * pulse * 0.04 * lam;
     beadCol = max(mix(vec3(luma(beadCol)), beadCol, 1.7), vec3(0.0));
-    beadCol += mix(vec3(1.1), tintB * 1.6, 0.5) * spec * (0.20 + 0.4 * lum) * (0.8 + 0.2 * u.level);
+    beadCol += mix(vec3(1.1), tintB * 1.6, 0.5) * spec * (0.20 + 0.4 * lum) * (0.8 + 0.2 * u.level + 0.45 * u.beat);
     // a soft light sweep crosses the wall on the flight clock
     float sw = bo.x * 0.55 + bo.y * 0.35 - (mod(dz * 0.06, 7.0) - 3.5);
     float sweep = exp(-sw * sw * 6.0);
@@ -185,7 +185,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     eOut /= max(max(eOut.r, max(eOut.g, eOut.b)), 0.05);
     eOut = mix(eOut * eOut, accent * accent, 0.6);
     vec3 eHot = acc * acc;
-    float eAmp = 0.75 + 0.25 * u.level;
+    float eAmp = 0.75 + 0.25 * u.level + 0.55 * u.beat;
     col += (eOut * eGlow * eGlow * eGlow * 0.32 + eHot * pow(eGlow, 18.0) * 0.55) * eAmp;
 
     // ---- freed particles streaming toward the camera ----
@@ -230,7 +230,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float bandL = bandAt(u, h / max(dens, 1e-3));
         vec3 spec2 = fract(h * 5.7) < 0.22 ? acc : PKPAL(hueOff + 0.38 + 0.42 * fract(h * 2.3) + 0.1 * z);
         spec2 *= spec2 * 1.4;
-        vec3 pcol = mix(src * 1.3, spec2 * (0.5 + luma(src)), 0.25 + 0.45 * chroma) * (0.6 + 0.25 * u.level + 0.25 * bandL);
+        vec3 pcol = mix(src * 1.3, spec2 * (0.5 + luma(src)), 0.25 + 0.45 * chroma) * (0.6 + 0.25 * u.level + 0.25 * bandL + 0.25 * u.beat);
         pcol += mix(vec3(1.0), spec2, 0.5) * 1.2 * smoothstep(rad * 0.45, 0.0, dist) * (1.0 - soft) * 0.4;
         col += pcol * m * fade;
     }

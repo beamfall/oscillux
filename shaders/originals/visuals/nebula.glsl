@@ -123,14 +123,13 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // ionisation wave: every bar it leaves the core, slowing as it spreads
     float bp = saturate(u.beatPhase);
     float b4 = (mod(u.beatCount, 4.0) + bp) * 0.25;
-    // each beat the rims swell and settle on a smooth bell (accents only, never
-    // the whole frame; a sharp kick flare sets large areas flashing)
-    float kick = (0.5 - 0.5 * cos(6.2831853 * bp)) * (0.2 + 0.3 * u.bass);
+    // each beat the rims and core lift gently and recolour toward the core accent
+    float kick = u.beat * (0.4 + 0.6 * u.bassImpact);
     float waveR = 0.04 + 1.5 * (1.0 - (1.0 - b4) * (1.0 - b4));
-    float waveA = (1.0 - b4) * (1.0 - b4) * smoothstep(0.0, 0.25, b4) * (0.45 + 0.25 * u.bass);
+    float waveA = (1.0 - b4) * (1.0 - b4) * smoothstep(0.0, 0.25, b4) * (0.45 + 0.25 * u.bass) + 0.35 * kick;
     float waveW = 0.05 + 0.12 * b4;
 
-    float bassLift = 0.97 + 0.06 * u.bass;
+    float bassLift = 0.97 + 0.06 * u.bass + 0.30 * u.beat;
     vec3 hot = nbPal(P, 0.70);
     vec3 white = peakWhite(hot, 0.75);
     vec3 cyan = nbPal(P, 0.97);
@@ -194,6 +193,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float ion = exp(-r * 3.0) * (1.0 - 0.6 * z);
         vec3 gas = mix(nbPal(P, 0.08 + 0.2 * hash11(id) + 0.1 * rush), warm, 0.55 * smoothstep(0.15, 0.7, lit * facing));
         gas = mix(gas, cyan, saturate(ion * 1.5));
+        gas = mix(gas, atLuma(warm, max(luma(gas), 1e-4)), 0.35 * u.beat);
         vec3 em = gas * glow * (0.025 + 0.9 * lit * (0.3 + 0.9 * facing) + 0.15 * wave * fil) * far;
 
         // 2. dust: crisp, frayed and dark, it swallows the light behind it; its
@@ -203,7 +203,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // a thin burning front at the dust edge that fades into the dust behind it
         float rim = smoothstep(0.0, 0.05, edge) * smoothstep(0.483, 0.505, gx) * exp(-max(gx - 0.505, 0.0) * 60.0) * voids;
         vec3 rimCol = mix(hash11(id + 4.0) < 0.5 ? cyan : warm, white, 0.25 * lit + 0.4 * wave);
-        em += rimCol * rim * (0.05 + 3.2 * lit + 0.4 * wave) * (1.3 + 0.25 * midE + 0.2 * kick) * (0.5 + 0.9 * fil);
+        em += rimCol * rim * (0.05 + 3.2 * lit + 0.4 * wave) * (1.3 + 0.25 * midE + 0.65 * kick) * (0.5 + 0.9 * fil);
         em += nbPal(P, 0.1) * dust * (0.006 + 0.05 * facing * lit);   // faint lit face of the dust
         col = col * (1.0 - dustA) + em * fade * emit;
         float alpha = dustA;
@@ -241,7 +241,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float a = atan2_(pc.y, pc.x) / 6.2831853;
     float spec = bandAtWrapped(u, a + 0.5);
     float sh = vnoise(toC * 5.0 + vec2(t * 0.04, 0.0)) * 0.6 + vnoise(toC * 17.0 - vec2(0.0, t * 0.06)) * 0.4;
-    float shafts = smoothstep(0.55, 0.95, sh) * (0.3 + 1.4 * spec);
+    float shafts = smoothstep(0.55, 0.95, sh) * (0.3 + 1.4 * spec + 0.55 * u.beat);
     col += mix(warm, white, 0.4) * shafts * exp(-r * 2.6) * 0.12 * (1.0 - 0.85 * nearDust) * emit;
 
     return col; // LINEAR HDR — post chain tonemaps

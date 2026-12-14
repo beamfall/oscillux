@@ -433,10 +433,10 @@ GATE_BODY += limiter-check
 # (Apple M2 Max): every visual but HELD_ALLOW within budget. HELD_ALLOW lists visuals still over
 # it, each with the ticket that fixes it; the check fails on an entry that has come within
 # budget, so remove it then. Needs Playwright Chromium.
-HELD_ALLOW := velvet-blinds,shoji-shadows# CORE-3279
+HELD_ALLOW :=
 .PHONY: limiter-hold-check
 limiter-hold-check: tools/shader/node_modules
-	node tools/shader/limiter-red-audit.mjs --audio loud --held-only --max-held 0.05 --max-held-peak 0.20 --allow-held $(HELD_ALLOW) --jobs 4
+	node tools/shader/limiter-red-audit.mjs --audio loud --held-only --max-held 0.05 --max-held-peak 0.20 $(if $(HELD_ALLOW),--allow-held $(HELD_ALLOW)) --jobs 4
 
 GATE_BODY += limiter-hold-check
 

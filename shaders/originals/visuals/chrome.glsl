@@ -35,13 +35,13 @@ vec4 chBody(int i, float ph, VisualUniforms u) {
     float e = saturate(u.level);
     if (i == 0) {
         vec3 c = 0.18 * vec3(sin(ph * 0.13), sin(ph * 0.11 + 1.0), cos(ph * 0.09));
-        return vec4(c, 0.78 * (0.98 + 0.03 * e));
+        return vec4(c, 0.78 * (0.98 + 0.03 * e + 0.015 * u.beat));
     }
     float w = (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0) * (0.16 + 0.035 * fi);
     float a = ph * w + fi * 2.39996;
     float rr = 1.25 + 0.45 * sin(ph * (0.07 + 0.013 * fi) + fi * 1.7);
     vec3 c = vec3(rr * cos(a), 0.55 * sin(ph * (0.09 + 0.02 * fi) + fi * 2.1), rr * sin(a));
-    float r = (0.5 - 0.045 * fi) * (0.97 + 0.05 * e);
+    float r = (0.5 - 0.045 * fi) * (0.97 + 0.05 * e + 0.02 * u.beat);
     return vec4(c, r);
 }
 
@@ -108,19 +108,20 @@ ChRig chRigMake(VisualUniforms u) {
     // beats alternate the accent between warm gold and an icy cool light
     float odd = mod(floor(u.beatCount), 2.0);
     k.acc = mix(c3 * vec3(1.3, 0.95, 0.6) + vec3(0.25, 0.08, 0.0), mix(c4, vec3(0.8, 0.95, 1.0), 0.4) * 1.2, odd);
+    k.k18 = mix(c1, atLuma(k.acc, max(luma(c1), 1e-4)), 0.55 * u.beat);
+    k.k92 = mix(c4, atLuma(c2, max(luma(c4), 1e-4)), 0.55 * u.beat);
     float lv = saturate(u.level);
-    k.e1 = 0.8 + 0.2 * lv + 0.05 * bandRange(u, 0, 8);
-    k.e2 = 0.8 + 0.2 * lv + 0.05 * bandRange(u, 16, 30);
-    k.e3 = 0.8 + 0.2 * lv + 0.05 * bandRange(u, 34, 54);
+    k.e1 = 0.8 + 0.2 * lv + 0.08 * bandRange(u, 0, 8);
+    k.e2 = 0.8 + 0.2 * lv + 0.08 * bandRange(u, 16, 30);
+    k.e3 = 0.8 + 0.2 * lv + 0.08 * bandRange(u, 34, 54);
     float es = 0.5 + 0.3 * lv;
-    k.es0 = es + 0.05 * band(u, 4); k.es1 = es + 0.05 * band(u, 15); k.es2 = es + 0.05 * band(u, 26);
-    k.es3 = es + 0.05 * band(u, 37); k.es4 = es + 0.05 * band(u, 48);
-    k.ringE = 1.5 + 0.15 * lv;
-    k.flE = 0.38 + 0.12 * lv + 0.03 * bandRange(u, 8, 24);
+    k.es0 = es + 0.12 * band(u, 4); k.es1 = es + 0.12 * band(u, 15); k.es2 = es + 0.12 * band(u, 26);
+    k.es3 = es + 0.12 * band(u, 37); k.es4 = es + 0.12 * band(u, 48);
+    k.ringE = 1.5 + 0.15 * lv + 0.10 * u.beat;
+    k.flE = 0.38 + 0.12 * lv + 0.06 * bandRange(u, 8, 24);
     k.beatPh = u.beatPhase;
-    float sw = sin(3.14159265 * saturate(u.beatPhase));
-    k.beatE = 0.03 * (0.5 + 0.5 * lv) * sw * sw;
-    k.pool = 0.8 + 0.3 * lv;
+    k.beatE = 0.04 * (0.5 + 0.5 * lv) * u.beat;
+    k.pool = 0.8 + 0.3 * lv + 0.08 * u.bassImpact;
     k.chase = 0.0;
     return k;
 }
@@ -221,7 +222,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec4 b0 = chBody(0, bt, u), b1 = chBody(1, bt, u), b2 = chBody(2, bt, u), b3 = chBody(3, bt, u);
     vec4 b4 = chBody(4, bt, u), b5 = chBody(5, bt, u);
     vec4 b6 = vec4(1.7 * sin(bt * 0.21), 0.9 * sin(bt * 0.17 + 1.0), 1.4 * cos(bt * 0.21), 0.16);
-    vec4 wob = vec4(bt * 0.55, bt * 0.43, bt * 0.61, 0.030 * (0.8 + 0.3 * saturate(u.level)));
+    vec4 wob = vec4(bt * 0.55, bt * 0.43, bt * 0.61, 0.030 * (0.8 + 0.3 * saturate(u.level) + 0.20 * u.beat));
 
     float orb = ph * 0.035;
     float yaw = orb + 0.3 * sin(orb * 0.6);

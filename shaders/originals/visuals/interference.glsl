@@ -152,14 +152,12 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     tints[0] = mix(ifPalStill(0.15, u), ifPalStill(0.039, u), 0.62);
     tints[1] = ifPalStill(0.44, u);
     tints[2] = ifPalStill(0.8272, u);
-    float swell = sin(3.14159265 * saturate(u.beatPhase));
-    swell *= swell;
-    // the bass orb swells smoothly through each beat (a kick-sharp jump lights
-    // its whole pool at once)
+    float swell = u.beat;
     float lv = saturate(u.level);
-    en[0] = 0.55 + 0.5 * lv + 0.08 * u.bass * swell;
+    en[0] = 0.55 + 0.5 * lv + 0.08 * u.bass + 0.32 * swell;
     en[1] = 0.5 + 0.45 * lv + 0.25 * u.mid;
     en[2] = 0.5 + 0.45 * lv + 0.25 * u.treble;
+    tints[0] = mix(tints[0], atLuma(tints[1], max(luma(tints[0]), 1e-4)), 0.45 * swell);
     for (int i = 0; i < 3; i++) orbs[i] = ifOrb(float(i), drift, t);
     // the triangle of orbs turns slowly about the pool, counter to the camera
     mat2 spin = rot2(-fl.x * 0.012);
@@ -178,8 +176,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float crestAll = 0.0;
         vec3 emit = vec3(0.0);
         float swR = u.beatPhase * 3.0;
-        float swAmp = swell * (0.06 + 0.06 * lv);
-        float swKick = exp(-u.beatPhase * 2.6) * (0.12 + 0.05 * u.bassImpact);
+        float swAmp = 0.16 * swell * (0.4 + 0.6 * lv);
+        float swKick = exp(-u.beatPhase * 2.6) * (0.28 * u.beat + 0.15 * u.bassImpact);
         for (int i = 0; i < 3; i++) {
             float fi = float(i);
             vec2 dv = P.xz - orbs[i].xz;

@@ -261,27 +261,23 @@ float vbBars(float s, float open, float soft) {
     return smoothstep(-soft, soft, 0.5 * open - abs(fract(s) - 0.5));
 }
 
-// A palette colour brought to one brightness, so the room is as bright in blue as in gold.
-vec3 vbEven(vec3 c) {
-    return c * clamp(0.3 / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3), 0.5, 2.5);
-}
-
 // A look: the hues the light takes and what the slats do, held for eight beats. Every
 // look has a new hue; in turn the slats only tilt, alternate two hues, carry a bright
 // band sweeping across them, wash one hue down into the other, or scroll as the blinds
 // rise or drop.
 struct VbLook {
-    vec3 hot, hot2, warm, cool;
+    vec3 hot, hot2, warm, cool, beatHue;
     float sweep, scroll, two, wash;
 };
 
 VbLook vbLook(float k, VisualUniforms u) {
     VbLook L;
     float h = fract(0.3 + 0.382 * k);
-    L.hot = vbEven(palVisual(h, u));
-    L.hot2 = vbEven(palVisual(fract(h + 0.4), u));
+    L.hot = atLuma(palVisual(h, u), 0.3);
+    L.hot2 = atLuma(palVisual(fract(h + 0.4), u), 0.3);
     L.warm = palVisual(fract(h + 0.2), u);
     L.cool = palVisual(fract(h + 0.58), u);
+    L.beatHue = atLuma(palVisual(fract(h + 0.58), u), 0.3);
     float m = mod(k * 3.0, 5.0);
     L.sweep = step(abs(m - 1.0), 0.5);
     L.scroll = step(abs(m - 2.0), 0.5) * (hash11(k * 4.1 + 0.6) < 0.5 ? -1.0 : 1.0);
@@ -316,16 +312,20 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 hot2 = mix(LA.hot2, LB.hot2, lf);
     vec3 warm = mix(LA.warm, LB.warm, lf);
     vec3 cool = mix(LA.cool, LB.cool, lf);
+    vec3 beatHue = mix(LA.beatHue, LB.beatHue, lf);
+    vec3 hotBeat = mix(hot, beatHue, 0.7 * kick);
+    vec3 hot2Beat = mix(hot2, atLuma(warm, 0.3), 0.7 * kick);
+    vec3 warmBeat = mix(warm, atLuma(cool, max(luma(warm), 1e-4)), 0.65 * kick);
     vec3 deep = palVisual(0.1, u);
     float two = mix(LA.two, LB.two, lf), wash = mix(LA.wash, LB.wash, lf);
     // the scroll covers two whole slats a look, so it is back in step when the look ends
     float roll = mix(LA.scroll, LB.scroll, lf) * 0.25 * mod(t, 8.0);
 
-    // the slats tilt to a new angle on each bar and flare open on the downbeat
+    // the slats tilt steadily on each bar; beat accents move hue at fixed luminance
     float tiltA = hash11(bar * 1.93 + 0.4), tiltB = hash11((bar - 1.0) * 1.93 + 0.4);
     float tilt = mix(tiltB, tiltA, smoothstep(0.0, 1.0, mod(t, 4.0)));
-    float open = mix(0.2, 0.45, tilt) + 0.07 * kick + 0.12 * u.downbeat * exp(-ph * 2.0);
-    float pump = (0.35 + 1.7 * kick) * glow;
+    float open = mix(0.2, 0.45, tilt);
+    float pump = 0.95 * glow;
 
     // where the window's light lands: a slanted frame with a mullion down it
     float a = sp.x - 0.35 * sp.y;
@@ -353,15 +353,15 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float s = dot(sp, VB_BEAM) * freq + 0.03 * fold + roll;
         float light = vbBars(s, open, soft) * window * (1.0 - 0.85 * shadow);
         col = deep * (0.03 + 0.03 * sheen) * shade;
-        col += vbTint(s, t, hot, hot2, two, wash) * light * (0.1 + 0.16 * shade + 0.14 * sheen) * pump;
+        col += vbTint(s, t, hotBeat, hot2Beat, two, wash) * light * (0.1 + 0.16 * shade + 0.14 * sheen) * pump;
         // the backlight behind her, low on the curtain
-        col += warm * 0.06 * exp(-length((sp - vec2(VB_FOOT.x, -0.3)) * vec2(0.8, 1.6))) * glow * (0.6 + kick);
+        col += warmBeat * 0.06 * exp(-length((sp - vec2(VB_FOOT.x, -0.3)) * vec2(0.8, 1.6))) * glow * 0.95;
     } else {
         // the floor: dark lacquer, the bars stretched across it toward us
         float z = 1.0 / max(VB_WALL - sp.y + 0.12, 1e-3);
         float s = (sp.x * 0.4 + z * 0.35) * 1.4 + roll;
         float light = vbBars(s, open, soft * 1.5) * window * (1.0 - 0.85 * shadow) * saturate((sp.x + 1.6) * 0.6);
-        col = deep * 0.015 + vbTint(s, t, hot, hot2, two, wash) * light * 0.14 * pump * exp(-(VB_WALL - sp.y) * 1.2);
+        col = deep * 0.015 + vbTint(s, t, hotBeat, hot2Beat, two, wash) * light * 0.14 * pump * exp(-(VB_WALL - sp.y) * 1.2);
         col = mix(col, deep * 0.05, exp(-(VB_WALL - sp.y) * 7.0));
     }
 
@@ -372,7 +372,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // one pixel in her units; edges are filled from it, not from fwidth, which the
         // branches above leave undefined
         float px = 2.0 / (u.resolution.y * VB_SC);
-        col += warm * exp(-max(d, 0.0) * 30.0) * 0.03 * glow * (0.5 + kick);
+        col += warmBeat * exp(-max(d, 0.0) * 30.0) * 0.03 * glow * 0.85;
         float fill = saturate(0.5 - d / px);
         if (fill > 0.0) {
             float e = 0.006;
@@ -391,14 +391,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             spec *= saturate(1.0 + d / 0.05);
             // her skin: a little bounce off the curtain keeps her shape between the bars,
             // which soften as they wrap round her, with a sheen where they cross her curves
-            vec3 body = deep * 0.012 + hot * diff * 0.03 * pump
-                + vbTint(s, t, hot, hot2, two, wash) * light * (0.08 + 0.92 * diff) * 0.24 * pump
-                + warm * light * spec * 0.3 * pump;
+            vec3 body = deep * 0.012 + hotBeat * diff * 0.03 * pump
+                + vbTint(s, t, hotBeat, hot2Beat, two, wash) * light * (0.08 + 0.92 * diff) * 0.24 * pump
+                + warmBeat * light * spec * 0.3 * pump;
             // the rims, a few pixels wide: warm from the backlight on the window side and
             // cool from the room on the other
             float rim = sq(saturate(1.0 + d / (2.5 * px)));
             float side = n2.x * -P.facing;
-            body += warm * rim * (0.35 + 0.8 * kick) * glow * saturate(0.4 + 0.6 * side + 0.4 * n2.y);
+            body += warmBeat * rim * 0.65 * glow * saturate(0.4 + 0.6 * side + 0.4 * n2.y);
             body += cool * rim * 0.22 * glow * saturate(-side) * (0.6 + 0.4 * u.mid);
             col = mix(col, body, fill);
         }
@@ -408,7 +408,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float haze = fbm(sp * 1.8 + vec2(u.time * 0.06, u.time * 0.025)) * smoke;
     float bs = dot(sp, VB_BEAM) * freq + 0.15 + roll;
     float beams = vbBars(bs, open, 0.08) * window;
-    col += vbTint(bs, t, hot, hot2, two, wash) * beams * haze * 0.09 * pump * (0.5 + 0.5 * saturate(0.6 - sp.x * 0.3));
+    col += vbTint(bs, t, hotBeat, hot2Beat, two, wash) * beams * haze * 0.09 * pump * (0.5 + 0.5 * saturate(0.6 - sp.x * 0.3));
     if (detail > 0.25) {
         vec2 g = sp * 55.0 + vec2(u.time * 0.4, -u.time * 0.7);
         vec2 cell = floor(g);
