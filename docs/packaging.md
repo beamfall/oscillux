@@ -376,6 +376,14 @@ exclusion has no reason.
 | `oscillux_cdg_screen` | `Cdg.screen` | `Oscillux.Cdg.screen` |
 | `oscillux_cdg_window_rgba` | `Cdg.windowRgba` | `Oscillux.Cdg.windowRgba` |
 | `oscillux_cdg_index_counts` | `Cdg.indexCounts`, `Cdg.count` | `Oscillux.Cdg.indexCounts` |
+| `oscillux_photo_slide_config_default` | `new PhotoSlideConfig` | excluded: Android JNI bindings for photo ambient are added separately |
+| `oscillux_photo_evaluate_window` | `photoEvaluateWindow` | excluded: Android JNI bindings for photo ambient are added separately |
+| `oscillux_photo_transition_config_default` | `new PhotoTransitionConfig` | excluded: Android JNI bindings for photo ambient are added separately |
+| `oscillux_photo_evaluate_transition` | `photoEvaluateTransition` | excluded: Android JNI bindings for photo ambient are added separately |
+| `oscillux_photo_display_aspect` | `photoDisplayAspect` | excluded: Android JNI bindings for photo ambient are added separately |
+| `oscillux_lyrics_word_sweep` | `lyricsWordSweep` | excluded: Android JNI bindings for lyrics stage are added separately |
+| `oscillux_lyrics_line_focus` | `lyricsLineFocus` | excluded: Android JNI bindings for lyrics stage are added separately |
+| `oscillux_lyrics_stage_backdrop` | `lyricsStageBackdrop` | excluded: Android JNI bindings for lyrics stage are added separately |
 <!-- binding-coverage:end -->
 
 ### Smoke tests

@@ -14,10 +14,12 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod curves;
 pub mod governor;
+pub mod lyrics_stage;
 pub mod mapping;
 pub mod overlay;
 pub mod packing;
 pub mod palette;
+pub mod photo_ambient;
 pub mod reaction;
 pub mod transition;
 pub mod window_governor;

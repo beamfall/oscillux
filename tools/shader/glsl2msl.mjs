@@ -104,7 +104,7 @@ function checkMetalABI(msl, reflection, entry) {
   if (!signature.test(msl)) throw new Error(`MSL ABI mismatch for ${entry}`);
 }
 
-export function glslToHlsl(src, id, headerComment = '') {
+export function glslToHlsl(src, id, headerComment = '', { validate = false } = {}) {
   return withTempDir(id, dir => {
     const spv = compileGLSLToSPV(src, dir);
     const reflection = JSON.parse(run('spirv-cross', [spv, '--reflect']));
@@ -117,11 +117,13 @@ export function glslToHlsl(src, id, headerComment = '') {
     ]);
     checkReflection(reflection);
     checkHlslABI(hlsl, entry);
-    return `${headerComment}
-// GENERATED from glslangValidator ${PINNED_GLSLANG} + SPIRV-Cross ${PINNED_SPIRV_CROSS_STAMP} (HLSL SM 5.0).
+    const prefix = headerComment ? `${headerComment}\n` : '';
+    const out = `${prefix}// GENERATED from glslangValidator ${PINNED_GLSLANG} + SPIRV-Cross ${PINNED_SPIRV_CROSS_STAMP} (HLSL SM 5.0).
 // Author GLSL in visuals/*.glsl; do not hand-edit generated HLSL.
 
 ${hlsl}`;
+    if (validate) compileHLSLWithGlslang(out, entry);
+    return out;
   });
 }
 

@@ -47,6 +47,10 @@ use oscillux::limiter::{
     oscillux_flash_overlay_default, OscilluxFlashOverlay, OscilluxFlashOverlayReport,
     FLASH_OVERLAY_REPORT_SIZE,
 };
+use oscillux::lyrics_stage::{
+    oscillux_lyrics_line_focus, oscillux_lyrics_stage_backdrop, oscillux_lyrics_word_sweep,
+    OscilluxLyricsLineFocus, OscilluxLyricsStageBackdrop, OscilluxLyricsWordSweep,
+};
 use oscillux::mapping::{
     oscillux_mapping_config_default, oscillux_mapping_config_from_dsp, oscillux_mapping_create,
     oscillux_mapping_destroy, oscillux_mapping_process, oscillux_mapping_process_ext,
@@ -63,6 +67,12 @@ use oscillux::packing::{
     OscilluxUniformField,
 };
 use oscillux::palette::{oscillux_palette_tour, oscillux_palette_vivid_present};
+use oscillux::photo_ambient::{
+    oscillux_photo_display_aspect, oscillux_photo_evaluate_transition,
+    oscillux_photo_evaluate_window, oscillux_photo_slide_config_default,
+    oscillux_photo_transition_config_default, OscilluxPhotoSlideConfig,
+    OscilluxPhotoTransitionConfig, OscilluxPhotoTransitionSample, OscilluxPhotoWindow,
+};
 use oscillux::{OSCILLUX_ERR_INVALID_ARGUMENT, OSCILLUX_OK};
 use oscillux_core::dsp::{DspConfig as CDspConfig, DspFrame};
 use wasm_bindgen::prelude::*;
@@ -2749,4 +2759,456 @@ impl Drop for Cdg {
         // SAFETY: the handle came from create and is destroyed once.
         unsafe { oscillux_cdg_destroy(self.handle) }
     }
+}
+
+/// Configuration for Photo Ambient & Ken Burns framing.
+#[wasm_bindgen]
+#[derive(Clone, Copy, Default)]
+pub struct PhotoSlideConfig(OscilluxPhotoSlideConfig);
+
+#[wasm_bindgen]
+impl PhotoSlideConfig {
+    /// Creates defaults via `oscillux_photo_slide_config_default`.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Result<PhotoSlideConfig, JsError> {
+        let mut inner = OscilluxPhotoSlideConfig::default();
+        // SAFETY: `inner` has `struct_size` set by `Default`.
+        let status = unsafe { oscillux_photo_slide_config_default(&mut inner) };
+        if status != OSCILLUX_OK {
+            return Err(refused("photo slide config", status));
+        }
+        Ok(Self(inner))
+    }
+}
+
+fields!(PhotoSlideConfig {
+    photo_width, set_photo_width, photoWidth: u32;
+    photo_height, set_photo_height, photoHeight: u32;
+    orientation, set_orientation, orientation: u32;
+    fit, set_fit, fit: u32;
+    direction, set_direction, direction: u32;
+    reduce_motion, set_reduce_motion, reduceMotion: u32;
+    frame_aspect, set_frame_aspect, frameAspect: f64;
+    motion, set_motion, motion: f64;
+    amplitude, set_amplitude, amplitude: f64;
+    beats, set_beats, beats: f64;
+    salient_x0, set_salient_x0, salientX0: f64;
+    salient_y0, set_salient_y0, salientY0: f64;
+    salient_x1, set_salient_x1, salientX1: f64;
+    salient_y1, set_salient_y1, salientY1: f64;
+    pan_bias_x, set_pan_bias_x, panBiasX: f64;
+    pan_bias_y, set_pan_bias_y, panBiasY: f64;
+});
+
+/// Evaluated Ken Burns window in display photo UV `[0, 1]^2`.
+#[wasm_bindgen]
+pub struct PhotoWindow(OscilluxPhotoWindow);
+
+#[wasm_bindgen]
+impl PhotoWindow {
+    /// Window center X.
+    #[wasm_bindgen(getter = centerX)]
+    pub fn center_x(&self) -> f64 {
+        self.0.center_x
+    }
+    /// Window center Y.
+    #[wasm_bindgen(getter = centerY)]
+    pub fn center_y(&self) -> f64 {
+        self.0.center_y
+    }
+    /// Window half-width.
+    #[wasm_bindgen(getter = halfW)]
+    pub fn half_w(&self) -> f64 {
+        self.0.half_w
+    }
+    /// Window half-height.
+    #[wasm_bindgen(getter = halfH)]
+    pub fn half_h(&self) -> f64 {
+        self.0.half_h
+    }
+    /// Effective zoom factor.
+    #[wasm_bindgen(getter)]
+    pub fn zoom(&self) -> f64 {
+        self.0.zoom
+    }
+    /// Salient focal point X in viewport `[0, 1]`.
+    #[wasm_bindgen(getter = focusX)]
+    pub fn focus_x(&self) -> f64 {
+        self.0.focus_x
+    }
+    /// Salient focal point Y in viewport `[0, 1]`.
+    #[wasm_bindgen(getter = focusY)]
+    pub fn focus_y(&self) -> f64 {
+        self.0.focus_y
+    }
+    /// Effective Ken Burns path progress in `[0, 1]`.
+    #[wasm_bindgen(getter = pathProgress)]
+    pub fn path_progress(&self) -> f64 {
+        self.0.path_progress
+    }
+}
+
+/// Evaluates the Ken Burns window (`oscillux_photo_evaluate_window`).
+#[wasm_bindgen(js_name = photoEvaluateWindow)]
+pub fn photo_evaluate_window(
+    config: &PhotoSlideConfig,
+    progress: f64,
+    beat_phase: f64,
+) -> Result<PhotoWindow, JsError> {
+    let mut out = OscilluxPhotoWindow::default();
+    // SAFETY: `config.0` and `out` are valid initialized structs.
+    let status =
+        unsafe { oscillux_photo_evaluate_window(&config.0, progress, beat_phase, &mut out) };
+    if status != OSCILLUX_OK {
+        return Err(refused("photo evaluate window", status));
+    }
+    Ok(PhotoWindow(out))
+}
+
+/// Configuration for Photo Ambient transitions.
+#[wasm_bindgen]
+#[derive(Clone, Copy, Default)]
+pub struct PhotoTransitionConfig(OscilluxPhotoTransitionConfig);
+
+#[wasm_bindgen]
+impl PhotoTransitionConfig {
+    /// Creates defaults via `oscillux_photo_transition_config_default`.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Result<PhotoTransitionConfig, JsError> {
+        let mut inner = OscilluxPhotoTransitionConfig::default();
+        // SAFETY: `inner` has `struct_size` set by `Default`.
+        let status = unsafe { oscillux_photo_transition_config_default(&mut inner) };
+        if status != OSCILLUX_OK {
+            return Err(refused("photo transition config", status));
+        }
+        Ok(Self(inner))
+    }
+}
+
+fields!(PhotoTransitionConfig {
+    style, set_style, style: u32;
+    reduce_motion, set_reduce_motion, reduceMotion: u32;
+    duration_seconds, set_duration_seconds, durationSeconds: f64;
+    max_blur_radius, set_max_blur_radius, maxBlurRadius: f64;
+});
+
+/// Evaluated Photo Ambient transition curves.
+#[wasm_bindgen]
+pub struct PhotoTransitionSample(OscilluxPhotoTransitionSample);
+
+#[wasm_bindgen]
+impl PhotoTransitionSample {
+    /// Effective transition style after `reduceMotion`.
+    #[wasm_bindgen(getter = effectiveStyle)]
+    pub fn effective_style(&self) -> u32 {
+        self.0.effective_style
+    }
+    /// Effective duration in seconds.
+    #[wasm_bindgen(getter = effectiveDurationSeconds)]
+    pub fn effective_duration_seconds(&self) -> f64 {
+        self.0.effective_duration_seconds
+    }
+    /// Eased progress in `[0, 1]`.
+    #[wasm_bindgen(getter = easedProgress)]
+    pub fn eased_progress(&self) -> f64 {
+        self.0.eased_progress
+    }
+    /// Outgoing slide opacity.
+    #[wasm_bindgen(getter = outgoingOpacity)]
+    pub fn outgoing_opacity(&self) -> f64 {
+        self.0.outgoing_opacity
+    }
+    /// Incoming slide opacity.
+    #[wasm_bindgen(getter = incomingOpacity)]
+    pub fn incoming_opacity(&self) -> f64 {
+        self.0.incoming_opacity
+    }
+    /// Outgoing normalized blur radius.
+    #[wasm_bindgen(getter = outgoingBlur)]
+    pub fn outgoing_blur(&self) -> f64 {
+        self.0.outgoing_blur
+    }
+    /// Incoming normalized blur radius.
+    #[wasm_bindgen(getter = incomingBlur)]
+    pub fn incoming_blur(&self) -> f64 {
+        self.0.incoming_blur
+    }
+    /// Light-sweep position.
+    #[wasm_bindgen(getter = sweepPosition)]
+    pub fn sweep_position(&self) -> f64 {
+        self.0.sweep_position
+    }
+    /// Light-sweep glow intensity.
+    #[wasm_bindgen(getter = sweepGlow)]
+    pub fn sweep_glow(&self) -> f64 {
+        self.0.sweep_glow
+    }
+    /// Iris aperture progress.
+    #[wasm_bindgen(getter = irisProgress)]
+    pub fn iris_progress(&self) -> f64 {
+        self.0.iris_progress
+    }
+}
+
+/// Evaluates photo transition curves (`oscillux_photo_evaluate_transition`).
+#[wasm_bindgen(js_name = photoEvaluateTransition)]
+pub fn photo_evaluate_transition(
+    config: &PhotoTransitionConfig,
+    raw_progress: f64,
+) -> Result<PhotoTransitionSample, JsError> {
+    let mut out = OscilluxPhotoTransitionSample::default();
+    // SAFETY: `config.0` and `out` are valid initialized structs.
+    let status = unsafe { oscillux_photo_evaluate_transition(&config.0, raw_progress, &mut out) };
+    if status != OSCILLUX_OK {
+        return Err(refused("photo evaluate transition", status));
+    }
+    Ok(PhotoTransitionSample(out))
+}
+
+/// Computes display aspect ratio (`oscillux_photo_display_aspect`).
+#[wasm_bindgen(js_name = photoDisplayAspect)]
+pub fn photo_display_aspect(
+    orientation: u32,
+    raw_width: u32,
+    raw_height: u32,
+) -> Result<f64, JsError> {
+    let mut out = 0.0;
+    // SAFETY: `out` holds one f64.
+    let status =
+        unsafe { oscillux_photo_display_aspect(orientation, raw_width, raw_height, &mut out) };
+    if status != OSCILLUX_OK {
+        return Err(refused("photo display aspect", status));
+    }
+    Ok(out)
+}
+
+/// Evaluated ELRC/LRC word-sweep state.
+#[wasm_bindgen]
+pub struct LyricsWordSweep(OscilluxLyricsWordSweep);
+
+#[wasm_bindgen]
+impl LyricsWordSweep {
+    /// Word progress in `[0, 1]`.
+    #[wasm_bindgen(getter)]
+    pub fn progress(&self) -> f64 {
+        self.0.progress
+    }
+    /// Active highlight envelope in `[0, 1]`.
+    #[wasm_bindgen(getter)]
+    pub fn highlight(&self) -> f64 {
+        self.0.highlight
+    }
+    /// Calm glow in `[0, 1]`.
+    #[wasm_bindgen(getter)]
+    pub fn glow(&self) -> f64 {
+        self.0.glow
+    }
+    /// Whether the word is currently sweeping.
+    #[wasm_bindgen(getter = isActive)]
+    pub fn is_active(&self) -> bool {
+        self.0.is_active != 0
+    }
+    /// Whether the word is fully sung.
+    #[wasm_bindgen(getter = isSung)]
+    pub fn is_sung(&self) -> bool {
+        self.0.is_sung != 0
+    }
+}
+
+/// Evaluates word-sweep progress (`oscillux_lyrics_word_sweep`).
+#[wasm_bindgen(js_name = lyricsWordSweep)]
+pub fn lyrics_word_sweep(
+    now_ms: f64,
+    start_ms: f64,
+    end_ms: f64,
+    edge_softness: f64,
+    reduce_motion: bool,
+) -> Result<LyricsWordSweep, JsError> {
+    let mut out = OscilluxLyricsWordSweep::default();
+    // SAFETY: `out` is a valid initialized struct.
+    let status = unsafe {
+        oscillux_lyrics_word_sweep(
+            now_ms,
+            start_ms,
+            end_ms,
+            edge_softness,
+            u32::from(reduce_motion),
+            &mut out,
+        )
+    };
+    if status != OSCILLUX_OK {
+        return Err(refused("lyrics word sweep", status));
+    }
+    Ok(LyricsWordSweep(out))
+}
+
+/// Evaluated lyric line focus/glow/dim state.
+#[wasm_bindgen]
+pub struct LyricsLineFocus(OscilluxLyricsLineFocus);
+
+#[wasm_bindgen]
+impl LyricsLineFocus {
+    /// Active line focus in `[0, 1]`.
+    #[wasm_bindgen(getter)]
+    pub fn focus(&self) -> f64 {
+        self.0.focus
+    }
+    /// Opacity multiplier in `[0.18, 1.0]`.
+    #[wasm_bindgen(getter)]
+    pub fn opacity(&self) -> f64 {
+        self.0.opacity
+    }
+    /// Complementary dim factor.
+    #[wasm_bindgen(getter)]
+    pub fn dim(&self) -> f64 {
+        self.0.dim
+    }
+    /// Scale multiplier.
+    #[wasm_bindgen(getter)]
+    pub fn scale(&self) -> f64 {
+        self.0.scale
+    }
+    /// Glow intensity.
+    #[wasm_bindgen(getter)]
+    pub fn glow(&self) -> f64 {
+        self.0.glow
+    }
+    /// Normalized blur `[0, 1]`.
+    #[wasm_bindgen(getter)]
+    pub fn blur(&self) -> f64 {
+        self.0.blur
+    }
+    /// Linear line progress in `[0, 1]`.
+    #[wasm_bindgen(getter = lineProgress)]
+    pub fn line_progress(&self) -> f64 {
+        self.0.line_progress
+    }
+}
+
+/// Evaluates line focus, glow, and dim state (`oscillux_lyrics_line_focus`).
+#[wasm_bindgen(js_name = lyricsLineFocus)]
+pub fn lyrics_line_focus(
+    now_ms: f64,
+    start_ms: f64,
+    end_ms: f64,
+    line_offset: i32,
+    reduce_motion: bool,
+) -> Result<LyricsLineFocus, JsError> {
+    let mut out = OscilluxLyricsLineFocus::default();
+    // SAFETY: `out` is a valid initialized struct.
+    let status = unsafe {
+        oscillux_lyrics_line_focus(
+            now_ms,
+            start_ms,
+            end_ms,
+            line_offset,
+            u32::from(reduce_motion),
+            &mut out,
+        )
+    };
+    if status != OSCILLUX_OK {
+        return Err(refused("lyrics line focus", status));
+    }
+    Ok(LyricsLineFocus(out))
+}
+
+/// Evaluated CD+G-aligned calm reactive backdrop parameters.
+#[wasm_bindgen]
+pub struct LyricsStageBackdrop(OscilluxLyricsStageBackdrop);
+
+#[wasm_bindgen]
+impl LyricsStageBackdrop {
+    /// Base backdrop sRGB `[r, g, b]`.
+    #[wasm_bindgen(getter = baseRgb)]
+    pub fn base_rgb(&self) -> Vec<f64> {
+        self.0.base_rgb.to_vec()
+    }
+    /// Primary glow sRGB `[r, g, b]`.
+    #[wasm_bindgen(getter = primaryGlowRgb)]
+    pub fn primary_glow_rgb(&self) -> Vec<f64> {
+        self.0.primary_glow_rgb.to_vec()
+    }
+    /// Primary glow center `[x, y]`.
+    #[wasm_bindgen(getter = primaryCenter)]
+    pub fn primary_center(&self) -> Vec<f64> {
+        self.0.primary_center.to_vec()
+    }
+    /// Primary glow radius.
+    #[wasm_bindgen(getter = primaryRadius)]
+    pub fn primary_radius(&self) -> f64 {
+        self.0.primary_radius
+    }
+    /// Primary glow strength.
+    #[wasm_bindgen(getter = primaryStrength)]
+    pub fn primary_strength(&self) -> f64 {
+        self.0.primary_strength
+    }
+    /// Secondary glow sRGB `[r, g, b]`.
+    #[wasm_bindgen(getter = secondaryGlowRgb)]
+    pub fn secondary_glow_rgb(&self) -> Vec<f64> {
+        self.0.secondary_glow_rgb.to_vec()
+    }
+    /// Secondary glow center `[x, y]`.
+    #[wasm_bindgen(getter = secondaryCenter)]
+    pub fn secondary_center(&self) -> Vec<f64> {
+        self.0.secondary_center.to_vec()
+    }
+    /// Secondary glow radius.
+    #[wasm_bindgen(getter = secondaryRadius)]
+    pub fn secondary_radius(&self) -> f64 {
+        self.0.secondary_radius
+    }
+    /// Secondary glow strength.
+    #[wasm_bindgen(getter = secondaryStrength)]
+    pub fn secondary_strength(&self) -> f64 {
+        self.0.secondary_strength
+    }
+    /// Vignette strength.
+    #[wasm_bindgen(getter = vignetteStrength)]
+    pub fn vignette_strength(&self) -> f64 {
+        self.0.vignette_strength
+    }
+    /// Calm reactive pulse in `[0, 1]`.
+    #[wasm_bindgen(getter = reactivePulse)]
+    pub fn reactive_pulse(&self) -> f64 {
+        self.0.reactive_pulse
+    }
+}
+
+/// Evaluates calm reactive stage backdrop parameters (`oscillux_lyrics_stage_backdrop`).
+#[wasm_bindgen(js_name = lyricsStageBackdrop)]
+#[allow(clippy::too_many_arguments)]
+pub fn lyrics_stage_backdrop(
+    stage_r: f64,
+    stage_g: f64,
+    stage_b: f64,
+    now_ms: f64,
+    aspect: f64,
+    amplitude: f64,
+    bass: f64,
+    beat_phase: f64,
+    is_playing: bool,
+    reduce_motion: bool,
+) -> Result<LyricsStageBackdrop, JsError> {
+    let mut out = OscilluxLyricsStageBackdrop::default();
+    // SAFETY: `out` is a valid initialized struct.
+    let status = unsafe {
+        oscillux_lyrics_stage_backdrop(
+            stage_r,
+            stage_g,
+            stage_b,
+            now_ms,
+            aspect,
+            amplitude,
+            bass,
+            beat_phase,
+            u32::from(is_playing),
+            u32::from(reduce_motion),
+            &mut out,
+        )
+    };
+    if status != OSCILLUX_OK {
+        return Err(refused("lyrics stage backdrop", status));
+    }
+    Ok(LyricsStageBackdrop(out))
 }

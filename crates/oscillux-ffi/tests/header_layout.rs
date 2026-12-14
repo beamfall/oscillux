@@ -14,9 +14,16 @@ use oscillux::limiter::{
     OscilluxLimiterFrame, OscilluxLimiterPolicy,
 };
 use oscillux::limiter::{OscilluxFlashOverlay, OscilluxFlashOverlayReport};
+use oscillux::lyrics_stage::{
+    OscilluxLyricsLineFocus, OscilluxLyricsStageBackdrop, OscilluxLyricsWordSweep,
+};
 use oscillux::mapping::{OscilluxMapped, OscilluxMappingConfig};
 use oscillux::overlay::{OscilluxOverlayConfig, OscilluxOverlayRegion};
 use oscillux::packing::OscilluxUniformField;
+use oscillux::photo_ambient::{
+    OscilluxPhotoSlideConfig, OscilluxPhotoTransitionConfig, OscilluxPhotoTransitionSample,
+    OscilluxPhotoWindow,
+};
 use oscillux::reaction::{OscilluxBeatClock, OscilluxReaction, OscilluxReactionConfig};
 use oscillux::transition::{
     OscilluxTransitionClock, OscilluxTransitionConfig, OscilluxTransitionStatus,
@@ -502,6 +509,60 @@ fn layout_assertions(target: Target) -> String {
         dirty_x1: u32 => "uint32_t*", dirty_y1: u32 => "uint32_t*",
         palette: [u32; 16] => "uint32_t(*)[16]", transparent: [u32; 16] => "uint32_t(*)[16]",
         applied: u64 => "uint64_t*", pack_count: u64 => "uint64_t*",
+    });
+    // Photo Ambient & Ken Burns.
+    layout!(OscilluxPhotoSlideConfig, "OscilluxPhotoSlideConfig", {
+        struct_size: u32 => "uint32_t*", photo_width: u32 => "uint32_t*",
+        photo_height: u32 => "uint32_t*", orientation: u32 => "uint32_t*",
+        fit: u32 => "uint32_t*", direction: u32 => "uint32_t*",
+        reduce_motion: u32 => "uint32_t*", reserved: u32 => "uint32_t*",
+        frame_aspect: f64 => "double*", motion: f64 => "double*",
+        amplitude: f64 => "double*", beats: f64 => "double*",
+        salient_x0: f64 => "double*", salient_y0: f64 => "double*",
+        salient_x1: f64 => "double*", salient_y1: f64 => "double*",
+        pan_bias_x: f64 => "double*", pan_bias_y: f64 => "double*",
+    });
+    layout!(OscilluxPhotoWindow, "OscilluxPhotoWindow", {
+        center_x: f64 => "double*", center_y: f64 => "double*",
+        half_w: f64 => "double*", half_h: f64 => "double*",
+        zoom: f64 => "double*", focus_x: f64 => "double*",
+        focus_y: f64 => "double*", path_progress: f64 => "double*",
+    });
+    layout!(OscilluxPhotoTransitionConfig, "OscilluxPhotoTransitionConfig", {
+        struct_size: u32 => "uint32_t*", style: u32 => "uint32_t*",
+        reduce_motion: u32 => "uint32_t*", reserved: u32 => "uint32_t*",
+        duration_seconds: f64 => "double*", max_blur_radius: f64 => "double*",
+    });
+    layout!(OscilluxPhotoTransitionSample, "OscilluxPhotoTransitionSample", {
+        effective_style: u32 => "uint32_t*", reserved: u32 => "uint32_t*",
+        effective_duration_seconds: f64 => "double*", eased_progress: f64 => "double*",
+        outgoing_opacity: f64 => "double*", incoming_opacity: f64 => "double*",
+        outgoing_blur: f64 => "double*", incoming_blur: f64 => "double*",
+        sweep_position: f64 => "double*", sweep_glow: f64 => "double*",
+        iris_progress: f64 => "double*",
+    });
+    // Synced-Lyrics / Karaoke stage.
+    layout!(OscilluxLyricsWordSweep, "OscilluxLyricsWordSweep", {
+        progress: f64 => "double*", highlight: f64 => "double*",
+        glow: f64 => "double*", is_active: u32 => "uint32_t*",
+        is_sung: u32 => "uint32_t*",
+    });
+    layout!(OscilluxLyricsLineFocus, "OscilluxLyricsLineFocus", {
+        focus: f64 => "double*", opacity: f64 => "double*",
+        dim: f64 => "double*", scale: f64 => "double*",
+        glow: f64 => "double*", blur: f64 => "double*",
+        line_progress: f64 => "double*",
+    });
+    layout!(OscilluxLyricsStageBackdrop, "OscilluxLyricsStageBackdrop", {
+        base_rgb: [f64; 3] => "double(*)[3]",
+        primary_glow_rgb: [f64; 3] => "double(*)[3]",
+        primary_center: [f64; 2] => "double(*)[2]",
+        primary_radius: f64 => "double*", primary_strength: f64 => "double*",
+        secondary_glow_rgb: [f64; 3] => "double(*)[3]",
+        secondary_center: [f64; 2] => "double(*)[2]",
+        secondary_radius: f64 => "double*", secondary_strength: f64 => "double*",
+        vignette_strength: f64 => "double*", reactive_pulse: f64 => "double*",
+        aspect: f64 => "double*",
     });
     code
 }
