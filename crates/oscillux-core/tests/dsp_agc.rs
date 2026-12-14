@@ -431,3 +431,43 @@ fn invalid_configurations_are_refused() {
     };
     assert!(Agc::new(&bad, AgcConfig::default()).is_err());
 }
+
+#[test]
+fn quiet_room_tone_at_stream_start_stays_near_zero_until_louder_audio() {
+    let mut agc = Agc::new(&DspSettings::default(), AgcConfig::default()).unwrap();
+    // Silence (-90 dB), quiet room tone (-72 dB -> 0.20), and soft pause (-63 dB -> 0.30).
+    for level in [0.0, 0.20, 0.30] {
+        agc.reset();
+        let mut frame = DspFrame::ZERO;
+        frame.band_count = 24;
+        frame.spectrum[..24].fill(level);
+        for _ in 0..200 {
+            let out = agc.update(&frame);
+            assert!(
+                out.relative_bands[..24].iter().all(|&v| v == 0.0),
+                "quiet start level {level} stretched: {:?}",
+                out.relative_bands[0]
+            );
+            assert!(
+                out.relative_groups.iter().all(|&v| v == 0.0),
+                "quiet start group level {level} stretched: {:?}",
+                out.relative_groups
+            );
+        }
+        // Once louder audio (-27 dB -> 0.70) establishes a reference, AGC opens immediately.
+        frame.spectrum[..24].fill(0.70);
+        let speech = agc.update(&frame);
+        assert_eq!(speech.relative_groups, [1.0; ONSET_GROUPS]);
+        assert!(speech.relative_bands[..24]
+            .iter()
+            .all(|&v| (v - 1.0).abs() < 1e-12));
+    }
+
+    // Quiet room tone with realistic ±3 dB jitter at stream start also stays at 0.
+    agc.reset();
+    for frame in hiss(200, -72.0, 3.0) {
+        let out = agc.update(&frame);
+        assert!(out.relative_bands[..24].iter().all(|&v| v == 0.0));
+        assert!(out.relative_groups.iter().all(|&v| v == 0.0));
+    }
+}

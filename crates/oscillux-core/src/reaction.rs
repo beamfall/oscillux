@@ -45,7 +45,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dsp::{
-    Beat, DSP_BEHAVIOR_V1, DSP_BEHAVIOR_V2, DSP_BEHAVIOR_V3, DSP_BEHAVIOR_V4, MAX_BEATS_PER_BAR,
+    Beat, DspConfig, DspSettings, DSP_BEHAVIOR_V1, DSP_BEHAVIOR_V2, DSP_BEHAVIOR_V3,
+    DSP_BEHAVIOR_V4, MAX_BEATS_PER_BAR,
 };
 use crate::mapping::{
     Mapped, AMPLITUDE, BASS, BASS_IMPACT, CENTROID, FLUX, LEVEL, MID, ONSET, SPECTRUM_BINS, TREBLE,
@@ -167,18 +168,60 @@ impl ReactionConfig {
     /// [`ANALYSIS_LATENCY`] at `sample_rate_hz` (with the default window and hop), or `None` for
     /// a version without a measured entry or a zero rate.
     pub fn for_dsp(behavior_version: u32, sample_rate_hz: u32) -> Option<Self> {
+        let defaults = DspConfig::default();
+        Self::for_dsp_with(
+            behavior_version,
+            sample_rate_hz,
+            defaults.fft_window_samples,
+            defaults.hop_samples,
+        )
+    }
+
+    /// Like [`ReactionConfig::for_dsp`], scaling the window-edge and hop-quantisation terms of
+    /// [`ANALYSIS_LATENCY`] from actual `window_samples` and `hop_samples` at `sample_rate_hz`.
+    pub fn for_dsp_with(
+        behavior_version: u32,
+        sample_rate_hz: u32,
+        window_samples: u32,
+        hop_samples: u32,
+    ) -> Option<Self> {
         let row = ANALYSIS_LATENCY
             .iter()
             .find(|row| row.behavior_version == behavior_version)?;
-        if sample_rate_hz == 0 {
+        if sample_rate_hz == 0 || window_samples == 0 || hop_samples == 0 {
             return None;
         }
-        let scale = REFERENCE_RATE_HZ / sample_rate_hz as f64;
+        let defaults = DspConfig::default();
+        let rate_scale = REFERENCE_RATE_HZ / sample_rate_hz as f64;
+        if window_samples == defaults.fft_window_samples && hop_samples == defaults.hop_samples {
+            return Some(Self {
+                analysis_latency_ms: row.analysis_ms * rate_scale,
+                onset_latency_ms: row.onset_ms * rate_scale,
+                ..Self::default()
+            });
+        }
+        let ref_hop_ms = defaults.hop_samples as f64 / REFERENCE_RATE_HZ * 1000.0;
+        let window_scale =
+            (window_samples as f64 / defaults.fft_window_samples as f64) * rate_scale;
+        let hop_scale = (hop_samples as f64 / defaults.hop_samples as f64) * rate_scale;
+        let analysis_hop = 0.5 * ref_hop_ms;
+        let onset_hop = ref_hop_ms;
         Some(Self {
-            analysis_latency_ms: row.analysis_ms * scale,
-            onset_latency_ms: row.onset_ms * scale,
+            analysis_latency_ms: (row.analysis_ms - analysis_hop) * window_scale
+                + analysis_hop * hop_scale,
+            onset_latency_ms: (row.onset_ms - onset_hop) * window_scale + onset_hop * hop_scale,
             ..Self::default()
         })
+    }
+
+    /// [`ReactionConfig::for_dsp_with`] populated from [`DspSettings`].
+    pub fn for_dsp_settings(settings: &DspSettings) -> Option<Self> {
+        Self::for_dsp_with(
+            settings.behavior_version,
+            settings.config.sample_rate_hz,
+            settings.config.fft_window_samples,
+            settings.config.hop_samples,
+        )
     }
 
     /// Checks every field's range.
@@ -939,6 +982,43 @@ mod tests {
         assert_eq!(at_24k.onset_latency_ms, 2.0 * ANALYSIS_LATENCY[2].onset_ms);
         assert_eq!(ReactionConfig::for_dsp(99, 48_000), None);
         assert_eq!(ReactionConfig::for_dsp(DSP_BEHAVIOR_V3, 0), None);
+        assert_eq!(
+            ReactionConfig::for_dsp_with(DSP_BEHAVIOR_V3, 48_000, 0, 512),
+            None
+        );
+        assert_eq!(
+            ReactionConfig::for_dsp_with(DSP_BEHAVIOR_V3, 48_000, 2048, 0),
+            None
+        );
+        // Doubling rate, window, and hop preserves wall-clock latencies.
+        let at_96k_scaled =
+            ReactionConfig::for_dsp_with(DSP_BEHAVIOR_V3, 96_000, 4096, 1024).unwrap();
+        assert!(
+            (at_96k_scaled.analysis_latency_ms - ANALYSIS_LATENCY[2].analysis_ms).abs() < 1e-12
+        );
+        assert!((at_96k_scaled.onset_latency_ms - ANALYSIS_LATENCY[2].onset_ms).abs() < 1e-12);
+        // Halving hop only (keeping 2048-sample window at 48 kHz) reduces latency below the default.
+        let half_hop = ReactionConfig::for_dsp_with(DSP_BEHAVIOR_V3, 48_000, 2048, 256).unwrap();
+        assert!(half_hop.analysis_latency_ms < ANALYSIS_LATENCY[2].analysis_ms);
+        assert!(half_hop.onset_latency_ms < ANALYSIS_LATENCY[2].onset_ms);
+        let from_settings = ReactionConfig::for_dsp_settings(&DspSettings {
+            config: DspConfig {
+                sample_rate_hz: 96_000,
+                fft_window_samples: 4096,
+                hop_samples: 1024,
+                ..DspConfig::default()
+            },
+            behavior_version: DSP_BEHAVIOR_V4,
+        })
+        .unwrap();
+        assert_eq!(
+            from_settings.analysis_latency_ms,
+            at_96k_scaled.analysis_latency_ms
+        );
+        assert_eq!(
+            from_settings.onset_latency_ms,
+            at_96k_scaled.onset_latency_ms
+        );
         let bad = [
             ReactionConfig {
                 capacity: 0,

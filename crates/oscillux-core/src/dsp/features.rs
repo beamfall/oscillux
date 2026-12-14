@@ -18,6 +18,7 @@ pub(crate) struct Tables {
     pub(crate) floor_amp: f64,
     pub(crate) attack: f64,
     pub(crate) release: f64,
+    pub(crate) onset_peak_decay: f64,
 }
 
 impl Tables {
@@ -31,6 +32,7 @@ impl Tables {
             floor_amp: libm::pow(10.0, cfg.db_floor / 20.0),
             attack: libm::exp(-hop_sec / (cfg.ballistics_attack_ms / 1000.0)),
             release: libm::exp(-hop_sec / (cfg.ballistics_release_ms / 1000.0)),
+            onset_peak_decay: cfg.onset_peak_decay_for_hop(),
         }
     }
 }

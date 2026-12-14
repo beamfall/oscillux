@@ -323,6 +323,17 @@ def triangle_weights(lo, hi, bin_count, spacing, gain):
     return {k: w / total * gain(k) for k, w in weights.items()}
 
 
+REF_HOP_SEC = 512.0 / 48000.0
+
+
+def decay_for_hop(cfg):
+    fs, hop = cfg["sample_rate_hz"], cfg["hop_samples"]
+    decay = cfg["onset_peak_decay"]
+    if (fs == 48000 and hop == 512) or decay <= 0.0 or decay >= 1.0:
+        return decay
+    return math.pow(decay, (hop / fs) / REF_HOP_SEC)
+
+
 class Model:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -383,6 +394,7 @@ class Model:
         cfg = self.cfg
         fs, n, hop = cfg["sample_rate_hz"], cfg["fft_window_samples"], cfg["hop_samples"]
         hop_ms = hop / fs * 1000.0
+        peak_decay = decay_for_hop(cfg)
         smoothed = [0.0] * cfg["spectrum_bands"]
         previous, peaks, started = [0.0] * 4, [0.0] * 4, False
         expected, frames = None, []
@@ -405,7 +417,7 @@ class Model:
                     level = db_level(cfg, math.sqrt(energy * self.onset_scale))
                     if started:
                         flux = max(0.0, level - previous[i])
-                        peaks[i] = max(flux, peaks[i] * cfg["onset_peak_decay"])
+                        peaks[i] = max(flux, peaks[i] * peak_decay)
                         onset[i] = flux / max(peaks[i], cfg["onset_peak_floor"], ONSET_FLOOR)
                     previous[i] = level
                 started = True

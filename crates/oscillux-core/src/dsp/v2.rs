@@ -157,7 +157,7 @@ impl V2 {
                 .fold(0.0, |sum, &(k, w)| sum + w * spectrum[k]);
             *level = db_level(tables.floor_amp, cfg.db_floor, amplitude);
         }
-        let onset = self.onset.update(cfg, tables.floor_amp, scratch.mags);
+        let onset = self.onset.update(cfg, tables, scratch.mags);
         (onset, self.rms.rms(recent))
     }
 }
@@ -404,14 +404,18 @@ impl EnergyOnset {
         }
     }
 
-    fn update(&mut self, cfg: &DspConfig, floor_amp: f64, mags: &[f64]) -> Onset {
+    fn update(&mut self, cfg: &DspConfig, tables: &Tables, mags: &[f64]) -> Onset {
         let mut out = [0.0; ONSET_GROUPS + 1];
         for (i, (start, end)) in self.ranges.iter().enumerate() {
             let energy = mags[*start..*end].iter().fold(0.0, |sum, m| sum + m * m);
-            let level = db_level(floor_amp, cfg.db_floor, libm::sqrt(energy * self.scale));
+            let level = db_level(
+                tables.floor_amp,
+                cfg.db_floor,
+                libm::sqrt(energy * self.scale),
+            );
             if self.initialized {
                 let flux = (level - self.prev[i]).max(0.0);
-                self.peaks[i] = flux.max(self.peaks[i] * cfg.onset_peak_decay);
+                self.peaks[i] = flux.max(self.peaks[i] * tables.onset_peak_decay);
                 let norm = self.peaks[i].max(cfg.onset_peak_floor).max(V2_ONSET_FLOOR);
                 out[i] = flux / norm;
             }
@@ -598,18 +602,15 @@ mod tests {
         let tables = Tables::new(&cfg);
         let mut onset = EnergyOnset::new(&cfg, &tables.window);
         let mut mags = vec![1e-3; 1025];
-        assert_eq!(
-            onset.update(&cfg, tables.floor_amp, &mags),
-            Onset::default()
-        );
+        assert_eq!(onset.update(&cfg, &tables, &mags), Onset::default());
         for _ in 0..200 {
-            onset.update(&cfg, tables.floor_amp, &mags);
+            onset.update(&cfg, &tables, &mags);
         }
         // +0.0804 dB is a level step of 8.9e-4 in every range: below 1e-3, so at most 0.1.
         for m in &mut mags {
             *m *= 1.0093;
         }
-        let out = onset.update(&cfg, tables.floor_amp, &mags);
+        let out = onset.update(&cfg, &tables, &mags);
         for value in [out.broadband, out.low, out.mid, out.high] {
             assert!(value > 0.08 && value < 0.1, "{out:?}");
         }
@@ -658,8 +659,37 @@ mod tests {
         assert!(onset.scale.is_finite());
         assert_eq!(onset.scale, 0.0);
         let mags = [0.0, 0.0];
-        let _ = onset.update(&cfg, tables.floor_amp, &mags);
-        let second = onset.update(&cfg, tables.floor_amp, &mags);
+        let _ = onset.update(&cfg, &tables, &mags);
+        let second = onset.update(&cfg, &tables, &mags);
         assert_eq!(second, Onset::default());
+    }
+
+    #[test]
+    fn onset_peak_decay_matches_across_sample_rates_in_wall_clock_time() {
+        let mut ratios_after_1s = [0.0f64; 3];
+        for (slot, rate) in [44_100u32, 48_000, 96_000].into_iter().enumerate() {
+            let cfg = at_rate(rate);
+            let tables = Tables::new(&cfg);
+            let mut onset = EnergyOnset::new(&cfg, &tables.window);
+            let quiet = vec![tables.floor_amp; cfg.fft_window_samples as usize / 2 + 1];
+            let loud = vec![1.0; cfg.fft_window_samples as usize / 2 + 1];
+            onset.update(&cfg, &tables, &quiet);
+            onset.update(&cfg, &tables, &loud);
+            let initial_peak = onset.peaks[0];
+            let hops = (rate as f64 / cfg.hop_samples as f64).round() as usize;
+            for _ in 0..hops {
+                onset.update(&cfg, &tables, &quiet);
+            }
+            ratios_after_1s[slot] = onset.peaks[0] / initial_peak;
+        }
+        // Within one integer-hop rounding across 44.1 / 48 / 96 kHz, 1 s decay stays consistent.
+        assert!(
+            (ratios_after_1s[0] - ratios_after_1s[1]).abs() < 0.005,
+            "{ratios_after_1s:?}"
+        );
+        assert!(
+            (ratios_after_1s[2] - ratios_after_1s[1]).abs() < 0.005,
+            "{ratios_after_1s:?}"
+        );
     }
 }

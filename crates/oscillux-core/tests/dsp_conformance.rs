@@ -125,8 +125,8 @@ const EDGE_FIXTURES: [Fixture; 8] = [
     edge_fixture!(1, "kicks-config-32k", 0x6ee6_ebe6_d05c_74a2),
     edge_fixture!(1, "stereo-antiphase", 0x5215_1ede_e53f_6ded),
     edge_fixture!(1, "nan-replaced", 0x1f79_25ac_b2c2_9d1a),
-    edge_fixture!(2, "kicks-44k1", 0xab34_dceb_82b2_0f47),
-    edge_fixture!(2, "kicks-config-32k", 0xce78_6fb9_1be6_a92b),
+    edge_fixture!(2, "kicks-44k1", 0x7c6d_7fa3_fcdd_fd12),
+    edge_fixture!(2, "kicks-config-32k", 0x5baa_0873_0e07_0396),
     edge_fixture!(2, "stereo-antiphase", 0x3229_8356_f619_4fa0),
     edge_fixture!(2, "nan-replaced", 0x5152_561a_7f59_9519),
 ];

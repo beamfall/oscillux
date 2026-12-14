@@ -36,6 +36,7 @@
 //     "tier": "lite",                           // name, blurb, tier (GPU cost class),
 //     "input": "amplitude + beat",              // input and the overlay and calm hints come
 //     "overlay": true, "calm": false,           // together; input names "image" exactly
+//     "speechCalm": false,                      // optional: curated non-distracting speech subset
 //     "imageCapable": false,                    // when imageInput is true
 //     "unreadParamLabels": {"param2": "Glow"}   // optional, with the catalog fields: a
 //                                               // label for each param uniform the body
@@ -62,7 +63,7 @@ import { PARAM_UNIFORMS, TRAIL_DECAY_MAX } from './preset.mjs';
 export { PARAM_UNIFORMS, TRAIL_DECAY_MAX };
 export const TARGETS = ['web', 'vulkan', 'msl', 'hlsl'];
 const VISUAL_KEYS = new Set(['id', 'body', 'targets', 'imageInput', 'header', 'palette', 'params', 'tunables', 'trailDecay', 'post', 'overrides',
-  'name', 'blurb', 'tier', 'input', 'overlay', 'calm', 'imageCapable', 'unreadParamLabels', 'safety']);
+  'name', 'blurb', 'tier', 'input', 'overlay', 'calm', 'speechCalm', 'imageCapable', 'unreadParamLabels', 'safety']);
 // Catalog fields: descriptive data a host may show or select by. Oscillux applies no policy to
 // them. CATALOG_KEYS come together or not at all; imageCapable is optional with them, and with
 // them every param uniform has a label: its control's, else one from unreadParamLabels.
@@ -337,7 +338,7 @@ function stripComments(text) {
 function catalogFields(v, at, controls) {
   const present = CATALOG_KEYS.filter(k => v[k] !== undefined);
   if (present.length === 0) {
-    for (const k of ['imageCapable', 'unreadParamLabels', 'safety']) {
+    for (const k of ['imageCapable', 'speechCalm', 'unreadParamLabels', 'safety']) {
       if (v[k] !== undefined) fail(`${at}.${k}`, `needs the catalog fields ${CATALOG_KEYS.join(', ')}`);
     }
     return null;
@@ -347,9 +348,11 @@ function catalogFields(v, at, controls) {
     if (typeof v[k] !== 'string' || !/^\S(?:[^\n\r]*\S)?$/.test(v[k])) fail(`${at}.${k}`, 'must be a non-empty one-line string, trimmed');
   }
   if (!CATALOG_TIERS.includes(v.tier)) fail(`${at}.tier`, `must be one of ${CATALOG_TIERS.join(', ')}`);
-  for (const k of ['overlay', 'calm', 'imageCapable']) {
+  for (const k of ['overlay', 'calm', 'speechCalm', 'imageCapable']) {
     if (v[k] !== undefined && typeof v[k] !== 'boolean') fail(`${at}.${k}`, 'must be a boolean');
   }
+  if (v.speechCalm === true && !v.calm) fail(`${at}.speechCalm`, 'requires calm to be true');
+  if (v.speechCalm === true && /\bbeat\b/i.test(v.input)) fail(`${at}.speechCalm`, 'cannot require beat input');
   if (inputIsImage(v.input) !== (v.imageInput ?? false)) {
     fail(`${at}.input`, `${inputIsImage(v.input) ? 'names' : 'does not name'} the image, but imageInput is ${v.imageInput ?? false}`);
   }
@@ -364,7 +367,8 @@ function catalogFields(v, at, controls) {
     return label;
   });
   return Object.freeze({ name: v.name, blurb: v.blurb, tier: v.tier, input: v.input, overlay: v.overlay, calm: v.calm,
-    imageCapable: v.imageCapable ?? false, paramLabels: Object.freeze(paramLabels), safety: safetyFields(v.safety, `${at}.safety`) });
+    speechCalm: v.speechCalm ?? false, imageCapable: v.imageCapable ?? false,
+    paramLabels: Object.freeze(paramLabels), safety: safetyFields(v.safety, `${at}.safety`) });
 }
 
 export function safetyFields(s, at) {

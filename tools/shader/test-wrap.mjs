@@ -150,6 +150,16 @@ test('reference catalog wraps for every target and stays host data', () => {
   // Every reference visual carries the catalog fields the release legs' catalog.json lists.
   for (const v of m.visuals) assert.ok(v.catalog, `${v.id}: catalog fields`);
   assert.equal(raw.catalogOrder.length, 63);
+  const speechCalm = m.visuals.filter(v => v.catalog.speechCalm);
+  assert.deepEqual(
+    speechCalm.map(v => v.id),
+    ['bloom', 'cover-drift', 'drift', 'ribbons', 'volumetric-light', 'waveform'],
+  );
+  for (const v of speechCalm) {
+    assert.equal(v.catalog.calm, true, `${v.id}: speechCalm must be calm`);
+    assert.equal(v.catalog.tier, 'lite', `${v.id}: speechCalm must be lite tier`);
+    assert.doesNotMatch(v.catalog.input, /\bbeat\b/i, `${v.id}: speechCalm must not take beat input`);
+  }
 });
 
 // Disco Floor's catalog body is its original with the common.glsl helpers it calls copied ahead,
@@ -256,7 +266,7 @@ test('the release set draws overrides from the originals and keeps the catalog f
     assert.equal(v.body, o.body, o.id);
     assert.equal(v.wrapper, originals.wrapper, o.id);
     for (const k of ['palette', 'params', 'controls', 'trailDecay', 'post']) assert.deepEqual(v[k], o[k], `${o.id} ${k}`);
-    for (const k of ['name', 'blurb', 'tier', 'input', 'overlay', 'calm', 'imageCapable']) assert.equal(v.catalog[k], c.catalog[k], `${o.id} ${k}`);
+    for (const k of ['name', 'blurb', 'tier', 'input', 'overlay', 'calm', 'speechCalm', 'imageCapable']) assert.equal(v.catalog[k], c.catalog[k], `${o.id} ${k}`);
     for (const ctl of o.controls) assert.equal(v.catalog.paramLabels[PARAM_UNIFORMS.indexOf(ctl.uniform)], ctl.label);
   }
   const rest = set.visuals.filter(v => !originals.byId.get(v.id)?.overrides);
@@ -388,11 +398,15 @@ test('malformed manifests are rejected with a path to the fault', () => {
       // for every param uniform; catalogOrder lists every visual once.
       [one({ ...visual, name: 'A' }), /visuals\[0\]\.blurb: is required with name/],
       [one({ ...visual, imageCapable: true }), /visuals\[0\]\.imageCapable: needs the catalog fields/],
+      [one({ ...visual, speechCalm: true }), /visuals\[0\]\.speechCalm: needs the catalog fields/],
       [one({ ...visual, unreadParamLabels: unread }), /visuals\[0\]\.unreadParamLabels: needs the catalog fields/],
       [one({ ...listed, name: ' A' }), /visuals\[0\]\.name: must be a non-empty one-line string/],
       [one({ ...listed, blurb: 'two\nlines' }), /visuals\[0\]\.blurb: must be a non-empty one-line string/],
       [one({ ...listed, tier: 'photos' }), /visuals\[0\]\.tier: must be one of lite, standard, flagship/],
       [one({ ...listed, overlay: 'yes' }), /visuals\[0\]\.overlay: must be a boolean/],
+      [one({ ...listed, speechCalm: 'yes' }), /visuals\[0\]\.speechCalm: must be a boolean/],
+      [one({ ...listed, speechCalm: true, calm: false }), /visuals\[0\]\.speechCalm: requires calm to be true/],
+      [one({ ...listed, speechCalm: true, calm: true, input: 'amplitude + beat' }), /visuals\[0\]\.speechCalm: cannot require beat input/],
       [one({ ...listed, imageCapable: 1 }), /visuals\[0\]\.imageCapable: must be a boolean/],
       [one({ ...listed, input: 'image + beat' }), /visuals\[0\]\.input: names the image, but imageInput is false/],
       [one({ ...listed, imageInput: true }), /visuals\[0\]\.input: does not name the image, but imageInput is true/],
@@ -462,7 +476,7 @@ test('malformed manifests are rejected with a path to the fault', () => {
     writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ prelude: 'prelude.glsl',
       visuals: [{ ...listed, body: 'p.glsl', params: [control], tunables: ['accent'], unreadParamLabels: { param1: 'Two', param2: 'Three' } }] }));
     assert.deepEqual(loadManifest(join(dir, 'manifest.json')).visuals[0].catalog,
-      { ...cat, imageCapable: false, paramLabels: ['Glow', 'Two', 'Three'] });
+      { ...cat, speechCalm: false, imageCapable: false, paramLabels: ['Glow', 'Two', 'Three'] });
     // Both ends of every range load as written.
     for (const end of [0, 1]) {
       const edge = Object.fromEntries(POST_KEYS.map(k => [k, POST_RANGES[k][end]]));

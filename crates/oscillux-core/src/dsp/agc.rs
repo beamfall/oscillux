@@ -27,6 +27,10 @@
 use super::config::{DspSettings, MAX_BANDS, ONSET_GROUPS};
 use super::{DspError, DspFrame};
 
+/// Normalized floor cap above `db_floor` below which flat stream-start room tone is
+/// attenuated before dynamic range or louder audio establishes a reference.
+const QUIET_START_MAX_FLOOR: f64 = 0.4;
+
 /// Time constants, minimum range and noise gate for an [`Agc`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AgcConfig {
@@ -119,15 +123,28 @@ impl Range {
         };
     }
 
-    fn read(&self, x: f64, floor: f64, gate: f64) -> f64 {
+    fn read(
+        &self,
+        x: f64,
+        floor: f64,
+        gate: f64,
+        established: bool,
+        quiet_floor: f64,
+        quiet_ramp: f64,
+    ) -> f64 {
         let mut span = self.hi - self.lo;
+        let startup_gate = if !established && quiet_ramp > 0.0 {
+            unit((self.hi - (quiet_floor - quiet_ramp)) / quiet_ramp)
+        } else {
+            1.0
+        };
         let base = if span >= floor {
             self.lo
         } else {
             span = floor;
             positive((self.hi + self.lo - span) / 2.0)
         };
-        unit((x - base) / span) * unit((self.hi - self.reference + gate) / floor)
+        unit((x - base) / span) * unit((self.hi - self.reference + gate) / floor) * startup_gate
     }
 }
 
@@ -169,11 +186,14 @@ pub struct Agc {
     kr: f64,
     floor: f64,
     gate: f64,
+    quiet_floor: f64,
+    quiet_ramp: f64,
     bands: usize,
     groups: [[u32; 2]; ONSET_GROUPS],
     band_ranges: [Range; MAX_BANDS],
     group_ranges: [Range; ONSET_GROUPS],
     primed: bool,
+    established: bool,
 }
 
 impl Agc {
@@ -213,22 +233,28 @@ impl Agc {
         if !(kr.is_finite() && kr > 0.0) {
             return Err(DspError::InvalidConfig("reference_time_constant_s"));
         }
+        let quiet_floor = (3.0 * floor).min(QUIET_START_MAX_FLOOR);
+        let quiet_ramp = (floor * 0.5).min(quiet_floor);
         Ok(Self {
             k,
             kr,
             floor,
             gate,
+            quiet_floor,
+            quiet_ramp,
             bands: cfg.spectrum_bands as usize,
             groups: cfg.onset_band_groups,
             band_ranges: [Range::default(); MAX_BANDS],
             group_ranges: [Range::default(); ONSET_GROUPS],
             primed: false,
+            established: false,
         })
     }
 
     /// Forgets every range, as after [`Agc::new`].
     pub fn reset(&mut self) {
         self.primed = false;
+        self.established = false;
     }
 
     /// Consumes the next analysis frame.
@@ -248,18 +274,21 @@ impl Agc {
             }
             *absolute = total / f64::from(last - first + 1);
         }
-        let (k, kr, floor, gate, primed) = (self.k, self.kr, self.floor, self.gate, self.primed);
-        let pairs = self.band_ranges[..self.bands]
+        let (k, kr, floor, gate, quiet_floor, quiet_ramp, primed) = (
+            self.k,
+            self.kr,
+            self.floor,
+            self.gate,
+            self.quiet_floor,
+            self.quiet_ramp,
+            self.primed,
+        );
+        let mut established = self.established;
+        for (range, &x) in self.band_ranges[..self.bands]
             .iter_mut()
             .zip(&levels[..self.bands])
-            .zip(&mut out.relative_bands)
-            .chain(
-                self.group_ranges
-                    .iter_mut()
-                    .zip(&out.absolute_groups)
-                    .zip(&mut out.relative_groups),
-            );
-        for ((range, &x), relative) in pairs {
+            .chain(self.group_ranges.iter_mut().zip(&out.absolute_groups))
+        {
             if primed {
                 range.follow(x, k, kr);
             } else {
@@ -269,9 +298,23 @@ impl Agc {
                     reference: x,
                 };
             }
-            *relative = range.read(x, floor, gate);
+            if range.reference >= quiet_floor || range.hi - range.lo >= floor {
+                established = true;
+            }
+        }
+        for (range, (&x, relative)) in self.band_ranges[..self.bands]
+            .iter()
+            .zip(levels[..self.bands].iter().zip(&mut out.relative_bands))
+            .chain(
+                self.group_ranges
+                    .iter()
+                    .zip(out.absolute_groups.iter().zip(&mut out.relative_groups)),
+            )
+        {
+            *relative = range.read(x, floor, gate, established, quiet_floor, quiet_ramp);
         }
         self.primed = true;
+        self.established = established;
         out
     }
 }

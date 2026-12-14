@@ -44,23 +44,23 @@ class Range:
     """A running maximum and minimum that jump outward at once and relax toward the input, and a
     reference maximum that jumps up at once and relaxes more slowly."""
 
-    def __init__(self, k, kr, floor, gate):
+    def __init__(self, k, kr, floor, gate, quiet_floor=0.0, quiet_ramp=0.0):
         self.k, self.kr, self.floor, self.gate = k, kr, floor, gate
+        self.quiet_floor, self.quiet_ramp = quiet_floor, quiet_ramp
         self.hi = self.lo = self.reference = 0.0
 
     def first(self, x):
         self.hi = self.lo = self.reference = x
 
-    def relative(self, x):
+    def follow(self, x):
         if x > self.reference:
             self.reference = x
         else:
             self.reference = self.reference + self.kr * (x - self.reference)
         self.hi = x if x > self.hi else self.hi + self.k * (x - self.hi)
         self.lo = x if x < self.lo else self.lo + self.k * (x - self.lo)
-        return self.read(x)
 
-    def read(self, x):
+    def read(self, x, established=True):
         span = self.hi - self.lo
         if span >= self.floor:
             base = self.lo
@@ -68,8 +68,12 @@ class Range:
             span = self.floor
             base = positive((self.hi + self.lo - span) / 2.0)
         # Noise gate: 0 while the running maximum is the gate depth or more below the reference,
-        # 1 from one minimum range closer.
-        return unit((x - base) / span) * unit((self.hi - self.reference + self.gate) / self.floor)
+        # 1 from one minimum range closer. Before dynamic range or louder audio establishes a
+        # reference, attenuate flat stream-start room tone below the quiet-start noise floor.
+        startup_gate = 1.0
+        if not established and self.quiet_ramp > 0.0:
+            startup_gate = unit((self.hi - (self.quiet_floor - self.quiet_ramp)) / self.quiet_ramp)
+        return unit((x - base) / span) * unit((self.hi - self.reference + self.gate) / self.floor) * startup_gate
 
 
 class Agc:
@@ -80,10 +84,13 @@ class Agc:
         floor = min_range_db / -db_floor
         kr = h / (reference_time_constant_s + h)
         gate = gate_db / -db_floor
+        quiet_floor = min(3.0 * floor, 0.4)
+        quiet_ramp = min(floor * 0.5, quiet_floor)
         self.bands, self.groups = bands, groups
-        self.band_ranges = [Range(k, kr, floor, gate) for _ in range(bands)]
-        self.group_ranges = [Range(k, kr, floor, gate) for _ in groups]
+        self.band_ranges = [Range(k, kr, floor, gate, quiet_floor, quiet_ramp) for _ in range(bands)]
+        self.group_ranges = [Range(k, kr, floor, gate, quiet_floor, quiet_ramp) for _ in groups]
         self.primed = False
+        self.established = False
 
     def update(self, spectrum):
         """(relative_groups, absolute_groups, relative_bands) for one frame."""
@@ -100,11 +107,16 @@ class Agc:
                 r.first(x)
             for r, x in zip(self.group_ranges, absolute):
                 r.first(x)
-            rel_bands = [r.read(x) for r, x in zip(self.band_ranges, levels)]
-            rel_groups = [r.read(x) for r, x in zip(self.group_ranges, absolute)]
         else:
-            rel_bands = [r.relative(x) for r, x in zip(self.band_ranges, levels)]
-            rel_groups = [r.relative(x) for r, x in zip(self.group_ranges, absolute)]
+            for r, x in zip(self.band_ranges, levels):
+                r.follow(x)
+            for r, x in zip(self.group_ranges, absolute):
+                r.follow(x)
+        for r in self.band_ranges + self.group_ranges:
+            if r.reference >= r.quiet_floor or r.hi - r.lo >= r.floor:
+                self.established = True
+        rel_bands = [r.read(x, self.established) for r, x in zip(self.band_ranges, levels)]
+        rel_groups = [r.read(x, self.established) for r, x in zip(self.group_ranges, absolute)]
         return rel_groups, absolute, rel_bands
 
 

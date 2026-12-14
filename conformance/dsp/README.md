@@ -135,7 +135,7 @@ publication. Only the items below differ. `fs` is `sample_rate_hz`, `N` is
   with `lo ≤ k · fs / N < hi`, multiplies by `N / Σ w_n²` (Hann `w`) and maps the square root
   to a dB level as the bands do. The analyzer's first frame outputs 0 and stores the levels.
   Later frames output `flux / max(peak, onset_peak_floor, 0.01)` with
-  `flux = max(0, level - previous)` and `peak = max(flux, peak · onset_peak_decay)` starting
+  `flux = max(0, level - previous)` and `peak = max(flux, peak · onset_peak_decay^(hop / (512 / 48000)))` starting
   at 0. Previous levels and peaks persist across segments, as in version 1.
 - **RMS** has version 1's definition. Squared samples are summed in 64-sample blocks as they
   arrive, which changes only rounding order.

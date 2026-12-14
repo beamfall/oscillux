@@ -7,6 +7,11 @@ use super::DspError;
 pub const MAX_BANDS: usize = 64;
 /// Number of onset band groups (low, mid, high).
 pub const ONSET_GROUPS: usize = 3;
+/// Reference sample rate for [`DspConfig::onset_peak_decay`].
+pub(crate) const REFERENCE_SAMPLE_RATE_HZ: u32 = 48_000;
+/// Reference hop length for [`DspConfig::onset_peak_decay`].
+pub(crate) const REFERENCE_HOP_SAMPLES: u32 = 512;
+const REFERENCE_HOP_SEC: f64 = REFERENCE_HOP_SAMPLES as f64 / REFERENCE_SAMPLE_RATE_HZ as f64;
 
 const MAX_FFT_WINDOW: u32 = 1 << 16;
 const MAX_RMS_WINDOW_SAMPLES: f64 = (1u64 << 24) as f64;
@@ -166,6 +171,22 @@ impl DspConfig {
     /// Hop duration in milliseconds.
     pub fn hop_ms(&self) -> f64 {
         self.hop_samples as f64 / self.sample_rate_hz as f64 * 1000.0
+    }
+
+    /// Per-hop onset peak decay derived from the wall-clock time constant implied by
+    /// `onset_peak_decay` at the reference 48 kHz / 512-sample hop.
+    pub fn onset_peak_decay_for_hop(&self) -> f64 {
+        if (self.sample_rate_hz == REFERENCE_SAMPLE_RATE_HZ
+            && self.hop_samples == REFERENCE_HOP_SAMPLES)
+            || self.sample_rate_hz == 0
+            || self.hop_samples == 0
+            || self.onset_peak_decay <= 0.0
+            || self.onset_peak_decay >= 1.0
+        {
+            return self.onset_peak_decay;
+        }
+        let hop_sec = self.hop_samples as f64 / self.sample_rate_hz as f64;
+        libm::pow(self.onset_peak_decay, hop_sec / REFERENCE_HOP_SEC)
     }
 
     /// Checks every field; names the first one out of range.
@@ -348,5 +369,48 @@ mod tests {
             cfg.validate(),
             Err(DspError::InvalidConfig("onset_band_groups"))
         );
+    }
+
+    #[test]
+    fn onset_peak_decay_normalizes_by_wall_clock_hop_duration() {
+        let ref_cfg = DspConfig::default();
+        assert_eq!(ref_cfg.onset_peak_decay_for_hop(), ref_cfg.onset_peak_decay);
+
+        // Doubling both rate and hop preserves the wall-clock hop duration and per-hop decay.
+        let doubled = DspConfig {
+            sample_rate_hz: 96_000,
+            hop_samples: 1024,
+            ..ref_cfg
+        };
+        assert!(
+            (doubled.onset_peak_decay_for_hop() - ref_cfg.onset_peak_decay).abs() < 1e-15,
+            "{}",
+            doubled.onset_peak_decay_for_hop()
+        );
+
+        // 44.1 kHz / 512 hop and 96 kHz / 512 hop decay to the same value after 1.0 s.
+        let cfg_44k = DspConfig {
+            sample_rate_hz: 44_100,
+            ..ref_cfg
+        };
+        let cfg_96k = DspConfig {
+            sample_rate_hz: 96_000,
+            ..ref_cfg
+        };
+        let after_1s = |c: &DspConfig| {
+            let hops_per_sec = c.sample_rate_hz as f64 / c.hop_samples as f64;
+            c.onset_peak_decay_for_hop().powf(hops_per_sec)
+        };
+        assert!((after_1s(&cfg_44k) - after_1s(&ref_cfg)).abs() < 1e-12);
+        assert!((after_1s(&cfg_96k) - after_1s(&ref_cfg)).abs() < 1e-12);
+
+        for boundary in [0.0, 1.0] {
+            let edge = DspConfig {
+                sample_rate_hz: 96_000,
+                onset_peak_decay: boundary,
+                ..ref_cfg
+            };
+            assert_eq!(edge.onset_peak_decay_for_hop(), boundary);
+        }
     }
 }
