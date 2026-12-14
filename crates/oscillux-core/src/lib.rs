@@ -24,3 +24,5 @@ pub mod window_governor;
 
 // CD+G lyric graphics decoder (OSC-CDG).
 pub mod cdg;
+pub mod subtitles;
+pub mod thumbhash;
