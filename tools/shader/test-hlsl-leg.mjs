@@ -67,6 +67,13 @@ test('bundle-legs hlsl emits and compiles all release-set catalog visuals, host 
     checkHlslABI(hlsl, mslEntryPoint(v.id));
   }
 
+  // Photo Topo marches up to 120 steps with per-pixel breaks. FXC tries to
+  // unroll the whole march if the height field needs implicit gradients.
+  const topo = files.get('visuals/photo-topo.hlsl');
+  assert.match(topo, /float3 ptAlbedo\([^}]*uImageTex\.SampleLevel\(uSamp, s, 0\.0f\)/);
+  assert.match(topo, /fwidth\(lev\)/);
+  assert.match(topo, /uImageTex\.Sample\(uSamp, g\)/);
+
   const passes = hostPasses();
   for (const p of passes) {
     const dir = p.id.startsWith('limiter-') ? 'limiter' : p.id.startsWith('switch') ? 'switch' : 'post';

@@ -90,6 +90,12 @@ export function createWrapper({ prelude }) {
   // The 450 targets declare the struct themselves, after the uniform block.
   const prelude450 = prelude.replace(STRUCT_RE, '');
 
+  // Explicit LOD keeps filtered image reads defined inside fragment-varying loops.
+  // Only emit this helper for its users so unrelated release sources stay byte-identical.
+  function imageBase(body, sampler = 'uImage') {
+    return body.includes('IMG_BASE(') ? `#define IMG_BASE(x) textureLod(${sampler},(x),0.0)\n` : '';
+  }
+
   // ---------- GLSL ES 3.00 (WebGL2 / GLES hosts) ----------
   function wrapGLSL300(body, imageInput = false, transition = false) {
     return `#version 300 es
@@ -99,7 +105,7 @@ precision highp sampler2D;
 uniform sampler2D uImage;
 uniform sampler2D uPrev;
 #define IMG(x) texture(uImage,(x))
-#define IMGSIZE vec2(textureSize(uImage,0))
+${imageBase(body)}#define IMGSIZE vec2(textureSize(uImage,0))
 #define PREV(x) texture(uPrev,(x))
 ${prelude}
 uniform VisualUniforms u;
@@ -122,7 +128,7 @@ ${UNIFORM_FIELDS}
 layout(set = 0, binding = 1) uniform sampler2D uImage;
 layout(set = 0, binding = 2) uniform sampler2D uPrev;
 #define IMG(x) texture(uImage,(x))
-#define IMGSIZE vec2(textureSize(uImage,0))
+${imageBase(body)}#define IMGSIZE vec2(textureSize(uImage,0))
 #define PREV(x) texture(uPrev,(x))
 struct VisualUniforms {
 ${UNIFORM_FIELDS}
@@ -153,7 +159,7 @@ layout(set = 0, binding = 0) uniform texture2D uImageTex;
 layout(set = 0, binding = 1) uniform texture2D uPrevTex;
 layout(set = 0, binding = 0) uniform sampler uSamp;
 #define IMG(x) texture(sampler2D(uImageTex,uSamp),(x))
-#define IMGSIZE vec2(textureSize(sampler2D(uImageTex,uSamp),0))
+${imageBase(body, 'sampler2D(uImageTex,uSamp)')}#define IMGSIZE vec2(textureSize(sampler2D(uImageTex,uSamp),0))
 #define PREV(x) texture(sampler2D(uPrevTex,uSamp),(x))
 struct VisualUniforms {
 ${UNIFORM_FIELDS}
