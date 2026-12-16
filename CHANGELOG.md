@@ -10,6 +10,8 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+## [0.2.28] - 2026-12-16
+
 ### Added
 
 - Oscillux Sweet Fades smart crossfade planner (`sweet_fade`, `oscillux_sweet_fade_*` C/WASM
@@ -33,6 +35,14 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
   backdrop modulation aligned with the CD+G stage feel.
 - Unified Visuals HLSL SM 5.0 Leg (`tools/shader/bundle-legs.mjs hlsl`): emits HLSL SM 5.0 for all
   release-set catalog visuals and `catalog.json` alongside host passes for `beamfall-windows`.
+- Rust modules for pitch and tempo processing, loudness analysis, subtitle parsing and ThumbHash.
+- Optional `@oscillux/core/media.js` entry point for the five new WASM bindings above.
+
+### Changed
+
+- Seismograph skips terrain noise where the valley or distance fade gives it zero weight.
+- Refined beat response and calm behavior across the catalog, onset decay and quiet-start gain,
+  and CD+G presentation upscaling and compositing.
 
 ## [0.2.27] - 2026-12-12
 
