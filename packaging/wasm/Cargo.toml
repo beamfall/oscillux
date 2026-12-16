@@ -9,7 +9,12 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+default = ["runtime", "media"]
+runtime = ["oscillux-ffi/runtime"]
+media = ["oscillux-ffi/media"]
+
 [dependencies]
 oscillux-core = { path = "../../crates/oscillux-core" }
-oscillux-ffi = { path = "../../crates/oscillux-ffi" }
+oscillux-ffi = { path = "../../crates/oscillux-ffi", default-features = false }
 wasm-bindgen = "=0.2.130"

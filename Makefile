@@ -486,7 +486,7 @@ host-bundle:
 
 # The web host's audio path loads the wasm bindings from out/hosts/wasm (built as dist's npm package).
 host-wasm:
-	python3 tools/cargo-llvm.py "$(CARGO)" build --locked --release --target wasm32-unknown-unknown -p oscillux-wasm
+	python3 tools/cargo-llvm.py "$(CARGO)" build --locked --release --target wasm32-unknown-unknown -p oscillux-wasm --no-default-features --features runtime
 	wasm-bindgen --target web --out-name oscillux --out-dir out/hosts/wasm target/wasm32-unknown-unknown/release/oscillux_wasm.wasm
 
 # overlay-check (OSC-OVERLAY, conformance/overlay/README.md): every bundled visual through the

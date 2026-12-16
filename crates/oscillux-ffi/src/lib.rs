@@ -13,9 +13,13 @@
 use core::ffi::c_char;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod beatgrid;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod dsp;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod limiter;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod overlay;
 
 /// Version of the C interface; bumped on every incompatible change (a changed signature,
@@ -95,19 +99,33 @@ pub(crate) fn guard_void(body: impl FnOnce()) {
 }
 
 mod buffers;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod curves;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod governor;
+#[cfg(any(feature = "media", not(target_arch = "wasm32")))]
 pub mod lyrics_stage;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod mapping;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod packing;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod palette;
+#[cfg(any(feature = "media", not(target_arch = "wasm32")))]
 pub mod palette_extract;
+#[cfg(any(feature = "media", not(target_arch = "wasm32")))]
 pub mod photo_ambient;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod reaction;
+#[cfg(any(feature = "media", not(target_arch = "wasm32")))]
 pub mod sweet_fade;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod transition;
+#[cfg(any(feature = "media", not(target_arch = "wasm32")))]
 pub mod waveform;
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod window_governor;
 
 // CD+G lyric graphics (OSC-CDG).
+#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
 pub mod cdg;
