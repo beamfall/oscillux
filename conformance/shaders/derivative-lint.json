@@ -118,42 +118,12 @@
     },
     {
       "id": "photo-topo",
-      "line": 164,
-      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
-    },
-    {
-      "id": "photo-topo",
-      "line": 175,
-      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
-    },
-    {
-      "id": "photo-topo",
       "line": 218,
       "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
     },
     {
       "id": "photo-topo",
-      "line": 225,
-      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
-    },
-    {
-      "id": "photo-topo",
       "line": 227,
-      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
-    },
-    {
-      "id": "photo-topo",
-      "line": 231,
-      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
-    },
-    {
-      "id": "photo-topo",
-      "line": 232,
-      "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
-    },
-    {
-      "id": "photo-topo",
-      "line": 234,
       "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
     },
     {

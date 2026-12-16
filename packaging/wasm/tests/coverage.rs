@@ -292,7 +292,14 @@ fn every_header_export_is_bound_or_excluded() {
         .nth(1)
         .and_then(|t| t.split("<!-- binding-coverage:end -->").next())
         .expect("docs/packaging.md binding-coverage table");
-    let wasm = code_only(&read("packaging/wasm/src/lib.rs"));
+    let wasm = code_only(
+        &[
+            read("packaging/wasm/src/lib.rs"),
+            read("packaging/wasm/src/runtime.rs"),
+            read("packaging/wasm/src/media.rs"),
+        ]
+        .join("\n"),
+    );
     let java = code_only(&read("packaging/android/Oscillux.java"));
     let jni = code_only(&read("packaging/android/oscillux_jni.c"));
 
@@ -322,7 +329,7 @@ fn every_header_export_is_bound_or_excluded() {
         if let Some(names) = bindings(export, "wasm", cells[2]) {
             assert!(
                 words(&wasm, export).any(|at| wasm[at + export.len()..].starts_with('(')),
-                "{export}: not called from lib.rs"
+                "{export}: not called from WASM bindings"
             );
             for name in &names {
                 check_wasm(export, name, &wasm);

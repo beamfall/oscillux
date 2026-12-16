@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Exercises a wasm-bindgen package (the npm artifact or a dev build) against the conformance
+// Exercises a wasm-bindgen package (the npm artifact) against the conformance
 // vectors: DSP, limiter, region flash analyzer, curves, governor, mapping/packing, and DSP -> mapping -> packing.
 // Run from the repository root: node tools/test-wasm-package.mjs <package-directory>
 import { existsSync, readFileSync } from 'node:fs';
@@ -748,8 +748,33 @@ cdgCheck(karaoke, 'karaoke-tiles');
 assert.equal(cdgLines, 181 + 288);
 karaoke.free();
 
+// The runtime above must work without the optional entry point.
+const media = await import(pathToFileURL(directory + '/media.js'));
+await media.default({ module_or_path: readFileSync(directory + '/media_bg.wasm') });
+assert.notEqual(media.wasmMemory(), m.wasmMemory());
+assert.equal(media.abiVersion(), m.abiVersion());
+assert.equal(media.version(), m.version());
+assert.ok(!('Dsp' in media));
+assert.ok(!('Waveform' in m));
+
+const paletteConfig = new media.PaletteExtractConfig();
+const red = media.extractPalette(new Uint8Array([255, 0, 0, 255]), paletteConfig);
+assert.equal(red.dominant, 0xff0000);
+assert.equal(media.paletteContrastRatio(0, 0xffffff), 21);
+assert.deepEqual(media.waveformCompute([1, -1], 1, 1), new Float32Array([1, 1]));
+assert.equal(media.photoDisplayAspect(6, 800, 600), 0.75);
+const sweep = media.lyricsWordSweep(500, 0, 1000, 0.1, false);
+assert.equal(sweep.progress, 0.5);
+const fadeConfig = new media.SweetFadeConfig();
+fadeConfig.consecutiveAlbumTracks = true;
+const track = new media.SweetFadeTrack(10000, -14, 0.8);
+const fade = media.sweetFadePlan(fadeConfig, track, [], track, []);
+assert.equal(fade.isGaplessBypass, true);
+for (const handle of [fade, track, fadeConfig, sweep, red, paletteConfig]) handle.free();
+
 // ---- Binding coverage table and shipped types ------------------------------------------
-const types = readFileSync(directory + '/oscillux.d.ts', 'utf8');
+const runtimeTypes = readFileSync(directory + '/oscillux.d.ts', 'utf8');
+const mediaTypes = readFileSync(directory + '/media.d.ts', 'utf8');
 if (existsSync(directory + '/package.json')) {
   const pkg = json(directory + '/package.json');
   assert.equal(pkg.types, 'oscillux.d.ts');
@@ -758,21 +783,24 @@ const docs = readFileSync('docs/packaging.md', 'utf8');
 const table = docs.split('<!-- binding-coverage:start -->')[1].split('<!-- binding-coverage:end -->')[0];
 let bound = 0;
 for (const row of table.split('\n').filter(line => line.startsWith('| `oscillux_'))) {
+  const optional = /^oscillux_(palette_(extract|contrast_ratio)|waveform|photo|lyrics|sweet_fade)/.test(row.split('`')[1]);
+  const bindings = optional ? media : m;
+  const types = optional ? mediaTypes : runtimeTypes;
   const cell = row.split('|')[2].trim();
   if (cell.startsWith('excluded:')) continue;
   for (const name of cell.match(/`[^`]+`/g).map(x => x.slice(1, -1))) {
     const [, isNew, owner, member] = name.match(/^(new )?(\w+)(?:\.(\w+))?$/);
-    assert.ok(owner in m, `${name}: ${owner} is not exported`);
-    assert.ok(types.includes(isNew || member ? `class ${owner} ` : `function ${owner}(`), `${name}: missing from oscillux.d.ts`);
+    assert.ok(owner in bindings, `${name}: ${owner} is not exported`);
+    assert.ok(types.includes(isNew || member ? `class ${owner} ` : `function ${owner}(`), `${name}: missing from the declaration file`);
     if (member) {
-      const target = m[owner];
+      const target = bindings[owner];
       assert.ok(member in target.prototype || member in target, `${name}: no ${member}`);
-      if (member !== 'free') assert.ok(types.includes(`${member}(`), `${name}: ${member} missing from oscillux.d.ts`);
+      if (member !== 'free') assert.ok(types.includes(`${member}(`), `${name}: ${member} missing from the declaration file`);
     }
     bound++;
   }
 }
 assert.ok(bound >= 30, 'coverage table parsed');
-assert.ok(types.includes('export interface UniformField'));
+assert.ok(runtimeTypes.includes('export interface UniformField'));
 
 console.log(`WASM adapter: ${expected.length} DSP frames through mapping and packing, ${clickTrain} through the ext beat and levels, ${packingSteps} packing checkpoints, ${cases.length} limiter and ${timelines.length} timeline fixtures, ${regionDoc.cases.length} region flash cases (${regionFrames} frames), ${overlayPacks} overlay packs and ${overlayFrames} overlay flash frames, ${curveDoc.cases.length} curve and ${governorDoc.cases.length} governor cases, a ${gridBeats}-beat grid, ${cdgLines} CD+G oracle lines, ${bound} documented bindings passed`);

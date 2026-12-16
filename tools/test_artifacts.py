@@ -67,6 +67,24 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "budget exceeded"):
             artifacts.wasm_size(os.urandom(110000))
 
+    def test_each_wasm_entry_has_its_own_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory)
+            runtime = package / "oscillux_bg.wasm"
+            media = package / "media_bg.wasm"
+            runtime.write_bytes(bytes(128))
+            media.write_bytes(bytes(256))
+            sizes = artifacts.wasm_sizes(package)
+            self.assertEqual(sizes["bytes"], 128)
+            self.assertEqual(sizes["media"]["bytes"], 256)
+            for entry in (media, runtime):
+                with self.subTest(entry=entry.name):
+                    original = entry.read_bytes()
+                    entry.write_bytes(os.urandom(110000))
+                    with self.assertRaisesRegex(RuntimeError, "budget exceeded"):
+                        artifacts.wasm_sizes(package)
+                    entry.write_bytes(original)
+
     def test_archives_normalize_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

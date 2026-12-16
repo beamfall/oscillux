@@ -8,11 +8,18 @@ other pixels that fire now or fired within the coverage interval, those whose la
 less those that fell, as an absolute value, taken apart for pixels firing now and only recently,
 summed over channels and classes; at most the number of its changing pixels. A pixel's latest
 change is the direction it fires in now, else its newer recent stamp; two of one unit cancel.
-The net SHALL hold only while, per channel, the signed sum of the tracker sizes of its netted
-pixels firing now is under one step past |rose - fell| times full scale; otherwise the sub-block
-counts its changing pixels. A pixel SHALL NOT be netted when it fires one direction of a channel
-with an opposite stamp at most 4 units old or holds stamps of both within 4 units, or when its red
-fires in a direction no tracker sizes.
+
+#### Scenario: Unequal tracker sizes
+
+- **WHEN** the signed sum of the tracker sizes of netted pixels firing now in any channel reaches
+  or exceeds one step past |rose - fell| times full scale
+- **THEN** the sub-block SHALL count its changing pixels instead of applying the net
+
+#### Scenario: Opposite stamps or unsized red changes
+
+- **WHEN** a pixel fires one direction of a channel with an opposite stamp at most 4 units old,
+  holds stamps of both within 4 units, or fires red in a direction no tracker sizes
+- **THEN** the pixel SHALL NOT be netted
 
 #### Scenario: Small falls balancing large rises
 
@@ -52,10 +59,18 @@ fires in a direction no tracker sizes.
 A sub-block row SHALL count its changing pixels one by one, not net, when its window, two
 sub-block lengths either side across and down, shows a regular pattern in a channel: runs that
 alternate direction with evenly spaced starts (within 1 px, at least 3 spacings) across and down,
-or across and one direction down, or down and one direction across. So SHALL a pixel firing both
-directions of a channel now, and a row every pixel of which fires in a channel with exactly one
-change of direction whose ends' directions continue into the pixels beside the row (the edge
-floor).
+or across and one direction down, or down and one direction across.
+
+#### Scenario: Both directions in one pixel
+
+- **WHEN** a pixel fires both directions of a channel now
+- **THEN** the pixel SHALL count individually
+
+#### Scenario: Edge floor
+
+- **WHEN** every pixel of a row fires in a channel with exactly one change of direction and
+  the ends' directions continue into the pixels beside the row
+- **THEN** the row SHALL count its changing pixels individually
 
 #### Scenario: A coarse checker reversing over part of the field
 
@@ -103,10 +118,15 @@ however its sub-blocks net. With cell windows, each cell SHALL count its largest
 
 The frame limiter SHALL keep, for every pixel, the pixel auditor's luma and red transition
 trackers on the same codes and thresholds, step them on its output, and count toward the area
-limit each sub-block's net area ("Net area per sub-block"). A direction SHALL be over when a window
-of whole sub-blocks that contains the field wherever it is placed holds more than a quarter of the
-field's pixels in net area or in one direction ("Concurrent same-direction area"), or, when the
-host passes no sub-block window, a window of whole cells that does.
+limit each sub-block's net area ("Net area per sub-block").
+
+#### Scenario: The area limit is exceeded
+
+- **WHEN** a window of whole sub-blocks that contains the field wherever it is placed holds
+  more than a quarter of the field's pixels in net area or in one direction
+  ("Concurrent same-direction area"), or, when the host passes no sub-block window, a window
+  of whole cells does
+- **THEN** a direction SHALL be over
 
 #### Scenario: A change that builds up over frames
 

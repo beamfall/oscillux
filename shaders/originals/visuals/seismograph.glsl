@@ -49,13 +49,17 @@ vec2 sgTrace(float x, float kk, float zr, vec4 q, vec4 amp, int oct, float t) {
     float a = 1.0;
     vec2 p = vec2(x * 0.32, kk * 0.11);
     for (int i = 0; i < 4; i++) {
-        if (i >= oct) break;
+        // In the valley both side and its derivative are zero. Only the
+        // jitter and quake below contribute to the trace there.
+        if (i >= oct || ax <= 2.5) break;
+        // Fine octaves fade out with distance. Once one contributes zero,
+        // every finer octave has already faded out too.
+        float lod = i < 2 ? 1.0 : saturate((62.0 - 18.0 * float(i) - t) / 10.0);
+        if (lod == 0.0) break;
         vec2 n = sgNoise(p);
         // Ridged: sharp spikes like a seismogram's peaks.
         float s = 1.0 - abs(2.0 * n.x - 1.0);
         float ds = -sign(2.0 * n.x - 1.0) * 2.0 * n.y;
-        // Fine octaves fade out with distance, so far crests do not alias.
-        float lod = i < 2 ? 1.0 : saturate((62.0 - 18.0 * float(i) - t) / 10.0);
         h += a * lod * vec2(s * s, 2.0 * s * ds * 0.32 * pow(2.1, float(i)));
         p = p * 2.1 + vec2(1.7, 3.1);
         a *= 0.48;

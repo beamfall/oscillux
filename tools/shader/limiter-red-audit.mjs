@@ -28,7 +28,6 @@
 //        [--max-pattern-frames N] [--max-calm-motion F] [--max-calm-motion-peak F]
 //        [--max-calm-luma-delta F] [--max-calm-luma-range F] [--max-calm-beat-spike F]
 //        [--out out/limiter-red-audit]
-import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -764,6 +763,7 @@ async function main() {
   const bloomLevelSizes = Array.from({ length: BLOOM_LEVELS }, (_, k) => bloomLevelSize(W, H, k));
   const blockSize = presentBlockSize();
 
+  const { chromium } = await import('playwright');
   const results = new Array(visuals.length);
   let next = 0, renderer = '';
   const job = async () => {

@@ -308,11 +308,13 @@ def check_host_paths(files):
         raise RuntimeError("artifacts embed host paths:\n  " + "\n  ".join(found[:20]))
 
 
-def build(target, package="oscillux-ffi", rustflags=()):
+def build(target, package="oscillux-ffi", rustflags=(), *, features=None):
     env = dict(os.environ)
     if rustflags:
         env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([env["CARGO_ENCODED_RUSTFLAGS"], *rustflags])
-    run("cargo", "build", "--locked", "--release", "--target", target, "-p", package, cwd=ROOT, env=env)
+    selection = [] if features is None else ["--no-default-features", "--features", features]
+    run("cargo", "build", "--locked", "--release", "--target", target, "-p", package,
+        *selection, cwd=ROOT, env=env)
     return Path(os.environ["CARGO_TARGET_DIR"]) / target / "release"
 
 
@@ -382,22 +384,33 @@ def windows(stage, dist):
 
 def wasm(stage, dist):
     bindgen = resolve_wasm_bindgen()
-    library = build("wasm32-unknown-unknown", "oscillux-wasm")
     package = stage / "npm"
-    # The name and producers sections are debug metadata, about 6 KiB of the gzip budget.
-    run(bindgen, "--target", "web", "--out-name", "oscillux", "--out-dir", package,
-        "--remove-name-section", "--remove-producers-section", library / "oscillux_wasm.wasm")
+
+    def module(name, feature):
+        library = build("wasm32-unknown-unknown", "oscillux-wasm", features=feature)
+        # Drop debug metadata before measuring the bytes delivered to a player.
+        run(bindgen, "--target", "web", "--out-name", name, "--out-dir", package,
+            "--remove-name-section", "--remove-producers-section", library / "oscillux_wasm.wasm")
+
+    module("oscillux", "runtime")
+    module("media", "media")
+    size = wasm_sizes(package)
     legal(package)
     shutil.copyfile(ROOT / "ffi/include/oscillux.h", package / "oscillux.h")
     write_json(package / "package.json", {"name": "@oscillux/core", "version": crate_version(), "type": "module", "main": "oscillux.js", "types": "oscillux.d.ts", "license": SPDX, "sideEffects": False})
     npm_tar(package, dist / "oscillux-wasm.tgz")
-    data = (package / "oscillux_bg.wasm").read_bytes()
-    size = wasm_size(data)
     # The CD+G renderer is a WASI command that servers run (conformance/cdg-present/README.md).
     # Built with wasm SIMD, as test-wasi.py tests it: integer only, so the vectors still hold.
     render = build("wasm32-wasip1", "oscillux-cdg-render", WASI_RUSTFLAGS) / "oscillux-cdg-render.wasm"
     shutil.copyfile(render, dist / "oscillux-cdg-render.wasm")
     size["cdgRenderBytes"] = render.stat().st_size
+    return size
+
+
+def wasm_sizes(package):
+    # Keep the existing runtime receipt fields stable for consumers.
+    size = wasm_size((package / "oscillux_bg.wasm").read_bytes())
+    size["media"] = wasm_size((package / "media_bg.wasm").read_bytes())
     return size
 
 

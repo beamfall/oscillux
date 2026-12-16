@@ -31,7 +31,7 @@ Nothing is published, signed or tagged by this command.
   manifest. Run `make artifacts ARTIFACT_TARGETS=windows` on that host.
 - WASM: the npm tarball contains wasm-bindgen web ES modules, TypeScript types,
   wasm, and the C layout header. The manifest records raw and gzip wasm sizes;
-  the enforced budget is at most 100 KiB gzip. No npm registry access is needed to consume it.
+  each independently loaded WASM module has a 100 KiB gzip limit. No npm registry access is needed to consume it.
 
 Every binary archive embeds LICENSE, LICENSING.md, THIRD-PARTY-NOTICES.md, SPDX.txt and registry
 third-party attribution/licence texts. These are copied; packaging never changes
@@ -159,6 +159,17 @@ Frame calls (`push`, `process`, `processFrame`, `evaluate`, `record`, `reset`, `
 reuse preallocated buffers and do not allocate.
 
 ### npm (wasm)
+
+The default `@oscillux/core` entry loads only `oscillux_bg.wasm`. Palette extraction, waveform
+analysis, photo animation, lyrics and Sweet Fades are available separately from version 0.2.28.
+Load `media.js` and its adjacent `media_bg.wasm` only when needed. Their declarations ship in
+`media.d.ts`. The two modules own separate memories. Never pass handles or pointers between them.
+
+```js
+const media = await import("@oscillux/core/media.js");
+await media.default();
+const contrast = media.paletteContrastRatio(0x000000, 0xffffff);
+```
 
 The package ships `oscillux.d.ts` (`package.json` `types`) with camelCase names.
 Configuration value classes (`DspConfig`, `LimiterPolicy`, `FlashConfig`, `CurveConfig`,

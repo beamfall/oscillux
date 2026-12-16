@@ -13,6 +13,13 @@ publish = false
 name = "oscillux"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# wasm-bindgen links every public C symbol even when unused by its JS entry.
+# Native targets always expose the complete header.
+[features]
+default = ["runtime", "media"]
+runtime = []
+media = []
+
 [dependencies]
 oscillux-core = { path = "../oscillux-core" }
 

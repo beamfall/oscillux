@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Multi-platform release packaging workflow: verifies licensing and C ABI stability, builds
-# pinned shader legs (GLSL300, MSL, Android GLES), packages Apple XCFramework, Android AAR,
+# pinned shader legs (GLSL300, MSL, Android GLES, HLSL), packages Apple XCFramework, Android AAR,
 # npm WASM, WASI CD+G renderer, and Windows DLLs, and publishes release assets + SHA256SUMS.
 name: release
 
@@ -21,7 +21,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   GLSLANG_COMMIT: e1b562a8bed273a02f30b59b66a5d499793cede5
@@ -110,6 +110,7 @@ jobs:
           log="${RUNNER_TEMP}/step.log"
           set +e
           (
+            set -eo pipefail
             export PATH="${HOME}/.local/oscillux-shader-tools/bin:${PATH}"
             make shader-compile-check
             TAG="${GITHUB_REF_NAME}"
@@ -120,13 +121,13 @@ jobs:
             OUT="${RUNNER_TEMP}/dist-zips"
             rm -rf "$STAGE" "$OUT"
             mkdir -p "$OUT"
-            for leg in glsl300 msl android-gles; do
+            for leg in glsl300 msl android-gles hlsl; do
               node tools/shader/bundle-legs.mjs "$leg" . "$STAGE/$leg" "$TAG" "$GITHUB_SHA"
             done
             python3 - "$STAGE" "$OUT" <<'PY'
           import pathlib, sys, zipfile
           stage, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-          for leg in ("glsl300", "msl", "android-gles"):
+          for leg in ("glsl300", "msl", "android-gles", "hlsl"):
               src = stage / leg
               with zipfile.ZipFile(out / f"oscillux-{leg}.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
                   for f in sorted(src.rglob("*")):
@@ -240,7 +241,9 @@ jobs:
           (
             "$(rustup which cargo)" fetch --locked &&
             python3 tools/artifacts.py --targets apple,android,wasm &&
-            mkdir -p "${RUNNER_TEMP}/release-mac" &&
+            mkdir -p "${RUNNER_TEMP}/npm-smoke" "${RUNNER_TEMP}/release-mac" &&
+            tar -xzf dist/oscillux-wasm.tgz -C "${RUNNER_TEMP}/npm-smoke" &&
+            node tools/test-wasm-package.mjs "${RUNNER_TEMP}/npm-smoke/package" &&
             cp dist/oscillux-xcframework.zip dist/oscillux.aar dist/oscillux-wasm.tgz dist/oscillux-cdg-render.wasm dist/manifest.json "${RUNNER_TEMP}/release-mac/"
           ) >"$log" 2>&1
           rc=$?
@@ -259,7 +262,8 @@ jobs:
           retention-days: 1
 
   windows:
-    name: package windows binaries
+    name: verify HLSL and package Windows binaries
+    needs: shader-legs
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -275,6 +279,28 @@ jobs:
           key: release-win-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: |
             release-win-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-shader-legs
+          path: ${{ runner.temp }}/release-shaders
+      - name: Compile packaged HLSL with Windows SDK FXC and DXC
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $tag = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
+          foreach ($tool in 'fxc', 'dxc') {
+            $compiler = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\$tool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $compiler) { throw "Missing Windows SDK compiler $tool" }
+            Set-Item "Env:OSCILLUX_$($tool.ToUpperInvariant())" $compiler.FullName
+            Write-Output "Using $($compiler.FullName)"
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'hlsl'
+          Expand-Archive "$env:RUNNER_TEMP\release-shaders\oscillux-hlsl.zip" $dir
+          node tools/shader/verify-hlsl-release.mjs $dir $tag $env:GITHUB_SHA
       - name: Fetch crates and build Windows artifacts
         shell: pwsh
         env:
@@ -304,6 +330,8 @@ jobs:
           retention-days: 1
 
   publish:
+    permissions:
+      contents: write
     name: assemble SHA256SUMS & publish release
     runs-on: ubuntu-latest
     needs: [verify, shader-legs, apple-android-wasm, windows]
@@ -321,19 +349,52 @@ jobs:
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             TAG="${INPUT_TAG}"
           fi
-          case "$TAG" in
-            v[0-9]*) ;;
-            *) echo "::error title=invalid tag::Tag must start with v<digit> (got '$TAG')"; exit 1 ;;
-          esac
+          if [[ ! "$TAG" =~ ^v[0-9][0-9A-Za-z.+-]*$ ]]; then
+            echo "::error title=invalid tag::Expected a version tag starting with v and a digit"
+            exit 1
+          fi
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
           OUT="${RUNNER_TEMP}/release-out"
           rm -rf "$OUT"
           mkdir -p "$OUT"
-          find "${RUNNER_TEMP}/release-raw" -type f ! -name 'manifest.json' -exec cp -v {} "$OUT/" \;
+          RAW="${RUNNER_TEMP}/release-raw"
+          cp -v "$RAW/release-shader-legs"/oscillux-{glsl300,msl,android-gles,hlsl}.zip "$OUT/"
+          cp -v "$RAW/release-windows/oscillux-windows.zip" "$OUT/"
+          cp -v "$RAW/release-apple-android-wasm"/oscillux{.aar,-xcframework.zip,-wasm.tgz,-cdg-render.wasm} "$OUT/"
           cp -v "${RUNNER_TEMP}/release-raw/release-apple-android-wasm/manifest.json" "$OUT/oscillux-${TAG}.manifest.json"
           (
             cd "$OUT"
-            LC_ALL=C sha256sum $(ls -1 | grep -v '^SHA256SUMS$' | sort) > SHA256SUMS
+            python3 - "$TAG" "$GITHUB_SHA" <<'PY'
+          import hashlib, json, struct, sys, zipfile
+          for leg in ("glsl300", "msl", "android-gles", "hlsl"):
+              with zipfile.ZipFile(f"oscillux-{leg}.zip") as archive:
+                  index = json.loads(archive.read("index.json"))
+                  if (index["leg"], index["release"], index["rev"]) != (leg, *sys.argv[1:]):
+                      raise SystemExit(f"Mismatched {leg} release")
+                  expected = ["index.json", *(f["path"] for f in index["files"])]
+                  if not index["files"] or sorted(archive.namelist()) != sorted(set(expected)):
+                      raise SystemExit(f"Invalid {leg} archive")
+                  for f in index["files"]:
+                      data = archive.read(f["path"])
+                      if len(data) != f["bytes"] or hashlib.sha256(data).hexdigest() != f["sha256"]:
+                          raise SystemExit(f"Invalid {leg} file: {f['path']}")
+          with zipfile.ZipFile("oscillux-windows.zip") as archive:
+              for arch, machine in (("x86_64", 0x8664), ("aarch64", 0xaa64)):
+                  for name in ("oscillux.dll", "oscillux.dll.lib"):
+                      path = f"{arch}-pc-windows-msvc/{name}"
+                      if archive.namelist().count(path) != 1 or not archive.read(path):
+                          raise SystemExit(f"Missing or empty {path}")
+                  dll = archive.read(f"{arch}-pc-windows-msvc/oscillux.dll")
+                  pe = struct.unpack_from("<I", dll, 0x3c)[0]
+                  if not dll.startswith(b"MZ") or dll[pe:pe+6] != b"PE\0\0" + struct.pack("<H", machine):
+                      raise SystemExit(f"Invalid {arch} DLL")
+                  lib = archive.read(f"{arch}-pc-windows-msvc/oscillux.dll.lib")
+                  # COFF short import header: signatures, version, target machine.
+                  if not lib.startswith(b"!<arch>\n") or struct.pack("<4H", 0, 0xffff, 0, machine) not in lib:
+                      raise SystemExit(f"Invalid {arch} import library")
+          PY
+            LC_ALL=C sha256sum oscillux* > SHA256SUMS
+            sha256sum -c SHA256SUMS
             cat SHA256SUMS
           )
       - name: Upload assembled release bundle
@@ -343,11 +404,16 @@ jobs:
           path: ${{ runner.temp }}/release-out/*
           retention-days: 14
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || !inputs.dry_run
+        if: github.event_name == 'push' || !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "${RELEASE_TAG}" "${RUNNER_TEMP}/release-out/"* \
+          if [ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]; then
+            echo "::error title=tag mismatch::Publish only from the matching tag"
+            exit 1
+          fi
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh release create --verify-tag "${RELEASE_TAG}" "${RUNNER_TEMP}/release-out/"* \
             --title "Oscillux ${RELEASE_TAG}" \
             --generate-notes

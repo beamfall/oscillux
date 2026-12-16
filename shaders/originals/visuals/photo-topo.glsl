@@ -76,7 +76,7 @@ float ptPath(float z) { return 7.0 * sin(z * 0.043) + 3.0 * sin(z * 0.097 + 1.3)
 
 vec3 ptAlbedo(vec2 xz, float imgA) {
     vec2 s = ptMirror(vec2(xz.x / (PT_L * imgA), 1.0 - xz.y / PT_L));
-    return max(IMG(s).rgb, vec3(0.0));
+    return max(IMG_BASE(s).rgb, vec3(0.0));  // The ray march exits per pixel, so no implicit gradients.
 }
 
 // Relief from the photo's brightness, read on a coarse lattice and blended
