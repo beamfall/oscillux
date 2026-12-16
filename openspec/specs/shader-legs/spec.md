@@ -1,7 +1,7 @@
 # shader-legs Specification
 
 ## Purpose
-The shader release legs (`msl`, `glsl300`, `android-gles`) that hosts consume as checksummed
+The shader release legs (`msl`, `glsl300`, `android-gles`, `hlsl`) that hosts consume as checksummed
 release assets, and the per-visual catalog metadata in `shaders/manifest.json` that the legs'
 `catalog.json` carries.
 
@@ -148,3 +148,19 @@ red flashes a second, or field luminance delta, exceed its declared `safety`.
 
 - **WHEN** `make visual-safety-check` runs
 - **THEN** each of the 63 release-set visuals measures within its declared `safety`
+
+### Requirement: Publish the HLSL source leg
+
+The release workflow SHALL include the generated HLSL SM 5.0 source archive and the
+Windows binary archive in the checksummed bundle. A failed shader build or missing
+Windows target SHALL block publication.
+
+#### Scenario: Release dry run
+
+- **WHEN** the release workflow assembles its dry-run artifacts
+- **THEN** SHA256SUMS covers oscillux-hlsl.zip and oscillux-windows.zip with both MSVC targets
+
+#### Scenario: Invalid shader leg
+
+- **WHEN** the HLSL generator or compiler fails
+- **THEN** the release workflow fails before publishing the archive
