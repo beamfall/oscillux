@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -22,6 +22,7 @@ import {
 } from './glsl2msl.mjs';
 import { checkHostHlslABI, hostPasses } from './host-hlsl.mjs';
 import { loadManifest, loadReleaseSet } from './manifest.mjs';
+import { checkBundle } from './verify-hlsl-release.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -106,6 +107,11 @@ test('writeLegBundle writes sorted files and index.json for hlsl leg', async () 
     assert.ok(index.files.some(f => f.path === 'visuals/pulse.hlsl'));
     const pulse = readFileSync(join(out, 'visuals/pulse.hlsl'), 'utf8');
     checkHlslABI(pulse, mslEntryPoint('pulse'));
+    const entries = checkBundle(out, TAG, REV);
+    assert.equal(entries.get('visuals/pulse.hlsl'), mslEntryPoint('pulse'));
+    assert.equal(entries.size, index.files.length - 1);
+    appendFileSync(join(out, 'visuals/pulse.hlsl'), '// corrupt');
+    assert.throws(() => checkBundle(out, TAG, REV), /pulse\.hlsl/);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

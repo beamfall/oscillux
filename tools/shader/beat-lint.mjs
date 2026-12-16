@@ -31,7 +31,6 @@
 // 150 ms, bass, amplitude and the low spectrum bins raised by the kick. mid, treble and level
 // stay constant, so any response the lint sees is to the beat.
 
-import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -259,6 +258,7 @@ async function main() {
   mkdirSync(OUT, { recursive: true });
 
   // SwiftShader renders a page on about one core, so each job is its own browser.
+  const { chromium } = await import('playwright');
   const results = new Array(visuals.length);
   let next = 0;
   const open = async () => {
