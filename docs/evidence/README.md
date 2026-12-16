@@ -10,8 +10,12 @@ inside each shader leg zip (`msl`, `glsl300`, `android-gles`). It names the rele
 commit and the sha256 of every file in the leg, so a consumer can prove a vendored or generated
 leg file against this repository's history without downloading the zip.
 
+The [v0.2.28 platform gate](OSC-RELEASE-v0.2.28/platform-gate.md) records runtime coverage.
+The v0.2.28 directory also includes the HLSL shader index.
+
 | Release | Licence | Source commit |
 |---|---|---|
+| v0.2.28 | AGPL-3.0-only | `6250a8b` |
 | v0.2.26 | AGPL-3.0-only | `b99c254` |
 | v0.2.25 | AGPL-3.0-only | `0bb559f` |
 | v0.2.24 | AGPL-3.0-only | `00d18d6` |
