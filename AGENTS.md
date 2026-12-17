@@ -41,11 +41,17 @@ focused target instead (`make fmt clippy test`, `make spdx`, `make shader-test`,
 **`make gate` takes the machine gate slot** (CORE-1587, CORE-1470): it runs the fast deterministic
 checks (`spdx`, `licenses`, `fmt`, `gate-slot-test`) first and stops at the first red, then runs
 `gate-body` under core's machine-wide slot (`$(CORE_REPO)/script/gate-slot.py`, resolved via
-`CORE_REPO`, `BEAMFALL_SERVER_REPO`, or the sibling `beamfall` checkout). Before starting a full gate,
-check for an existing coordinator or a valid result for this head. A waiting gate prints
-the holder and its queue position.
-`python3 <core>/script/gate-slot.py --status` shows the queue and `BEAMFALL_GATE_SLOT_NOWAIT=1`
-refuses with `GATE_SLOT_BUSY` (exit 69) instead of waiting. When a wrapper with a timeout runs the
+`CORE_REPO`, `BEAMFALL_SERVER_REPO`, or the sibling `beamfall` checkout).
+
+Before starting a full gate, get the commit with `git rev-parse HEAD`. Check the PR
+description and comments (`gh pr view <number> --json body,comments` or the GitHub page) for
+a landing owner or a recorded local gate result. Coordinate with that owner if a run
+is underway. Reuse a result only when it confirms a successful full `make gate` on
+this exact commit with unchanged inputs. Without that evidence, run the gate.
+
+With a Core checkout, `python3 <core>/script/gate-slot.py --status` shows the current
+holder and queue, not past results. Set `BEAMFALL_GATE_SLOT_NOWAIT=1` to refuse with
+`GATE_SLOT_BUSY` (exit 69) instead of waiting. When a wrapper with a timeout runs the
 gate (e.g. landings), wrap it as `python3 <core>/script/gate-slot.py -- corvint-tasks gate run ...`
 so the wait happens before the timeout starts; the inner `make gate` re-enters without queueing
 again. Without a core checkout (standalone clone, CI), `make gate` prints that it runs without the
