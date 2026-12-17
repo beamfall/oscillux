@@ -10,6 +10,13 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+## [0.2.29] - 2026-12-16
+
+### Fixed
+
+- Reworded the Wave Cascade shader comment to avoid a false positive in an App Store
+  packaging check. The shader code and C ABI are unchanged.
+
 ## [0.2.28] - 2026-12-16
 
 ### Added
