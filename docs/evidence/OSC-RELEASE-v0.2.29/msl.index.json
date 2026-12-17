@@ -1,0 +1,391 @@
+{
+  "schemaVersion": 1,
+  "producer": "oscillux",
+  "leg": "msl",
+  "release": "v0.2.29",
+  "rev": "81ae3e24307390b41de89df901a5aa0e924b933f",
+  "license": "AGPL-3.0-only",
+  "generator": "tools/shader/bundle-legs.mjs msl at the pinned rev",
+  "files": [
+    {
+      "path": "catalog.json",
+      "sha256": "bae4c851ec9ffbe3b3cbc43342cf57fe8fbaacf335d7c90200c3d9dc2e28c613",
+      "bytes": 127986
+    },
+    {
+      "path": "limiter/cells.metal",
+      "sha256": "5a687332dbb0a58b67cc01aac6f5ca1f5ade16827ba6226bc52d5ec8873010c2",
+      "bytes": 5289
+    },
+    {
+      "path": "limiter/grant.metal",
+      "sha256": "b122ffdc626a5a8ede81bb71f5c9991d3c570120c4d54cf8090dd0c1cd36618c",
+      "bytes": 4481
+    },
+    {
+      "path": "limiter/output.metal",
+      "sha256": "3c1348471fbfeb10f0fbe1a91f3515ca7be842a7657051f57ffbd51c6c4f3636",
+      "bytes": 41148
+    },
+    {
+      "path": "limiter/reduce.metal",
+      "sha256": "8063398fac42ab1d51ae22a13323893a710f1351f4a9aaf2214ab5c3b39579a7",
+      "bytes": 2391
+    },
+    {
+      "path": "limiter/rows.metal",
+      "sha256": "c1e4bd6046442cec94a63104ff1466c6674e0e4489d5f2b0724a8b080389ee91",
+      "bytes": 51000
+    },
+    {
+      "path": "limiter/windows.metal",
+      "sha256": "031dfa1fc60e53f1f58bedd2f1f8153013463efa65b310dd6938025fe11bb4b9",
+      "bytes": 4042
+    },
+    {
+      "path": "post/bloom-down.metal",
+      "sha256": "591cc6fe475536ae60b188452a9f34653b7bd4a2182795e7382c4bfec0cc7654",
+      "bytes": 3538
+    },
+    {
+      "path": "post/bloom-prefilter.metal",
+      "sha256": "62a3edc0e0bc2a6d692d027fe03a2476f7f3ee64c4512572cc2a6b0ebd26436d",
+      "bytes": 4816
+    },
+    {
+      "path": "post/bloom-up.metal",
+      "sha256": "274989bf4c7189238ca8a4b64a61c100a51f8c0ae13874d521492a9c8db20e1d",
+      "bytes": 1989
+    },
+    {
+      "path": "post/present.metal",
+      "sha256": "e5344834028a327cd4dbf60a647e73c7b62cfe225f407c6ed96e9e5e348d5750",
+      "bytes": 15249
+    },
+    {
+      "path": "slideshow/slideshow.metal",
+      "sha256": "0bad4136a39c9b7b4986ae0a3263e80b3b1e4b512b8118bc8ea71cc41a824106",
+      "bytes": 21316
+    },
+    {
+      "path": "switch/switch.metal",
+      "sha256": "5fe6ba747e257857ef5795585db85ec4beb8dc54e47450f30195e39b6b8b1bff",
+      "bytes": 8495
+    },
+    {
+      "path": "visuals/aurora.metal",
+      "sha256": "3f8c1457d8e17a65543850ac2fab18945fb45666f1b10a21c49544c1ced2a2f5",
+      "bytes": 79042
+    },
+    {
+      "path": "visuals/bloom.metal",
+      "sha256": "eddf5b2833852c46375bdb5969a45a67969b6d1983d4c4e5f0afd80e3e6c97b5",
+      "bytes": 65963
+    },
+    {
+      "path": "visuals/braid.metal",
+      "sha256": "82bb9a39559777c0d7500846eb6e0f82ce8f9553a8e70982b8df303bb348adf1",
+      "bytes": 71321
+    },
+    {
+      "path": "visuals/chrome.metal",
+      "sha256": "b5511ff93c5eb0463249a90eb7e44c3adfc508101af41a5311216e33f9ab8665",
+      "bytes": 83590
+    },
+    {
+      "path": "visuals/circuit.metal",
+      "sha256": "96714c08ae4cb5ff9545ce0987a51446040a7f6194a190aab2a31f94af9480e8",
+      "bytes": 84850
+    },
+    {
+      "path": "visuals/comets.metal",
+      "sha256": "6fafa8629508b36c3803274d3bfe5c4ba526995df3c390ce92662375228c1946",
+      "bytes": 65515
+    },
+    {
+      "path": "visuals/constellation.metal",
+      "sha256": "638ed3df07a986afcf6c1ce78fd8dc99f33523064c9fc70b3749577e541ed118",
+      "bytes": 70264
+    },
+    {
+      "path": "visuals/cover-drift.metal",
+      "sha256": "bbc57cf6c45c1a133dc96bd296a7c4ab1288fc4d1454a2c8dbfdcc8df2f70685",
+      "bytes": 28527
+    },
+    {
+      "path": "visuals/crystal.metal",
+      "sha256": "09cfc09bb28540534be00160a8d63f45c0559aae08eef35b0aefaa2760be0e52",
+      "bytes": 87700
+    },
+    {
+      "path": "visuals/cymatics-prism.metal",
+      "sha256": "8f2b19fafa47ac19dfa8af9c1e60858c2041059e0128eaeade679c4ac23ab72d",
+      "bytes": 67454
+    },
+    {
+      "path": "visuals/disco-floor.metal",
+      "sha256": "174c9518e645df2250534f206cd65abc57fc23b293d2b5a5af39c9daa37b0bf9",
+      "bytes": 90514
+    },
+    {
+      "path": "visuals/drift.metal",
+      "sha256": "06508b7f9e9538ab2b68a56dc91f89e7e2450d164105b2b5164ebf1514d5bce0",
+      "bytes": 60796
+    },
+    {
+      "path": "visuals/dunes.metal",
+      "sha256": "d606257d15d67521d81f1cf082427bfecd75501f9d7a31bfe4939133349cdb99",
+      "bytes": 65145
+    },
+    {
+      "path": "visuals/event-horizon.metal",
+      "sha256": "691ef4b7a01716acf08f3c3a9d3c59847941726e87152c5cf16264449ab3acac",
+      "bytes": 68137
+    },
+    {
+      "path": "visuals/filament.metal",
+      "sha256": "0e2ca35cb34853291c2c6ae7b621e629aba4f455e70d88d951edb87dfcec969b",
+      "bytes": 81789
+    },
+    {
+      "path": "visuals/glyph.metal",
+      "sha256": "4fb1f956ea7dcee975163bdeaa15d966a58826035ae5c13062853439cc78c4f2",
+      "bytes": 82583
+    },
+    {
+      "path": "visuals/helix.metal",
+      "sha256": "4c96fdc81dbe3fd462e08c99b6c95d027dbdbc9dd873a0c173e163ca1398d464",
+      "bytes": 80127
+    },
+    {
+      "path": "visuals/ink.metal",
+      "sha256": "891e712c32d92c903a50fc6c19381ff80c20e998c70c8c8d32fea8a37d0cf96b",
+      "bytes": 54528
+    },
+    {
+      "path": "visuals/interference.metal",
+      "sha256": "4347a4f6587e5cc0c807ba56d980e84b56ce7091d0c048e45faa80c81f214aaa",
+      "bytes": 69674
+    },
+    {
+      "path": "visuals/kaleidoscope.metal",
+      "sha256": "4af9fa9950de21611b37bfb6548a57875e4f554c37656a80ae44f9718a6aa7e6",
+      "bytes": 71781
+    },
+    {
+      "path": "visuals/laser-tunnel.metal",
+      "sha256": "983758e4d01bd3bf6bc34d89c8d6ae6c2b47ce029296c4fceeafda690b431204",
+      "bytes": 73896
+    },
+    {
+      "path": "visuals/lattice.metal",
+      "sha256": "6ea21bd97381e9142e6cb7b9de039f58b97beaf0d5168bcb12908ba534d4aef1",
+      "bytes": 62298
+    },
+    {
+      "path": "visuals/lens.metal",
+      "sha256": "86a37236cc6fb6e2a3755009226f56c79d86ec04fbb0db70e21977012f85daca",
+      "bytes": 62635
+    },
+    {
+      "path": "visuals/liquid-optics.metal",
+      "sha256": "3bb69d058b3b07c5b026d41c3a098e89d3101e78d5ee2cf77449859c4cf6b3f0",
+      "bytes": 66023
+    },
+    {
+      "path": "visuals/loom.metal",
+      "sha256": "f79d4455ce11665f58a6678491ed3ce5efe9cca847d59bdfb5fcbe6204a64a8d",
+      "bytes": 71237
+    },
+    {
+      "path": "visuals/lumen-field.metal",
+      "sha256": "682ee3d00665c614a36be7591ff9f2254a81682976cfcfdc014bee162dce6bf5",
+      "bytes": 81890
+    },
+    {
+      "path": "visuals/memory-tunnel.metal",
+      "sha256": "655c81a8f6a4fcfa9ff92a58568b25711c3cfe55be8cd0f0c75dd408f8ae39aa",
+      "bytes": 68557
+    },
+    {
+      "path": "visuals/mirror-bloom.metal",
+      "sha256": "1465a4c90c1773ab4c7da0646354dd8f7973c0284bb4cc287e3dc27bfae8b9ff",
+      "bytes": 67043
+    },
+    {
+      "path": "visuals/murmuration.metal",
+      "sha256": "d33ba7710edd850dbcb5a15c2a806546083b8a27ef0369cfa62e9652476fa595",
+      "bytes": 60239
+    },
+    {
+      "path": "visuals/nebula.metal",
+      "sha256": "02173e6ced9db4f8a8f01784a23c9c69a5713c025501ba17a8970fc85c188f5e",
+      "bytes": 62523
+    },
+    {
+      "path": "visuals/oscillo-ring.metal",
+      "sha256": "9e345a5581a227b22557a35164ce70fd23d4b0ca3a9a81e96281e9256c75f125",
+      "bytes": 95507
+    },
+    {
+      "path": "visuals/particles.metal",
+      "sha256": "3433a438d2c053f089f32b609de5ee2ea4fabafd7553318f8d17a9aa8e0ff171",
+      "bytes": 70196
+    },
+    {
+      "path": "visuals/petals.metal",
+      "sha256": "a1562bc2fe3646d209f0568c709ac9dc26ab89fbbc0143d255e1a7aef940ff1a",
+      "bytes": 80683
+    },
+    {
+      "path": "visuals/phosphor-scope.metal",
+      "sha256": "bd862816b45c6554b7f8cfb2b405743c563e1f876f0c91d7cb2796b61bbaae39",
+      "bytes": 66346
+    },
+    {
+      "path": "visuals/photo-curtain.metal",
+      "sha256": "d685e0c1545ec156a9bb7fcc4e2f976a009403e545344b8e578bb6cef8562a42",
+      "bytes": 66151
+    },
+    {
+      "path": "visuals/photo-gallery.metal",
+      "sha256": "137c45199ffc2815a4390d7e4af7052f93b1b6dc9328f55bb50cdb2e21c1f195",
+      "bytes": 72203
+    },
+    {
+      "path": "visuals/photo-glass.metal",
+      "sha256": "938aaa13068c2783aa727645390269f62dc63eb1cfe132958315c51e8cb6359b",
+      "bytes": 72962
+    },
+    {
+      "path": "visuals/photo-lens.metal",
+      "sha256": "ff1e92755f55d1faa6c11a8a784fce7f6173d633f029b25c3b8a9511244ff198",
+      "bytes": 69924
+    },
+    {
+      "path": "visuals/photo-liquid.metal",
+      "sha256": "154b648d7fc563ce75e1afc8039869211d0e09dab7f6ec9a9308317877434e74",
+      "bytes": 65727
+    },
+    {
+      "path": "visuals/photo-particles.metal",
+      "sha256": "3fbf9cff81309cb230736e0e4e0f9e06766f837c41dc05cd01408f7cbd8498fd",
+      "bytes": 65237
+    },
+    {
+      "path": "visuals/photo-prism.metal",
+      "sha256": "3e63c7545acffecdec3c3d6893419b3c80d5754c84024aa9c159356f227bfa5b",
+      "bytes": 74734
+    },
+    {
+      "path": "visuals/photo-topo.metal",
+      "sha256": "0c8482544f6327b175a2a6b7b0dd66672fdae4e097d7d69fc6cbf29604eff17c",
+      "bytes": 63914
+    },
+    {
+      "path": "visuals/photo-veil.metal",
+      "sha256": "ff94e7cee6ae5cc4287cf7149c3b540e57a4dfe84346ad348d136e0ca66ea5e3",
+      "bytes": 66108
+    },
+    {
+      "path": "visuals/plasma.metal",
+      "sha256": "7245b25f364e778c21230390c7ea2ebf2597dcd415ce8fa4a55df14227ab9ce3",
+      "bytes": 56853
+    },
+    {
+      "path": "visuals/prism-room.metal",
+      "sha256": "2d1f936f642eed84f9e7651e400c35a3116b91ac50484ceaace33c08e20185a6",
+      "bytes": 84863
+    },
+    {
+      "path": "visuals/pulse.metal",
+      "sha256": "51221828bc4bb40ba45dcbe86b3878d28b4765ce7586c1796d521b748b6abb9c",
+      "bytes": 67709
+    },
+    {
+      "path": "visuals/rain.metal",
+      "sha256": "c70d5c24c7afcafb418b89e33959893ae56d755b6ed20232e34fc0ca0e2d74a7",
+      "bytes": 84546
+    },
+    {
+      "path": "visuals/reactor.metal",
+      "sha256": "81aee78688bd69323c07a6cff10aab66eaff8fb50484940c22d185ea677dc37e",
+      "bytes": 91166
+    },
+    {
+      "path": "visuals/ribbons.metal",
+      "sha256": "9dfc532c7601c49aa3e341b1df59face317a4c6ee925d688e19cd4d77826121b",
+      "bytes": 62544
+    },
+    {
+      "path": "visuals/ripple.metal",
+      "sha256": "f591a2134caabe2612c5de3876fa42506d152c336c9d4bcbb442b53b3bfd83fa",
+      "bytes": 77366
+    },
+    {
+      "path": "visuals/seismograph.metal",
+      "sha256": "59a95e281d440ae6e6a6c64c76b593e1da6dd776508644b87e8731e782078586",
+      "bytes": 58435
+    },
+    {
+      "path": "visuals/spectral-city.metal",
+      "sha256": "66ab6790e64bd367339169c6200e6d7dc6c5ee8ea89a895f4ffb4f62a59271a8",
+      "bytes": 61831
+    },
+    {
+      "path": "visuals/spectrum.metal",
+      "sha256": "46f520450c5de5e28b72f22db43e27378f94c3acae4d3d3f8f531e32c5e6e902",
+      "bytes": 65794
+    },
+    {
+      "path": "visuals/starfield.metal",
+      "sha256": "a7e0509d0dc18b7f658fc31d61fee8fd5755285835293ad1f8ea8f2be9409867",
+      "bytes": 58258
+    },
+    {
+      "path": "visuals/strata-ridge.metal",
+      "sha256": "0be8526d8c6a7f9fb76285f022a96c315e7a0cdd6d23a58453c9a47f7146154c",
+      "bytes": 59118
+    },
+    {
+      "path": "visuals/terrain.metal",
+      "sha256": "fbb779e958674b32ebcd8e982d3273e8043ae88def43d91af330978130681fd5",
+      "bytes": 73987
+    },
+    {
+      "path": "visuals/tunnel.metal",
+      "sha256": "fe71bb4401fd3bb73e40432e87bc9127056f0382e7b193167df4dc45bfda48a1",
+      "bytes": 55230
+    },
+    {
+      "path": "visuals/vault.metal",
+      "sha256": "3cf168f7a783d95df7790190e0a5670db3b16f8efac80f647116fdbd85a48b22",
+      "bytes": 76425
+    },
+    {
+      "path": "visuals/vinyl.metal",
+      "sha256": "242451d1988f08e3c0a8408ef78e203b8813d17621190ccd262c041892e47e3d",
+      "bytes": 80864
+    },
+    {
+      "path": "visuals/volumetric-light.metal",
+      "sha256": "4886ecb97c573ac0206bf0d613ff05de79a99b3aeaca4e0d05122a0268d639ab",
+      "bytes": 86256
+    },
+    {
+      "path": "visuals/wave-cascade.metal",
+      "sha256": "8cbac54a5eb7b367ec3d92088c917b7e394282b0e11cb628e69aa2e25ad90405",
+      "bytes": 87785
+    },
+    {
+      "path": "visuals/wave-tunnel.metal",
+      "sha256": "03d9dbd8321adb975e74c9b15d7b9d40bea659925fba2f47603065d028adb047",
+      "bytes": 62578
+    },
+    {
+      "path": "visuals/waveform.metal",
+      "sha256": "9ef89f9972583b7b0d4b622e7395cd95180c67cb5b36500e21803ceb5705d36b",
+      "bytes": 64008
+    }
+  ]
+}
