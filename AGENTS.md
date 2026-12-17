@@ -29,7 +29,7 @@ workspace's `DOCUMENTATION-GOVERNANCE.md` before adding, moving or archiving a d
 
 ## Corvint context
 
-Before editing, read `corvint context "<task>"` or `corvint impact <path>...`; before choosing tests,
+Before editing, read `corvint context --path <path>` or `corvint impact <path>...`; before choosing tests,
 run `corvint affected --base <origin/main sha>`. **Verify:** `make gate`.
 
 ## Gate
@@ -41,8 +41,9 @@ focused target instead (`make fmt clippy test`, `make spdx`, `make shader-test`,
 **`make gate` takes the machine gate slot** (CORE-1587, CORE-1470): it runs the fast deterministic
 checks (`spdx`, `licenses`, `fmt`, `gate-slot-test`) first and stops at the first red, then runs
 `gate-body` under core's machine-wide slot (`$(CORE_REPO)/script/gate-slot.py`, resolved via
-`CORE_REPO`, `BEAMFALL_SERVER_REPO`, or the sibling `beamfall` checkout). A waiting gate prints
-the holder and its queue position, so callers do not need to check for other gates first;
+`CORE_REPO`, `BEAMFALL_SERVER_REPO`, or the sibling `beamfall` checkout). Before starting a full gate,
+check for an existing coordinator or a valid result for this head. A waiting gate prints
+the holder and its queue position.
 `python3 <core>/script/gate-slot.py --status` shows the queue and `BEAMFALL_GATE_SLOT_NOWAIT=1`
 refuses with `GATE_SLOT_BUSY` (exit 69) instead of waiting. When a wrapper with a timeout runs the
 gate (e.g. landings), wrap it as `python3 <core>/script/gate-slot.py -- corvint-tasks gate run ...`
