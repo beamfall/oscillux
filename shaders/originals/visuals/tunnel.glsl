@@ -97,8 +97,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 ro = vec3(tuPath(z) + vec2(0.0, -0.35), z);
     vec3 ta = vec3(tuPath(z + 8.0) + vec2(0.0, -0.15), z + 8.0);
     vec2 bend = tuPath(z + 16.0) - 2.0 * tuPath(z + 8.0) + tuPath(z);
-    float roll = -0.25 * bend.x;
-    float fov = 1.2;
+    float roll = -(0.11 + 0.14 * osBeatGate(u)) * bend.x;
+    float fov = 1.23 - 0.082 * u.mid;
     vec3 rd = osCamera(ro, ta, roll, fov, p);
     float px = 2.0 / (u.resolution.y * fov);
 
@@ -184,7 +184,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // ---- dark interior haze, warmed by the strips ----
     vec3 hazeCol = avgC * 0.035;
-    float fog = 1.0 - exp(-t * 0.035);
+    float fog = 1.0 - exp(-t * (0.057 - 0.012 * u.level));
     col = mix(col, hazeCol, fog);
 
     return col; // LINEAR HDR

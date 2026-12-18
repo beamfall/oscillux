@@ -1161,7 +1161,7 @@
         "hlsl"
       ],
       "imageInput": true,
-      "header": "// Drift: Liquid-glass droplets drift over a crisp caustic pool in the dark, magnifying and splitting its light nets; a ripple ring runs out every bar; artwork becomes a low-frequency tint.",
+      "header": "// Drift. A glass droplet magnifies the artwork. The pulse ripples its rim as small beads drift past.",
       "palette": [
         9,
         0,
@@ -1466,7 +1466,7 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Helix: A flight down an avenue of double helices drawn in light over black, cyan and magenta backbones strung with beads and base-pair rungs that play the spectrum; each beat a wave of orange light runs down the helices, and streaks fly out of the vanishing point as the flight surges.",
+      "header": "// Helix. Two strands twist around a ladder of spectral light. A pulse runs along their crossing points.",
       "palette": [
         15,
         0,
@@ -1527,7 +1527,7 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Ink: Luminous ink in dark water: kicks launch warm plumes that mushroom upward, onsets burst dye open, treble draws a second cool ink in fraying wisps; the feedback buffer is the fluid.",
+      "header": "// Ink. Warm and cool plumes curl through dark water. Attacks open the caps and suspended colour follows the flow.",
       "palette": [
         2,
         0,
@@ -1833,7 +1833,7 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Lens: Sound as mass: three band-sized bodies bend a bright nebula, star field and spiral galaxies into arcs and Einstein rings as the field streams past; sustained energy inspirals them into one.",
+      "header": "// Lens. A moving lens bends a river of stars. Bass deepens the curve and treble brings out pinpoints of light.",
       "palette": [
         1,
         0,
@@ -1856,7 +1856,7 @@
         {
           "id": "merge-eagerness",
           "uniform": "param1",
-          "label": "Merge Eagerness",
+          "label": "Core Focus",
           "labelKey": "visual.lens.merge-eagerness",
           "min": 0,
           "max": 1,
@@ -2571,7 +2571,7 @@
         "hlsl"
       ],
       "imageInput": true,
-      "header": "// Photo Curtain: The photo printed across a kinetic curtain of glossy vertical slats that twist in spectral waves, backlit through the gaps.",
+      "header": "// Photo Curtain. A curtain of folded silk gathers at the edges of the artwork. Each fold catches a different frequency.",
       "palette": [
         3,
         0,
@@ -2633,7 +2633,7 @@
         "hlsl"
       ],
       "imageInput": true,
-      "header": "// Photo gallery: A tracking shot past floating holographic photo cards in a dark hall of fog and mirrored floor.",
+      "header": "// Photo Gallery. A single floating print with two dim detail studies behind it. Sound lights the edges of the glass.",
       "palette": [
         25,
         0,
@@ -2879,7 +2879,7 @@
         "hlsl"
       ],
       "imageInput": true,
-      "header": "// Photo Particles: The photo as a wall of glossy beads that dissolves and streams toward the camera as chromatic particles.",
+      "header": "// Photo Particles. An irregular seam in the artwork sheds coloured flecks in time with the music.",
       "palette": [
         25,
         0,
@@ -3123,7 +3123,7 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Plasma: Smooth domain-warped plasma lit as a glossy relief over black: hot palette lobes outlined by clean complementary contour lines that creep outward and stream charge, a crisp discharge line sweeps the gas on each beat lighting the contours it crosses, and the gas runs hotter through bursts.",
+      "header": "// Plasma. Layers of luminous plasma fold into a ribbon. Bass thickens the folds and treble lights the fine strands.",
       "palette": [
         4,
         0,
@@ -3552,7 +3552,7 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Seismograph: a low flight over a landscape drawn in glowing seismic traces, where every beat sends a quake rippling through the lines.",
+      "header": "// Seismograph. Three pens trace high, middle and low frequencies from top to bottom. The paper moves at a steady rate through tempo changes.",
       "palette": [
         4,
         0,

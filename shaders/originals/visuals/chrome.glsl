@@ -206,7 +206,7 @@ vec3 chEnv(vec3 d, float ph, ChRig k, float direct) {
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
     ChRig k = chRigMake(u);
@@ -216,13 +216,15 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     k.chase = mod(fl.x * 0.12, 64.0);
     float tb = mod(u.time, 600.0);
     float nb = floor(mix(4.0, 6.0, u.param0) + 0.5);
-    float refl = mix(0.6, 1.25, u.param1);
+    float refl = mix(0.6, 1.25, u.param1) * (0.92 + 0.16 * u.treble);
     float rip = mix(0.0, 0.012, u.param2) * (0.3 + 0.2 * saturate(u.level));
 
     // bodies drift on their own clock; the speed profile only turns the camera
     float bt = tb * 0.11 + ph * 0.11;
     vec4 b0 = chBody(0, bt, u), b1 = chBody(1, bt, u), b2 = chBody(2, bt, u), b3 = chBody(3, bt, u);
     vec4 b4 = chBody(4, bt, u), b5 = chBody(5, bt, u);
+    b0.xz *= 1.0 - 0.015 * u.bass;
+    b1.xz *= 1.0 - 0.015 * u.bass;
     vec4 b6 = vec4(1.7 * sin(bt * 0.21), 0.9 * sin(bt * 0.17 + 1.0), 1.4 * cos(bt * 0.21), 0.16);
     vec4 wob = vec4(bt * 0.55, bt * 0.43, bt * 0.61, 0.030 * (0.8 + 0.3 * saturate(u.level) + 0.20 * osCalmBeat(u)));
 

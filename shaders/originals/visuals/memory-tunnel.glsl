@@ -208,7 +208,7 @@ vec3 mtCeil(vec3 pos, vec4 lk, MtPal P, VisualUniforms u) {
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
     float pulse = mix(0.4, 1.6, u.param2);
@@ -226,9 +226,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // slow eased drift off the axis; audio never moves the camera
     vec3 ro = vec3(0.4 * sin(tt * 0.13), 0.15 + 0.15 * sin(tt * 0.093 + 1.1), zc);
-    vec3 ta = vec3(0.55 * sin(tt * 0.13 + 0.9), 0.05 + 0.1 * sin(tt * 0.07), zc + 7.0);
+    vec3 ta = vec3((0.58 + 0.22 * u.mid) * sin(tt * 0.13 + 0.9), 0.05 + 0.1 * sin(tt * 0.07), zc + 7.0);
     float fov = 1.05;
-    vec3 rd = osCamera(ro, ta, 0.1 * sin(mod(u.time, 628.31853) * 0.05), fov, p);
+    vec3 rd = osCamera(ro, ta, 0.052 * sin(mod(u.time, 628.31853) * 0.05), fov, p);
     float pxA = 2.0 / (u.resolution.y * fov);
 
     float face;

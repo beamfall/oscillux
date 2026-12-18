@@ -124,7 +124,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     rd.y += shimmer * 0.002 * (vnoise(vec2(p.x * 22.0, p.y * 90.0 - tm * 1.2)) - 0.5);
     rd = normalize(rd);
 
-    vec3 sunDir = normalize(vec3(-0.62, 0.075, 1.0));
+    vec3 sunDir = normalize(vec3(-0.62 * min(1.0, u.resolution.x / u.resolution.y), 0.075, 1.0));
     vec3 col = vec3(0.0);
 
     float tmax = 520.0;
@@ -132,7 +132,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float tPrev = t;
     float hit = 0.0;
     float spray = 0.0;
-    int nMax = osSteps(44.0, 92.0, detail);
+    int nMax = osSteps(42.0, 92.0, detail);
     for (int i = 0; i < 92; i++) {
         if (i >= nMax) break;
         vec3 pos = ro + rd * t;
@@ -172,7 +172,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float sh = 1.0;
         if (detail > 0.0) {
             float ts = 0.4;
-            int ns = osSteps(6.0, 12.0, detail);
+            int ns = osSteps(4.0, 12.0, detail);
             for (int i = 0; i < 12; i++) {
                 if (i >= ns) break;
                 vec3 ps = pos + sunDir * ts;
@@ -219,7 +219,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // crests, steady and soft
         float rim = pow(1.0 - saturate(dot(n, -rd)), 5.0) * saturate(0.2 - 2.0 * dot(n, sunDir)) * sh;
         vec3 cool = mix(vec3(0.2, 0.32, 1.0), dnPalStill(0.3, u), 0.25);
-        lit += cool * rim * (0.12 + 0.03 * u.level + 0.06 * cBeat) * exp(-t * 0.01);
+        lit += cool * rim * (0.10 + 0.03 * u.level + 0.035 * u.spectralCentroid + 0.06 * cBeat) * exp(-t * 0.01);
         // treble glints in the sand near the camera
         vec2 gc = floor(pos.xz * 26.0);
         float g = step(0.992, hash21(gc + floor(mod(tm * 1.5, 100.0)))) * rf * sh * (0.15 + 4.0 * spec + dif);

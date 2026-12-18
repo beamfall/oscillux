@@ -153,8 +153,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // ---- star shells ----
     float density = mix(0.35, 0.9, u.param1);
-    float len = mix(0.46, 1.61, u.param2);
-    float lvl = 0.75 + 0.3 * lvlS + 0.28 * u.beat;
+    float len = mix(0.46, 1.61, u.param2) * (0.32 + 0.72 * smoothstep(0.08, 0.81, u.level));
+    float lvl = 0.65 + 0.35 * lvlS + 0.24 * osCalmBeat(u) + 0.06 * u.treble;
     // distance flown in four frames, for the shutter (about two beats a
     // second): the head fades in over it, so a racing star never pops
     float perSec = 4.0 * cruise * 0.32;
@@ -163,7 +163,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // warm complement of the field's blue: hue turned half way round
     vec3 bl = palVisual(0.8, u);
     vec3 gold = vec3(max(bl.r, max(bl.g, bl.b)) + min(bl.r, min(bl.g, bl.b))) - bl;
-    int shells = osSteps(3.0, 7.0, detail);
+    int shells = osSteps(3.0, 6.0, detail);
     for (int l = 0; l < 7; l++) {
         if (l >= shells) break;
         float fl0 = float(l);

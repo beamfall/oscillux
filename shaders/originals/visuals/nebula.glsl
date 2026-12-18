@@ -97,8 +97,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     p.y = -p.y;
     float px = 2.0 / max(u.resolution.y, 1.0);
     float detail = osDetail(u);
-    // all seven layers at every level, so level 0 keeps the composition; the
-    // ladder trims octaves instead
+    // Preserve all seven layers at every tier. Only the noise octaves scale.
     int nl = 7;
     NbPal P = nbPalLoad(u);
     int oct = osSteps(3.0, 5.0, detail);
@@ -127,7 +126,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // each beat the rims and core lift gently and recolour toward the core accent
     float kick = cBeat * (0.4 + 0.6 * u.bassImpact);
     float waveR = 0.04 + 1.5 * (1.0 - (1.0 - b4) * (1.0 - b4));
-    float waveA = (1.0 - b4) * (1.0 - b4) * smoothstep(0.0, 0.25, b4) * (0.45 + 0.25 * u.bass) + 0.35 * kick;
+    float waveA = (1.0 - b4) * (1.0 - b4) * smoothstep(0.0, 0.25, b4) * (0.32 + 0.36 * u.bass) + 0.35 * kick;
     float waveW = 0.05 + 0.12 * b4;
 
     float bassLift = 0.97 + 0.06 * u.bass + 0.30 * cBeat;
@@ -166,50 +165,53 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 lp = lr * (pc * dist * 1.25) + seed;
         vec2 wq = vec2(vnoise(lp * 0.6 + 3.1), vnoise(lp * 0.6 + 8.3)) - 0.5;
         lp += wq * swirl * 0.9;
-        vec2 g = nbFbm(lp, oct);
         // broad voids keep deep black space between the clouds
         float voids = smoothstep(0.38, 0.68, vnoise(lp * 0.22 + 5.7));
-        // fine ridged filaments threading the gas; they also fray the cloud edges
-        float fil = 1.0 - abs(vnoise(lp * 3.6 + wq * 2.0) * 2.0 - 1.0);
-        fil = fil * fil * fil;
-        float ero = vnoise(lp * 8.5 - wq * 3.0) - 0.5;
-        float gx = g.x + ero * (0.05 + 0.06 * z) + fil * 0.035;
-        // light from the core: the broad density falling toward the core means
-        // a face turned to it (lit), rising means a face turned away (shadow)
-        float g2 = nbFbm3(lp + lr * toC * 0.16);
-        float edge = g.y - g2;
-        float facing = saturate(0.45 + edge * 7.0);
-        float lit = exp(-r * (1.5 + 1.8 * z)) * (1.0 - 0.5 * z);
-        // the wave front is bent by the gas it runs through, so it reads as a
-        // ragged shock rather than a circle
-        float wd = (r - waveR + (g.x - 0.5) * 0.5 + (fil - 0.3) * 0.06) / waveW;
-        float wave = exp(-wd * wd) * waveA;
-        lit = lit / (1.0 + 0.7 * lit);
-        float midE = bandAt(u, 0.15 + 0.6 * hash11(id + 1.0));
-        float far = 1.0 - 0.75 * z;
+        // Both gas and dust are zero here. Stars still shine through.
+        if (voids > 0.0) {
+            vec2 g = nbFbm(lp, oct);
+            // fine ridged filaments threading the gas; they also fray the cloud edges
+            float fil = 1.0 - abs(vnoise(lp * 3.6 + wq * 2.0) * 2.0 - 1.0);
+            fil = fil * fil * fil;
+            float ero = vnoise(lp * 8.5 - wq * 3.0) - 0.5;
+            float gx = g.x + ero * (0.05 + 0.06 * z) + fil * 0.035;
+            // light from the core: the broad density falling toward the core means
+            // a face turned to it (lit), rising means a face turned away (shadow)
+            float g2 = nbFbm3(lp + lr * toC * 0.16);
+            float edge = g.y - g2;
+            float facing = saturate(0.45 + edge * 7.0);
+            float lit = exp(-r * (1.5 + 1.8 * z)) * (1.0 - 0.5 * z);
+            // the wave front is bent by the gas it runs through, so it reads as a
+            // ragged shock rather than a circle
+            float wd = (r - waveR + (g.x - 0.5) * 0.5 + (fil - 0.3) * 0.06) / waveW;
+            float wave = exp(-wd * wd) * waveA;
+            lit = lit / (1.0 + 0.7 * lit);
+            float midE = bandAt(u, 0.15 + 0.6 * hash11(id + 1.0));
+            float far = 1.0 - 0.75 * z;
 
-        // 1. glowing gas: broad, soft and translucent, added over what lies behind.
-        // Violet and magenta far out, warm where a face turns to the core, cyan
-        // where the gas is ionised close to it.
-        float glow = smoothstep(0.36, 0.78, g.x) * voids * (0.55 + 0.9 * fil);
-        float ion = exp(-r * 3.0) * (1.0 - 0.6 * z);
-        vec3 gas = mix(nbPal(P, 0.08 + 0.2 * hash11(id) + 0.1 * rush), warm, 0.55 * smoothstep(0.15, 0.7, lit * facing));
-        gas = mix(gas, cyan, saturate(ion * 1.5));
-        gas = mix(gas, atLuma(warm, max(luma(gas), 1e-4)), 0.35 * cBeat);
-        vec3 em = gas * glow * (0.025 + 0.9 * lit * (0.3 + 0.9 * facing) + 0.15 * wave * fil) * far;
+            // 1. glowing gas: broad, soft and translucent, added over what lies behind.
+            // Violet and magenta far out, warm where a face turns to the core, cyan
+            // where the gas is ionised close to it.
+            float glow = smoothstep(0.36, 0.78, g.x) * voids * (0.55 + 0.9 * fil);
+            float ion = exp(-r * 3.0) * (1.0 - 0.6 * z);
+            vec3 gas = mix(nbPal(P, 0.08 + 0.2 * hash11(id) + 0.1 * rush), warm, 0.55 * smoothstep(0.15, 0.7, lit * facing));
+            gas = mix(gas, cyan, saturate(ion * 1.5));
+            gas = mix(gas, atLuma(warm, max(luma(gas), 1e-4)), 0.35 * cBeat);
+            vec3 em = gas * glow * (0.025 + 0.9 * lit * (0.3 + 0.9 * facing) + 0.15 * wave * fil) * far;
 
-        // 2. dust: crisp, frayed and dark, it swallows the light behind it; its
-        // edge facing the core burns with an ionisation rim
-        float dust = smoothstep(0.507, 0.537, gx) * voids;
-        float dustA = dust * fade * densAmt * mix(0.35, 0.96, z);
-        // a thin burning front at the dust edge that fades into the dust behind it
-        float rim = smoothstep(0.0, 0.05, edge) * smoothstep(0.483, 0.505, gx) * exp(-max(gx - 0.505, 0.0) * 60.0) * voids;
-        vec3 rimCol = mix(hash11(id + 4.0) < 0.5 ? cyan : warm, white, 0.25 * lit + 0.4 * wave);
-        em += rimCol * rim * (0.05 + 3.2 * lit + 0.4 * wave) * (1.3 + 0.25 * midE + 0.65 * kick) * (0.5 + 0.9 * fil);
-        em += nbPal(P, 0.1) * dust * (0.006 + 0.05 * facing * lit);   // faint lit face of the dust
-        col = col * (1.0 - dustA) + em * fade * emit;
-        float alpha = dustA;
-        nearDust = max(nearDust, alpha * z);
+            // 2. dust: crisp, frayed and dark, it swallows the light behind it; its
+            // edge facing the core burns with an ionisation rim
+            float dust = smoothstep(0.507, 0.537, gx) * voids;
+            float dustA = dust * fade * densAmt * mix(0.35, 0.96, z);
+            // a thin burning front at the dust edge that fades into the dust behind it
+            float rim = smoothstep(0.0, 0.05, edge) * smoothstep(0.483, 0.505, gx) * exp(-max(gx - 0.505, 0.0) * 60.0) * voids;
+            vec3 rimCol = mix(hash11(id + 4.0) < 0.5 ? cyan : warm, white, 0.25 * lit + 0.4 * wave);
+            em += rimCol * rim * (0.05 + 3.2 * lit + 0.4 * wave) * (1.3 + 0.25 * midE + 0.65 * kick) * (0.5 + 0.9 * fil);
+            em += nbPal(P, 0.1) * dust * (0.006 + 0.05 * facing * lit);   // faint lit face of the dust
+            col = col * (1.0 - dustA) + em * fade * emit;
+            float alpha = dustA;
+            nearDust = max(nearDust, alpha * z);
+        }
 
         // stars on this layer, a few with diffraction spikes; they stretch
         // away from the core as the push surges
@@ -223,7 +225,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             vec2 d = pc - q;
             float ql = length(q);
             vec2 qd = q / max(ql, 1e-3);
-            float stretch = 1.0 + 4.0 * rush * z * z * min(ql, 1.2);
+            float stretch = 1.0 + 3.8 * osBeatGate(u) * rush * z * z * min(ql, 1.2);
             float dr = dot(d, qd);
             d -= qd * dr * (1.0 - 1.0 / stretch);
             float big = step(0.972, h.x);

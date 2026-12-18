@@ -138,7 +138,7 @@ vec3 ptShell(vec3 ro, vec3 rd, vec3 fw, vec4 geo, vec4 mot, vec4 lens, vec3 c0, 
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
     float tm = mod(u.time, 600.0);
@@ -165,8 +165,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // ---- flow: the swirl surges and brakes with the beat ----
     vec2 ff = osFlight(u, 0.12, -0.03);
     float flow = mod(ff.x, 600.0);
-    float burst = 1.0 + (0.5 * u.level + 0.45 * u.bassImpact) * mix(0.04, 0.12, saturate(u.param1));
-    float pulse = 1.0 + 0.12 * u.beat;
+    float burst = 1.0 + (0.36 * u.level + 0.31 * u.bassImpact + 0.34 * u.onset) * mix(0.04, 0.12, saturate(u.param1));
+    float pulse = 0.82 + 0.19 * u.level + 0.14 * osCalmBeat(u);
     float dens = mix(0.35, 0.85, saturate(u.param0));
     float spark = 1.0 + 0.22 * u.onset;
     float lag = mix(0.05, 0.6, saturate(u.param2)) * (0.5 + 0.5 * ff.y);
@@ -190,7 +190,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 col = vec3(0.0);
     vec3 refl = vec3(0.0);
     int nShell = osSteps(3.0, 5.0, detail);
-    int nRefl = osSteps(2.0, 5.0, detail);
+    int nRefl = osSteps(1.0, 4.0, detail);
     for (int k = 0; k < 5; k++) {
         if (k >= nShell) break;
         float fk = float(k) / 4.0;

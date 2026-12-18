@@ -523,7 +523,7 @@ vec3 orBokeh(vec3 rd, float yScale, OrPal P, float t, float lift) {
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
     float t = mod(u.time, 600.0);
@@ -535,17 +535,17 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // the trace shapes follow the smoothed level and only a little of each
     // band, so painted rings breathe with the music instead of twitching
     float lv = saturate(u.level);
-    for (int i = 0; i < 8; i++) S.sb[i] = 0.24 + 0.12 * lv + 0.02 * bandAt(u, (float(i) + 0.5) / 8.0);
+    for (int i = 0; i < 8; i++) S.sb[i] = 0.20 + 0.10 * lv + 0.11 * bandAt(u, (float(i) + 0.5) / 8.0);
 
     // ---- camera: a slow circle round the orb, low over the floor ----
     vec2 fl = osFlight(u, 0.35, -0.14);
     float s = fl.x;
     float yaw = 0.6 * sin(s * 0.041) + 0.25 * sin(s * 0.017 + 1.0);
-    float camR = 3.0 + 0.3 * sin(s * 0.057 + 0.7);
+    float camR = 3.27 + 0.22 * sin(s * 0.057 + 0.7);
     vec3 ro = vec3(camR * sin(yaw), 0.48 + 0.12 * sin(s * 0.049 + 2.0), -camR * cos(yaw));
-    float R = mix(0.95, 1.35, u.param0);
+    float R = mix(0.95, 1.35, u.param0) * (0.93 + 0.024 * u.bass);
     vec3 O = vec3(0.0, 1.45, 0.0);
-    vec3 ta = vec3(0.0, 0.95, 0.0);
+    vec3 ta = vec3(0.0, 1.21, 0.0);
     float roll = osBank(u, 0.01);
     OrCam cam;
     cam.ro = ro;
@@ -561,7 +561,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float bph = saturate(u.beatPhase);
     float kick = osCalmBeat(u);
     float warmBeat = mod(floor(u.beatCount), 2.0) < 0.5 ? 1.0 : 0.0;
-    S.n = osSteps(7.0, 12.0, detail);
+    S.n = osSteps(5.0, 12.0, detail);
     S.nR = float(S.n);
     S.bc = bc;
     S.head = fract(bc / OR_CYC) * S.nR;   // one full figure every twelve beats

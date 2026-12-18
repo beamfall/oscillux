@@ -242,7 +242,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     int nh = 0;
     float t0 = 9.0, t1 = 0.0;
     vec3 glow = vec3(0.0);
-    float rodLvl = 0.6 + 0.3 * u.level + 0.15 * cBeat;
+    float rodLvl = 0.41 + 0.39 * u.level + 0.18 * u.mid + 0.13 * cBeat;
     float cr = spin * 0.03 * T;
     for (int i = 0; i < KA_N; i++) {
         float fi = float(i);
@@ -258,7 +258,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float ang = h.x * 6.2831853 + cr + vortex * 0.3 * z;
         ang = abs(mod(ang + 0.5235988, 1.0471976) - 0.5235988);
         float rad = z * 0.6 * sqrt(0.02 + 0.98 * h.y);
-        float s = (0.12 + 0.12 * hash11(fi * 1.7 + pass)) * (0.55 + 0.12 * z);
+        float s = (0.12 + 0.12 * hash11(fi * 1.7 + pass)) * (0.49 + 0.11 * z + 0.09 * u.level);
         pc[i] = vec4(rad * cos(ang), rad * sin(ang), z, s);
         float kind = mod(fi + pass, 4.0);
         float hue = fract(h.x * 0.5 + fi * 0.137 + 0.01 * T);
@@ -381,7 +381,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             }
             back += 0.11 * blc * blc + 0.006;
             sc = tint * (back * 3.2 + 0.03) * light * (1.0 - fres) * (0.25 + 0.75 * rim);
-            sc += env * fres * 1.2 + peakWhite(gc, 0.6) * spec * (1.0 + 0.1 * u.level);
+            sc += env * fres * (0.86 + 0.31 * u.mid) + peakWhite(gc, 0.6) * spec * (1.0 + 0.1 * u.level);
             // the backlight focused through the glass: a soft caustic heart
             sc += tint * pow(ndv, 6.0) * 0.1 * light;
             vec3 aq = abs(q) / max(sz * 0.62, 1e-3);

@@ -58,6 +58,8 @@ float auCrag(vec2 p, float fine) {
 // Valley walls rise beyond the lake shore into ridged, snow-capped peaks.
 float auTerrainBase(vec2 p, int oct, float fine) {
     float dx = abs(p.x - auPath(p.y));
+    // The whole lake bed is flat. Avoid evaluating ridge noise there.
+    if (dx <= 30.0) return -4.0;
     float wall = min(max(dx - 50.0, 0.0) * 0.42, 30.0);
     float r = 0.0;
     float a = 1.0;
@@ -282,7 +284,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // curtain drift: steady, with the flight's surges
     float flow = mod(u.time, 600.0) * mix(0.2, 0.5, u.param1) + fl.x * 0.008;
-    int n = osSteps(14.0, 32.0, detail);
+    int n = osSteps(10.0, 25.0, detail);
     vec4 lv4 = vec4(saturate(u.level));
     vec4 sA = mix(lv4, vec4(bandAt(u, 0.0), bandAt(u, 1.0 / 7.0), bandAt(u, 2.0 / 7.0), bandAt(u, 3.0 / 7.0)), 0.3);
     vec4 sB = mix(lv4, vec4(bandAt(u, 4.0 / 7.0), bandAt(u, 5.0 / 7.0), bandAt(u, 6.0 / 7.0), bandAt(u, 1.0)), 0.3);
@@ -315,13 +317,13 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec3 rr = reflect(rd, wn);
         rr.y = abs(rr.y);
         float fres = 0.2 + 0.8 * pow(1.0 - saturate(-rd.y), 4.0);
-        float t2 = auMarch(pos + vec3(0.0, 0.01, 0.0), rr, 380.0, osSteps(16.0, 28.0, detail), 3);
+        float t2 = auMarch(pos + vec3(0.0, 0.01, 0.0), rr, 380.0, osSteps(13.0, 25.0, detail), detail > 0.45 ? 3 : 2);
         vec3 refl;
         if (t2 > 0.0) {
             refl = auRock(pos + rr * t2, rr, t2 + tw, u, flow, energy, 3, sA, sB, shim);
             refl = mix(refl, haze, 1.0 - exp(-t2 * 0.006));
         } else {
-            refl = auSky(pos, rr, u, flow, max(n / 2, 10), dither, energy, sA, sB, shim, rush);
+            refl = auSky(pos, rr, u, flow, max(n / 2, 6), dither, energy, sA, sB, shim, rush);
         }
         col = refl * fres + vec3(0.001, 0.002, 0.004);
         tt = tw * 0.5;

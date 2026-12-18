@@ -468,7 +468,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float kb = u.beatCount + smoothstep(0.0, 1.0, saturate(u.beatPhase));
     float dev = 0.7 + 0.12 * sin(tw * 0.023) + 0.03 * sin(kb * 2.39996) + 0.045 * cBeat;
     sc.fanDir = vec2(inc.x * cos(dev) - inc.y * sin(dev), inc.x * sin(dev) + inc.y * cos(dev));
-    sc.fanE = (0.8 + 0.1 * u.level + 0.28 * cBeat) * (1.0 + 0.15 * rush);
+    sc.fanE = (0.64 + 0.12 * u.mid + 0.19 * u.treble + 0.29 * cBeat) * (1.0 + 0.15 * rush);
     float bp = saturate(u.beatPhase);
     sc.ringR = 0.5 + 3.2 * safePow(bp, 0.6);
     sc.ringA = exp(-bp * 3.0) * (0.14 + 0.32 * cBeat);
@@ -494,8 +494,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     sc.tint1 = mix(vec3(0.44), prDeep(palVisual(0.7, u)) * 0.44, 0.16);
     sc.tint2 = mix(vec3(0.44), prDeep(palVisual(0.9, u)) * 0.44, 0.16);
 
-    int maxB = osSteps(3.0, 5.0, detail);
-    int lamps = osSteps(2.0, 4.0, detail);
+    int maxB = osSteps(2.0, 4.0, detail);
+    int lamps = osSteps(1.0, 4.0, detail);
     // passes: the eye's path; then, where it first meets glass, one path per
     // colour channel's index (dispersion) and the reflection off the face.
     // One loop keeps a single copy of the trace in the compiled shader.
@@ -510,7 +510,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec3 prd = rd;
         vec3 thr = vec3(1.0);
         float d0 = 0.0;
-        int mb = role == 0 ? maxB : maxB - 2;
+        int mb = role == 0 ? maxB : max(maxB - 2, 1);
         float ior = role == 1 ? 1.46 : (role == 2 ? 1.54 : 1.5);
         if (role == 3) {
             prd = reflect(rd, fn);

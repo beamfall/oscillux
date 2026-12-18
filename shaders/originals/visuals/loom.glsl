@@ -222,7 +222,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 Ls = vec3(xS, 0.35, zS);
     // the shuttle burns in the palette's far hue (amber in deepSea) so it stands apart
     vec3 shCol = mix(lmPal(0.93, u), vec3(1.0), 0.2);
-    float shPow = 0.85 + 0.35 * u.beat;
+    float shPow = 0.78 + 0.26 * osCalmBeat(u) + 0.23 * u.onset;
     // each reversal at a selvedge (every four seconds) beats up the pick: a soft glow
     // of light at that edge that dies away over the next beat
     float rev = floor(sb * 0.125 + 0.5) * 8.0;
@@ -268,7 +268,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float weftP = 0.5 - 0.5 * cos(6.2831853 * r);
         float fibre = mix(pow(warpP, 16.0), 0.1399, fs);
         warpP = mix(warpP, 0.5, fs);
-        weftP = mix(weftP, 0.5, fr);
+        weftP = mix(weftP, 0.5, max(fr, smoothstep(24.0, 62.0, t)));
         float fsr = max(fs, fr);
         float twill = mix(step(mod(sid + rid, 4.0), 1.5), 0.5, fsr);
 

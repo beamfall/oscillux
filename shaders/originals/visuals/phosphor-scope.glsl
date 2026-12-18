@@ -82,7 +82,7 @@ vec3 psDeflect(vec3 q, float ring, vec3 amp, vec2 cy, vec2 cx) {
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
     float tm = mod(u.time, 600.0);
@@ -95,7 +95,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float dist = 1.86 + 0.12 * sin(fd * 0.17);
     vec3 ro = vec3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist;
     vec3 ta = vec3(-0.22 * sin(yaw), -0.15 * sin(pitch), 0.0);
-    vec3 rd = osCamera(ro, ta, osBank(u, 0.01), 2.45, p);
+    vec3 rd = osCamera(ro, ta, osBank(u, 0.01), mix(1.88, 2.45, smoothstep(0.55, 1.16, u.resolution.x / u.resolution.y)), p);
 
     // ---- hit the phosphor plane (z = 0) and the glass above it ----
     float tz = rd.z < -1e-3 ? -ro.z / rd.z : 1e3;
@@ -192,7 +192,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // dark from its oldest end, so no two strokes dim in step.
         float fwA = 2.0 * (fig == 0 ? fract(bar) : 1.0 - fract(bar));
         float fMax = max(fq3.x, fq3.y);
-        int m = int(clamp(ceil(fMax * mix(6.0, 8.0, detail)), 14.0, 48.0));
+        int m = int(clamp(ceil(fMax * mix(5.0, 7.5, detail)), 14.0, 48.0));
         float fm = float(m);
         float dc = 6.2831853 / fm, df = dc / float(PS_SUB);
         vec2 ax = vec2(cos(fq3.x * th + phx), sin(fq3.x * th + phx)), ay = vec2(cos(fq3.y * th), sin(fq3.y * th));
@@ -309,7 +309,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     core = max(mix(vec3(luma(core)), core, 1.3), 0.0);
     halo = max(mix(vec3(luma(halo)), halo, 1.3), 0.0);
     float cBeat = osCalmBeat(u);
-    float energy = 1.15 + 0.08 * u.level + 0.20 * cBeat;
+    float energy = 0.39 + 0.68 * smoothstep(0.0, 0.53, u.level) + 0.14 * bandAt(u, 0.21) + 0.20 * cBeat;
 
     // a faint aperture grille that only shows where the phosphor is lit
     vec2 mg = sp * vec2(260.0, 150.0);

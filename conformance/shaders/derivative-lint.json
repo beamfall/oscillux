@@ -52,26 +52,6 @@
       "reason": "real: IMG photo read inside per-pixel hit-face branch; CORE-4438"
     },
     {
-      "id": "photo-curtain",
-      "line": 183,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-curtain",
-      "line": 202,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-gallery",
-      "line": 233,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-gallery",
-      "line": 246,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
       "id": "photo-glass",
       "line": 354,
       "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
@@ -95,26 +75,6 @@
       "id": "photo-lens",
       "line": 269,
       "reason": "real: IMG photo read inside per-pixel lens-coverage branch; CORE-4438"
-    },
-    {
-      "id": "photo-particles",
-      "line": 228,
-      "reason": "real: IMG photo read after per-particle varying continue; CORE-4438"
-    },
-    {
-      "id": "photo-prism",
-      "line": 261,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-prism",
-      "line": 329,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-prism",
-      "line": 346,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
     },
     {
       "id": "photo-topo",

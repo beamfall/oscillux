@@ -132,7 +132,7 @@ vec3 pglScreen(vec2 q, vec2 disp, VisualUniforms u, float ia, int taps) {
     // q: screen position in units of its half height, x across, y up from the floor
     // the screen is at least 3:2; a narrower photo is cover-cropped to fill it
     float sa = max(ia, 1.5);
-    vec2 iuv = vec2(0.5 + 0.5 * q.x / sa, 1.0 - 0.5 * q.y);
+    vec2 iuv = vec2(0.5 + 0.5 * q.x / sa, 0.89 - 0.5 * q.y);
     // past its edges the picture carries on mirrored and falls away into the
     // dark, so a wide orbit never finds a hard border
     vec2 e = abs(iuv - 0.5) * 2.0;
@@ -205,7 +205,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 ctr = vec3(0.0, 0.55, 1.0);
     float rad = 5.5 + 0.8 * sin(fl.x * 0.017 + 1.0);
     vec3 ro = ctr + vec3(sin(ang) * rad, 0.15 + 0.2 * sin(fl.x * 0.021 + 0.5), -cos(ang) * rad);
-    vec3 ta = vec3(0.2 * sin(ang), 1.75, 1.6);
+    vec3 ta = vec3(0.16 * sin(ang), 1.94, 1.6);
     vec3 rd = osCamera(ro, ta, 0.0, 1.75, p);
     vec3 rd0 = rd;
 
@@ -286,8 +286,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float hk = hash21(twHit.xy + 3.3);
             vec3 hue = pglPal(P, 0.45 + 0.5 * fract((twHit.x + 6.0) / 12.0 + 0.37 * hk));
             // rims alternate between the palette and the photo's complementary accent
-            vec3 rimC = hk > 0.6 ? P.accent : peakWhite(hue, 0.15);
-            col += rimC * rim * (1.5 + 0.25 * u.level + 0.15 * b + 0.55 * osCalmBeat(u));
+            vec3 rimC = mix(hk > 0.6 ? P.accent : peakWhite(hue, 0.15), cl0, 0.24);
+            col += rimC * rim * (1.24 + 0.17 * u.level + 0.44 * b + 0.55 * osCalmBeat(u));
             if (nHit.y < 0.5) {
                 // etched rings up the glass, antialiased to the pixel footprint:
                 // they glow toward the top with the band, and a lit ring climbs

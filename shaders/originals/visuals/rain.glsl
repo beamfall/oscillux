@@ -307,7 +307,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float roll = 0.0;
     vec3 rd = osCamera(ro, ta, roll, 1.2, p);
     float zb = z + 3.0 + 34.0 * saturate(u.beatPhase);
-    float hl = 0.03 + 0.05 * u.level;
+    float hl = 0.017 + 0.056 * u.level;
     vec3 ha = palVisual(0.2, u) * hl + vec3(0.004, 0.005, 0.012);
     vec3 hb = palVisual(0.62, u) * hl + vec3(0.004, 0.005, 0.012);
 
@@ -378,7 +378,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float r = 0.12 + 0.3 * below;
         float cone = exp(-dot(dd, dd) / (r * r)) * smoothstep(0.0, 0.4, below);
         float grain = 0.7 + 0.6 * vnoise(vec2(p.x * 60.0, p.y * 6.0 + tm * fall * 0.6));
-        col += lc * cone * grain * (0.7 / (1.0 + 0.5 * below)) * (0.85 + 0.15 * u.level)
+        col += lc * cone * grain * (0.7 / (1.0 + 0.5 * below)) * (0.58 + 0.42 * u.level)
                * exp(-sc * RN_FOG) * inversesqrt(rl2);
     }
 
@@ -403,7 +403,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float age = dr.x;
             if (dr.y < 0.5 || age > 0.34) continue;
             vec2 l = vec2(q.x - (cx + 0.5) * RN_CELL - dr.z, q.y);
-            float fade = 1.0 - age / 0.34;
+            float fade = (1.0 - age / 0.34) * (0.68 + 0.49 * u.onset);
             float a = 0.0;
             for (int j = 0; j < 6; j++) {
                 float hj = rnHash(c + vec2(float(j) * 3.3, 11.0));

@@ -117,7 +117,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float waveAmp = 0.20 * cBeat + 0.10 * u.bassImpact;
 
     // ---- the rings, front to back ----
-    int nR = osSteps(10.0, 30.0, detail);
+    int nR = osSteps(9.0, 23.0, detail);
     float k0 = floor(z / sp) + 1.0;
     float rdz = max(rd.z, 0.05);
     float coreW = 0.022;
@@ -129,7 +129,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 q = ro.xy + rd.xy * tk - wtPath(zk);
         float rq = length(q);
         float fp = tk * px / max(rd.z, 0.3);    // pixel footprint in the ring plane
-        float fog = exp(-tk * 0.07);
+        float fog = exp(-tk * mix(0.115, 0.079, detail));
         float nearFade = smoothstep(0.0, 1.2, tk);   // planes fade in as they leave the lens
 
         // star dust outside the corridor, on the same planes: it streams
@@ -154,7 +154,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float t01 = atan2_(q.y, q.x) / 6.2831853 + 0.5;
         float rid = mod(id, 1000.0);
         float age = fract(rid * 0.618);
-        float lvl = 0.5 * saturate(u.level) + 0.06 * bandAtWrapped(u, t01 + age);
+        float lvl = 0.37 * saturate(u.level) + (0.07 + 0.18 * fog) * bandAtWrapped(u, t01 + age);
         float d = rq - WT_R * (1.0 + wtSlice(t01, rid, lvl, u) * turb);
 
         // wide footprints spread the energy instead of aliasing

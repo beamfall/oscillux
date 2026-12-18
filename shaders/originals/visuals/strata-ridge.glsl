@@ -109,13 +109,17 @@ vec3 srScene(vec2 p, float camX, float tm, float drama, float glow, float detail
         float pxs = 2.0 / max(u.resolution.y, 1.0);
         float pgTrue = length(vec2(dFdx(dy), dFdy(dy)));
         float pg = clamp(pgTrue, 1e-6, 2.5 * pxs);
+        // No visible light remains more than twelve halo widths above a
+        // crest. Derivatives have already been evaluated across the quad.
+        float haloWidth = pxs * mix(3.0, 7.0, t);
+        if (dy < -12.0 * haloWidth) continue;
         float pd = abs(dy) / pg;
         // the crest trace itself: thin HDR core plus a soft halo above
         float g = smoothstep(0.05, 0.7, s);
         float shim = exp(-(p.x - shimmerX) * (p.x - shimmerX) * 6.0) * shimAmt * smoothstep(0.6, 1.0, t);
         float lw = mix(0.8, 1.6, t);
-        float core = smoothstep(lw + 1.0, lw - 0.5, pd);
-        float halo = exp(max(dy, -1.0) / (pxs * mix(3.0, 7.0, t))) * step(dy, 0.0);
+        float core = 1.0 - smoothstep(lw - 0.5, lw + 1.0, pd);
+        float halo = exp(min(dy, 0.0) / haloWidth) * step(dy, 0.0);
         // the stack runs a sunset gradient: the far crests violet, the middle
         // ones magenta and coral, the near ones gold; the band each crest
         // draws nudges its hue, and loud stretches burn toward white
@@ -136,7 +140,7 @@ vec3 srScene(vec2 p, float camX, float tm, float drama, float glow, float detail
             float k = dy / sp - tm * 0.15;
             // contours crowd together on steep flanks, so they fade out there
             float line = (1.0 - smoothstep(0.0, 1.2, abs(fract(k) - 0.5) * sp / pg)) * exp(-dy * mix(16.0, 7.0, t))
-                       * smoothstep(2.2 * pxs, 1.3 * pxs, pgTrue);
+                       * (1.0 - smoothstep(1.3 * pxs, 2.2 * pxs, pgTrue));
             fill += tc * line * (0.015 + 0.01 * saturate(u.level)) * glow * (1.0 - aer);
             // moon rim light catching the crest edge
             fill += moonGlow * exp(-pd / 5.0) * moonLit * 0.2 * (1.0 - 0.5 * aer);

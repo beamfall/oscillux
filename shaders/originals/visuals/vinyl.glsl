@@ -160,7 +160,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float s2 = sin(fl * 0.013 + 1.3);
     float phi = -2.35 + 0.3 * s1;
     float dist = 1.08 + 0.14 * s2;
-    float camH = 0.2 + 0.05 * sin(u.time * 0.053);
+    float camH = mix(0.43, 0.2, smoothstep(0.52, 1.24, u.resolution.x / u.resolution.y)) + 0.05 * sin(u.time * 0.053);
     vec3 ro = vec3(sin(phi) * dist, camH, cos(phi) * dist);
     vec3 ta = vec3(sin(phi) * 0.22, -0.02, cos(phi) * 0.22) + vec3(0.08 * s2, 0.0, 0.06 * s1);
     float roll = 0.14 + 0.04 * sin(mod(u.time, 628.31853) * 0.05);
@@ -318,7 +318,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             vec3 rc = vyPal(P, 0.2 + 0.12 * fBin);
             // the key light swells softly on each beat
             float kick = 1.2 + 0.42 * bSw;
-            col = kc * (ak * 1.2 + akw * 0.06) * specMul * (1.2 + 1.0 * lvl) * level * kick;
+            col = kc * (ak * 1.10 + akw * 0.042) * specMul * (1.2 + 1.0 * lvl) * level * kick;
             col += rc * ar * specMul * (0.8 + 0.8 * lvl) * level;
             col += teal * ao * specMul * (0.8 + 0.3 * u.level + 0.5 * lvl) * level;
             // the fill streak, with first-order diffraction fringes either side of it
@@ -353,7 +353,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             // brightest just behind the stylus, fading round the turn
             float behind = fract((atan2_(q.y, q.x) - atan2_(sty.z, sty.x)) / 6.2831853 + 1.0);
             hot *= 0.15 + 0.85 * exp(-behind * 5.0);
-            col += peak * hot * (0.25 + 0.8 * pulse) * needle;
+            col += peak * hot * (0.21 + 0.65 * pulse + 0.22 * u.onset) * needle;
         }
     } else {
         // ---- platter lip, strobe dots, plinth and the studio ----

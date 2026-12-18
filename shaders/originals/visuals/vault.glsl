@@ -408,13 +408,13 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     S.cOA = S.cA;
     S.cOB = S.cB;
     // steady projectors with a subtle breath and bright neon edge outlines on the beat
-    S.proj = 0.85 + 0.03 * u.level + 0.04 * cBeat;
-    S.outline = 0.2 + 0.03 * u.level + 0.55 * cBeat;
+    S.proj = 0.71 + 0.11 * u.level + 0.12 * u.mid + 0.04 * cBeat;
+    S.outline = 0.17 + 0.11 * u.treble + 0.47 * cBeat;
 
     // camera: slow sway, level horizon; audio never moves it
     float tw = mod(u.time, 600.0);
     vec4 rc = vtRoomAt(zc, grand);
-    vec3 ro = vec3(0.3 * sin(tw * 0.17) * rc.x * 0.4, -0.15 + 0.06 * sin(tw * 0.13), zc);
+    vec3 ro = vec3(0.52 * sin(tw * 0.17) * rc.x * 0.4, -0.15 + 0.06 * sin(tw * 0.13), zc);
     vec3 ta = vec3(0.35 * sin(tw * 0.17 + 0.8), 0.15 + 0.2 * sin(tw * 0.071), zc + 6.0);
     float fov = 1.2;
     vec3 rd = osCamera(ro, ta, 0.0, fov, sp);

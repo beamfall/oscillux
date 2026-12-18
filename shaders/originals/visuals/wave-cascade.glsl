@@ -174,7 +174,7 @@ vec3 wcScene(vec2 uv, float g, float life, int nSheets, float detail, float aspe
     // Live trace position here, for the curtain and the backlight.
     float mPhase = tw * 0.25;
     vec2 mShape = wcShape(uv.x, 0.0, mPhase, 0.15, tw, B, u);
-    float mAmp = 0.10 * (0.85 + 0.2 * u.level);
+    float mAmp = 0.10 * (0.71 + 0.34 * u.level + 0.12 * u.onset);
     float yM = WC_TOP + wcShape(uv.x, 0.0, mPhase, 0.0, tw, B, u).x * mAmp;
     float below = uv.y - yM;
     float belowT = uv.y - (WC_TOP + mShape.x * mAmp);
@@ -263,11 +263,11 @@ vec3 wcScene(vec2 uv, float g, float life, int nSheets, float detail, float aspe
         float veilLen = min(0.015 + vel * 0.5, 0.13);
         // falling sheets come toward the viewer: they widen with a slight drift
         float grow = 1.0 + 0.09 * age;
-        float reach = 0.105 * grow * exp(-age * 0.30) * (0.85 + 0.2 * u.level);
+        float reach = 0.105 * grow * exp(-age * 0.30) * (0.71 + 0.34 * u.level + 0.12 * u.onset);
         if (d0 < -reach - 0.04 - 3.0 * veilLen || d0 > reach + 0.13) continue;
         float xq = 0.5 + (uv.x - 0.5) / grow + age * 0.010;
         float live = 1.0 - smoothstep(0.0, 0.45, age);
-        float amp = 0.085 * grow * exp(-age * 0.30) * (0.85 + 0.2 * u.level) * mix(1.0, 0.45, settled);
+        float amp = 0.085 * grow * exp(-age * 0.30) * (0.71 + 0.34 * u.level + 0.12 * u.onset) * mix(1.0, 0.45, settled);
         vec2 sh = wcShape(xq, seed, seed + live * ph, live, tw, B, u);
         float ys = yj + sh.x * amp;
         float slope = sh.y * amp / (aspect * grow);
@@ -406,7 +406,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     }
 
     // ---- splash crowns: droplets thrown up where each torrent lands ----
-    int nDrop = osSteps(10.0, 20.0, detail);
+    int nDrop = osSteps(8.0, 16.0, detail);
     for (int j = 0; j < 2; ++j) {
         vec3 hh = j == 0 ? h0 : h1;
         vec3 heroC = j == 0 ? hc0 : hc1;
@@ -443,9 +443,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     }
 
     // ---- onset spray: droplets flung off the newest detachment, with depth of field ----
-    int nSpray = osSteps(10.0, 24.0, detail);
+    int nSpray = osSteps(6.0, 18.0, detail);
     float sprayFade = exp(-ph * 2.2) * (1.0 - smoothstep(0.7, 1.0, ph));
-    float sprayGain = (0.1 + 0.1 * u.level + 0.04 * u.onset) * sprayAmt * sprayFade;
+    float sprayGain = (0.052 + 0.11 * u.level + 0.115 * u.onset) * sprayAmt * sprayFade;
     if (sprayGain > 0.002) {
         float sk = mod(seedN, 512.0);
         for (int i = 0; i < 24; ++i) {

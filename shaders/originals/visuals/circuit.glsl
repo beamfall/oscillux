@@ -149,7 +149,7 @@ CiK ciKMake(VisualUniforms u) {
     k.pulse = mix(0.4, 1.2, u.param1);
     k.tm = mod(u.time, 600.0);
     k.bassE = 0.45 * u.bassImpact;
-    k.beat = u.beat;
+    k.beat = osCalmBeat(u);
     vec3 beatCol = mix(k.hot, k.cool, k.par);
     k.tA = mix(k.tA, atLuma(beatCol, max(luma(k.tA), 1e-4)), 0.5 * k.beat);
     k.pA = mix(k.pA, atLuma(beatCol, max(luma(k.pA), 1e-4)), 0.45 * k.beat);
@@ -267,7 +267,7 @@ vec3 ciBoard(vec2 xz, vec2 src, vec2 fp, CiK k, float detail, out float copper) 
                 float pad = step(ex, 0.18) * ciLines(zz / 0.14 + 0.5, 0.3, fz) * inside;
                 float lane = floor(zz / 0.14);
                 float flow = exp(-fract(t * 1.5 - tm * k.pulse * 0.1 + hash21(vec2(lane, cell.x + cell.y * 7.0))) * 7.0);
-                col += accent * (line * (0.08 + 1.4 * wsum + 0.9 * flow * (0.3 + ciLv(k, fract(lane * 0.37 + 0.5)))) + pad * 0.15);
+                col += accent * (line * (0.08 + 1.4 * wsum + flow * (0.68 + 0.41 * k.beat * step(0.74, fract(lane * 0.37))) * (0.3 + ciLv(k, fract(lane * 0.37 + 0.5)))) + pad * 0.15);
                 col += wcl * pad * wv.x * 2.0;
                 copper += max(line, pad);
             }
@@ -484,8 +484,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // a slow steady glide: no beat-timed surge or brake
     float z = u.time * speed * 0.05;
     float rush = 0.0;
-    float lull = 0.0;
-    float alt = mix(3.4, 6.0, u.param0) + 0.4 * sin(u.time * 0.21);
+    float lull = 1.0 - osBeatGate(u);
+    float alt = mix(3.4, 6.0, u.param0) + 0.32 * sin(u.time * 0.21) * osBeatGate(u);
     vec3 ro = vec3(ciPath(z), alt, z);
     vec3 ta = vec3(ciPath(z + 8.0), -1.4, z + 8.0 + alt * 0.6);
     float curve = ciPath(z + 12.0) - 2.0 * ciPath(z + 6.0) + ciPath(z);

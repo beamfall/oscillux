@@ -142,7 +142,7 @@ float rcWallT(vec3 ro, vec3 rd) {
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
     float tm = mod(u.time, 600.0);
@@ -151,8 +151,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 fl = osFlight(u, 0.06, 0.0);
     float orb = 0.06 * u.time + 0.1 * fl.x;
     float rush = saturate((fl.y - 1.0) / 3.5);
-    float camR = 5.9 + 0.45 * sin(tm * 0.031);
-    float elev = 0.13 + 0.10 * sin(tm * 0.047 + 1.0);
+    float camR = 6.38 + 0.32 * sin(tm * 0.031);
+    float elev = 0.13 + 0.10 * sin(tm * 0.047 + 1.0) + 0.017 * osCalmBeat(u);
     vec3 ro = camR * vec3(cos(elev) * cos(orb), sin(elev), cos(elev) * sin(orb));
     vec2 ph = p;
 
@@ -215,7 +215,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     if (db > 0.0) {
         float t = max(-b - sqrt(db), 0.0);
         float tEnd = min(-b + sqrt(db), tCore);
-        int n = osSteps(32.0, 64.0, detail);
+        int n = osSteps(28.0, 54.0, detail);
         for (int i = 0; i < 64; i++) {
             if (i >= n || t > tEnd) break;
             int id;
@@ -376,7 +376,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     {
         float tc0 = -b;
         float hd2 = max(dot(ro, ro) - tc0 * tc0, 0.0);
-        int ns = osSteps(5.0, 14.0, detail);
+        int ns = osSteps(3.0, 10.0, detail);
         float span = 7.0;
         float t0 = max(tc0 - span, 0.0);
         float t1 = min(tc0 + span, tv);
@@ -422,7 +422,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // centre. Each layer splits the circle into sectors holding one spark;
     // a pixel checks its own sector and the nearer neighbour.
     float sparkAmt = mix(0.3, 1.6, u.param2);
-    float burst = 0.6 + 0.45 * u.onset + 0.25 * u.flux + 0.1 * u.level;
+    float burst = 0.31 + 0.53 * u.onset + 0.29 * u.flux + 0.16 * u.level;
     float coreScr = coreR * fov / camR;
     float pr = length(p);
     float pa = atan2_(p.y, p.x) / 6.2831853 + 0.5;

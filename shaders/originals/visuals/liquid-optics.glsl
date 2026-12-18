@@ -89,6 +89,7 @@ vec3 loScene(vec2 s, VisualUniforms u, float drift, float tt, float glow, vec4 r
         float dy = a1 * k1 * cos(ph1) + a2 * k2 * cos(ph2);
         float d = abs(s.y - y) * inversesqrt(1.0 + dy * dy);
         float e = 1.3 + 0.5 * (i == 0 ? rib.x : i == 1 ? rib.y : i == 2 ? rib.z : rib.w);
+        if (i == 0 || i == 3) e *= 0.14 + 0.86 * smoothstep(0.12, 0.54, u.level);
         // Each beat sends a faint pulse along one ribbon, a comet with a tail.
         float pd = s.x - pulse.x;
         float pon = step(abs(pulse.y - fi), 0.5);
@@ -181,7 +182,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec4 rip = vec4(bc, age, 0.004 * (0.3 + 0.7 * u.beat), 0.0018);
     // A pulse runs along one ribbon per beat, left to right.
     vec3 pulse = vec3(-1.5 + 3.7 * age, mod(floor(u.beatCount), 4.0), 0.15 + 0.35 * u.beat);
-    float micro = 0.0004 + 0.0001 * saturate(u.level) + 0.0003 * u.beat;
+    float micro = 0.0004 + 0.00017 * u.treble + 0.00024 * osCalmBeat(u);
 
     // Five taps: slope for refraction and highlights, curvature for caustics.
     float e = 0.012;
@@ -223,10 +224,13 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 off = mix(-grad * refr, -dd * lam, inDrop);
     float rl = saturate(u.level);
     vec4 rib = mix(vec4(rl), vec4(bandAt(u, 0.5), bandAt(u, 0.62), bandAt(u, 0.74), bandAt(u, 0.86)), 0.4);
-    vec3 col;
-    col.r = loScene(p + off * 0.90, u, drift, tt, glow, rib, pulse).r;
-    col.g = loScene(p + off * 1.00, u, drift, tt, glow, rib, pulse).g;
-    col.b = loScene(p + off * 1.12, u, drift, tt, glow, rib, pulse).b;
+    vec3 col = loScene(p + off, u, drift, tt, glow, rib, pulse);
+    // Keep the sheet and caustics at every tier. The two extra dispersed
+    // ribbon samples are the first thing to drop on a constrained host.
+    if (detail > 0.5) {
+        col.r = loScene(p + off * 0.90, u, drift, tt, glow, rib, pulse).r;
+        col.b = loScene(p + off * 1.12, u, drift, tt, glow, rib, pulse).b;
+    }
 
     // Back wall caustics: the glass focuses a cool wash into a web. Per-channel
     // focus depths split the web into spectral edges.

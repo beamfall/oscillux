@@ -87,7 +87,7 @@ vec3 ppAccent(vec3 key, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
 // Graded for deep blacks: a contrast curve and a touch more saturation.
 vec3 ppPhoto(vec2 q, float aspect, VisualUniforms u) {
     vec2 s = vec2(0.5 + 0.5 * q.x / (2.9 * aspect), 0.5 - 0.5 * q.y / 2.9);
-    vec3 c = max(IMG(photoCover(ppMirror(s), u.resolution, IMGSIZE)).rgb, vec3(0.0));
+    vec3 c = max(IMG_BASE(photoCover(ppMirror(s), u.resolution, IMGSIZE)).rgb, vec3(0.0));
     c = c * c * 1.25;
     return max(mix(vec3(luma(c)), c, 1.3), vec3(0.0));
 }
@@ -150,7 +150,7 @@ float ppWedge(vec3 o, vec3 d, float a, float r0, out vec3 nl) {
 vec3 osBody(vec2 uv, VisualUniforms u) {
     float detail = osDetail(u);
     float aspect = u.resolution.x / max(u.resolution.y, 1.0);
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;                                  // y up
     float t = mod(u.time, 600.0);
 
@@ -165,7 +165,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float rush = saturate((fl.y - 1.0) / 3.5);
     float spin = dw * 0.07;
     // the iris opens on builds and breathes with the level
-    float irisR = PP_R0 + 0.02 * rush + 0.03 * u.level;
+    float irisR = PP_R0 + 0.042 + 0.02 * rush + 0.039 * u.bass;
     // the palette walks round the wheel with the music and jumps ahead on builds
     float bc = u.beatCount + saturate(u.beatPhase);
     float hueOff = mod(bc, 256.0) * (0.137 / 16.0) + 0.02 * rush;
@@ -282,6 +282,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float ci = saturate(-dot(rd, n));
         float fres = 0.04 + 0.96 * pow(1.0 - ci, 5.0);
         vec3 refl = ppEnv(reflect(rd, n), lightTurn, envTop, envA, envB);
+        trans = mix(trans, mix(accent, PPAL(hk + 0.5), 0.36) * (0.085 + 0.17 * bnd), 0.69);
         col = trans * (1.0 - fres) * (0.70 + 0.30 * abs(cos(bTh))) + refl * fres * 0.55;
 
         vec3 rim = mix(PPAL(bId / PP_K + hueOff + 0.5 + 0.2 * bS), accent * 1.4, 0.45 + 0.45 * chase);
@@ -301,7 +302,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             // a fine lit line where the face meets the bevel
             float e = min((1.0 - abs(bS)) * bR * wa, (bR - irisR));
             float line = 1.0 - smoothstep(0.0, 0.010 + 0.004 * bR, e);
-            col += mix(rim, vec3(1.0), 0.3) * line * glow * (0.3 + lit);
+            col += mix(rim, vec3(1.0), 0.3) * line * glow * (0.16 + 0.74 * lit + 0.11 * u.treble);
             // spectral fringe just inside the edge
             float fr = exp(-e * 34.0) * (1.0 - line);
             col += ppSpectrum(fract(e * 6.0 + bId * 0.13)) * fr * glow * (0.2 + 0.15 * u.level + 0.1 * bnd) * refr;

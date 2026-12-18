@@ -176,7 +176,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float xPrev = rPrev / sp - ph;
     float tPrev = t;
     vec3 qPrev = q0;
-    int steps = osSteps(28.0, 46.0, detail);
+    int steps = osSteps(25.0, 41.0, detail);
     for (int i = 0; i < 46; i++) {
         if (i >= steps) break;
         vec3 q = laQ(ro + rd * t);
@@ -210,7 +210,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float shp = exp(-s.z * s.z * bw);
         vec3 sN = laShell(length(LA_C * floor(q / LA_C + 0.5) - fq), sp, ph);
         float shN = exp(-sN.z * sN.z * bw);
-        float keep = smoothstep(2.0, 7.0, length(q - qc));
+        float keep = smoothstep(2.4 + 0.21 * u.bass, 7.6, length(q - qc));
         float grow = t * px;
         vec2 h = laMap(q, shp, shN, swell, keep, grow);
         float step = max(h.x * 0.9, 0.04);
@@ -294,7 +294,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     } else {
         hit = tmax;
     }
-    float fog = 1.0 - exp(-hit * 0.05);
+    float fog = 1.0 - exp(-hit * (0.066 - 0.012 * u.level));
     col = mix(col, fogCol, fog);
     col += glow;
     return max(col, vec3(0.0)) * 0.78;

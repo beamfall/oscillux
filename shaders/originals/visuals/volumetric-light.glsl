@@ -101,7 +101,7 @@ vec3 vlWindow(vec2 q, float pen, VLLight lt) {
     // neighbour in each direction, so the mosaic is filtered, not sampled
     vec2 fq = vec2(fract(cx), fract(ry));
     vec2 bw = vec2(pen / cw, pen / 0.72);
-    if (bw.x + bw.y > 0.06) {
+    if (bw.x + bw.y > 0.06 && pen < 3.0) {
         vec2 dn = vec2(fq.x < 0.5 ? -1.0 : 1.0, fq.y < 0.5 ? -1.0 : 1.0);
         vec2 eb = min(fq, 1.0 - fq);
         vec2 wb = 0.5 * (1.0 - smoothstep(vec2(0.0), max(bw, vec2(1e-3)), eb));
@@ -400,7 +400,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float span = min(tHit, 26.0);
     // short rays (a near wall or the floor) need fewer samples for the same
     // spacing, so the budget goes to the long looks down the nave
-    int steps = int(mix(18.0, 46.0, detail) * (0.45 + 0.55 * saturate(span / 18.0)) + 0.5);
+    int steps = int(mix(11.0, 31.0, detail) * (0.45 + 0.55 * saturate(span / 18.0)) + 0.5);
     // the dither pattern steps on each frame, so the trail feedback averages
     // it into smooth shafts
     float jit = 0.5 + 0.5 * (fract(vlIGN(floor(uv * u.resolution)) + 0.618034 * mod(floor(u.time * 60.0), 977.0)) - 0.5);
@@ -452,7 +452,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     }
 
     // ---- dust: motes on planes across the hall, lit only in the shafts ----
-    int planes = osSteps(6.0, 22.0, detail);
+    int planes = osSteps(5.0, 16.0, detail);
     if (rd.z > 0.05) {
         float dz = 0.45;
         float j0 = floor(ro.z / dz) + 2.0;

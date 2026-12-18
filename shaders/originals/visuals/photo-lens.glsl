@@ -115,7 +115,7 @@ vec3 plSpectrum(float w) {
 vec3 osBody(vec2 uv, VisualUniforms u) {
     float detail = osDetail(u);
     float aspect = u.resolution.x / max(u.resolution.y, 1.0);
-    vec2 p = centered(uv, u.resolution);          // y grows downward
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));          // y grows downward
     float t = mod(u.time, 600.0);
 
     float segs = 6.0 + floor(u.param0 * 6.0 + 0.5);
@@ -248,7 +248,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // across the glass instead of whole mirrored shard sets switching at once
         float fth = 0.75 * saturate(0.35 * h1 + 0.75 * r);
         float fs = smoothstep(fth, fth + 0.2, fold);
-        glass = mix(clear, glass, fs);
+        glass = mix(clear, glass, fs * smoothstep(0.24, 0.72, r));
         // cut-crystal colour: each shard grades its piece of the photo through
         // its own stretch of the palette wheel, dark mids into saturated lights
         float L = luma(glass);
@@ -268,7 +268,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // thick edge: the glass bends the backdrop inward and darkens
         vec3 edgeView = plPhoto(clamp(uv - q * 0.18 * rimB, 0.0, 1.0), u);
         vec3 lensCol = mix(glass, luma(edgeView * edgeView) * PLPAL(hueOff + 0.02) * 0.5, rimB * rimB);
-        lensCol += mix(PLPAL(hueOff + 0.26 + 0.12 * sin(a * 0.5)), accent, 0.85) * pow(rimB, 8.0) * (1.0 + 0.45 * kick);
+        lensCol += mix(PLPAL(hueOff + 0.26 + 0.12 * sin(a * 0.5)), accent, 0.85) * pow(rimB, 8.0) * (0.89 + 0.24 * u.treble + 0.36 * kick);
 
         // softbox reflection on the dome, up and to the left
         vec3 rv = reflect(vec3(0.0, 0.0, -1.0), nS);

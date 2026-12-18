@@ -165,7 +165,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 flare = vec3(0.0); // fixture lenses
     vec3 hazeE = vec3(0.0); // light the fixtures pour into the smoke
     float k0 = floor(z / LT_SP);
-    int nSheets = osSteps(6.0, 12.0, detail);
+    int nSheets = osSteps(5.0, 10.0, detail);
     for (int k = 0; k < 12; k++) {
         if (k >= nSheets) break;
         float seg = k0 + float(k);
@@ -292,6 +292,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float pulse = 0.75 + 0.25 * sin(h.z * 0.7 - tt * 0.4 + corner * 1.7);
     float cBeatOut = osCalmBeat(u);
     col += cool * (rail * 0.3 + exp(-ec * 14.0) * 0.03) * railGlow * (0.6 + 0.3 * lev + 0.12 * rb + 0.25 * cBeatOut) * pulse;
+    float front = exp(-sq((t - 3.0 - 10.0 * bp) * 0.27));
+    col += cool * railGlow * cBeatOut * (0.006 + 0.014 * front) * exp(-abs(ec) * 6.0);
 
     // depth haze toward a deep throat
     col *= exp(-t * fogK);
