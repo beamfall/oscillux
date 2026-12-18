@@ -93,12 +93,12 @@
     },
     {
       "id": "terrain",
-      "line": 257,
+      "line": 261,
       "reason": "real: aaLineCyclic (fwidth) inside per-pixel surface-normal branch; CORE-4438"
     },
     {
       "id": "terrain",
-      "line": 265,
+      "line": 269,
       "reason": "real: aaLineCyclic (fwidth) inside per-pixel surface-normal branch; CORE-4438"
     }
   ]

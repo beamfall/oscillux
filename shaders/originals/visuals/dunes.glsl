@@ -132,7 +132,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float tPrev = t;
     float hit = 0.0;
     float spray = 0.0;
-    int nMax = osSteps(42.0, 92.0, detail);
+    // The rolling base climbs at most 0.067 units per horizontal unit.
+    // Even the highest slip face plus the smooth union fits below 1.14 amplitudes.
+    // Taller, closely spaced dunes need finer steps to avoid jumping
+    // across the narrow slip face. Restore the fine march at full relief.
+    float steep = smoothstep(3.7, 6.6, amp * dens);
+    float stride = mix(1.12, 0.42, steep);
+    vec2 spacing = mix(vec2(0.06, 0.023), vec2(0.02, 0.008), steep);
+    int nMax = rd.y >= 0.067 && ro.y > dnSwell(ro.xz) + 1.14 * amp ? 0 : osSteps(42.0, 92.0, detail);
     for (int i = 0; i < 92; i++) {
         if (i >= nMax) break;
         vec3 pos = ro + rd * t;
@@ -142,7 +149,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         if (rd.y >= 0.0 && pos.y > amp * 1.5 + 5.5) break;
         // sand blown off a crest the ray skims over
         float cs = fract(rg) - 0.72;
-        float step_ = max(dh * 0.42, 0.02 + 0.008 * t);
+        float step_ = max(dh * stride, spacing.x + spacing.y * t);
         spray += exp(-cs * cs * 500.0 - dh * 3.0) * step_ * exp(-t * 0.012);
         tPrev = t;
         t += step_;
@@ -172,14 +179,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float sh = 1.0;
         if (detail > 0.0) {
             float ts = 0.4;
-            int ns = osSteps(4.0, 12.0, detail);
+            int ns = osSteps(4.0, 9.0, detail);
             for (int i = 0; i < 12; i++) {
                 if (i >= ns) break;
                 vec3 ps = pos + sunDir * ts;
                 float d = ps.y - dnH(ps.xz, amp, dens);
                 sh = min(sh, saturate(8.0 * d / ts));
                 if (sh < 0.01) break;
-                ts += max(d * 0.6, 0.6 + 0.18 * ts);
+                ts += max(d * 0.8, 0.8 + 0.26 * ts);
             }
         }
         // cloud shadows roll across the field with the wind

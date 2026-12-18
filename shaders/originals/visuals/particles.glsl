@@ -41,8 +41,7 @@ vec3 ptOffRed(vec3 c) {
     return c;
 }
 
-vec4 ptHash41(float p) {
-    uint h = hashMix(hashBits(p) ^ 0xbe633942u);
+vec4 ptHash41(uint h) {
     return vec4(hashUnit(h), hashUnit(hashMix(h ^ 0x6294a626u)), hashUnit(hashMix(h ^ 0xa97a7369u)),
                 hashUnit(hashMix(h ^ 0xed81fd3au)));
 }
@@ -87,16 +86,20 @@ vec3 ptShell(vec3 ro, vec3 rd, vec3 fw, vec4 geo, vec4 mot, vec4 lens, vec3 c0, 
         float rcap = cw * (0.08 + 0.5 * inc);
         // near the silhouette rays miss the shell, so fade out before discs clip
         float edge = smoothstep(0.05, 0.4, inc);
+        if (edge <= 0.0) continue;
         float sx = th / 6.2831853 * nsec;
         float sy = (hp.y - mot.z * mot.y) / cw;
-        // the trail runs behind each particle, so one extra column of cells
-        // ahead of the pixel is checked to catch the heads of long streaks
-        vec2 base = floor(vec2(sx, sy) - 0.5);
-        for (int c = 0; c < 6; c++) {
-            vec2 cell = base + vec2(float(c - 3 * (c / 3)), float(c / 3));
+        // Centre the cell search slightly ahead of the pixel along the
+        // motion. The two rows still straddle the rising particle column.
+        vec2 base = floor(vec2(sx - 0.35, sy - 0.5));
+        for (int c = 0; c < 4; c++) {
+            vec2 cell = base + vec2(float(c - 2 * (c / 2)), float(c / 2));
             float ci = mod(cell.x, nsec);
             float cj = mod(cell.y, 509.0);
-            vec4 h = ptHash41(ci * 7.13 + cj * 113.71 + mot.w);
+            float seed = ci * 7.13 + cj * 113.71 + mot.w;
+            uint key = hashMix(hashBits(seed) ^ 0xbe633942u);
+            if (hashUnit(key) > dens) continue;
+            vec4 h = ptHash41(key);
             // particle centre inside the cell
             float pth = (cell.x + 0.2 + 0.6 * h.y) / nsec * 6.2831853 + mot.z * mot.x;
             float py = (cell.y + 0.2 + 0.6 * h.z) * cw + mot.z * mot.y;
@@ -121,6 +124,7 @@ vec3 ptShell(vec3 ro, vec3 rd, vec3 fw, vec4 geo, vec4 mot, vec4 lens, vec3 c0, 
             vec3 vp = v - rd * dot(v, rd);
             float sv = saturate(dot(relp, vp) / max(dot(vp, vp), 1e-8));
             float d = length(relp - vp * sv);
+            if (d > 5.5 * rw) continue;
             float hotP = step(0.92, fract(h.y * 9.7));
             // embers leave the base hot and cool as they climb
             float hy = saturate((py - PT_FLOOR) / (PT_TOP - PT_FLOOR) + (fract(h.z * 5.3) - 0.5) * 0.35);

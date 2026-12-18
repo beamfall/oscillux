@@ -60,11 +60,15 @@ float trSpec(float x, vec4 sa, vec4 sb, vec4 sc, vec4 sd) {
 }
 
 // Pillar height for cell c, and its spectrum level in s. tb is the beat clock.
-float trHeight(vec2 c, vec4 sa, vec4 sb, vec4 sc, vec4 sd, float tb, float lev, float relief, out float s) {
+float trHeight(vec2 c, vec4 sa, vec4 sb, vec4 sc, vec4 sd, float tb, float lev, float relief, float rayFloor, out float s) {
     float dx = abs(c.x + 0.5 - trPath(c.y + 0.5));
+    float wall = smoothstep(3.5, 15.0, dx);
+    // Maximum swell, jitter and spectral lift. In the low central channel
+    // most rays clear a whole cell without sampling the individual bands.
+    float top = mix(0.52 + 0.30 * relief, 11.52 * relief, wall) + 0.301;
+    if (rayFloor > top) { s = 0.0; return top; }
     float hills = 2.6 + 1.5 * sin(c.x * 0.11 + 1.3 * sin(c.y * 0.045))
                 + 1.1 * sin(c.y * 0.083 + c.x * 0.061) + 0.6 * sin((c.x - c.y) * 0.21);
-    float wall = smoothstep(3.5, 15.0, dx);
     float jit = hash21(c);
     s = 0.26 + 0.08 * lev + 0.16 * trSpec(dx / 22.0 + 0.04 * jit, sa, sb, sc, sd);
     float row = 0.65 + 0.35 * sin(c.y * 0.55 + c.x * 0.17);
@@ -160,10 +164,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     for (int i = 0; i < 120; i++) {
         if (i >= steps) break;
         float s;
-        float h = trHeight(cell, spA, spB, spC, spD, tb, lev, relief, s);
         float tOut = min(tNext.x, tNext.y);
         float yIn = ro.y + rd.y * tIn;
         float yOut = ro.y + rd.y * tOut;
+        float h = trHeight(cell, spA, spB, spC, spD, tb, lev, relief, min(yIn, yOut), s);
         if (yIn < h) {
             hitT = tIn;
             n = lastAxis < 0.5 ? vec3(-stp.x, 0.0, 0.0) : vec3(0.0, 0.0, -stp.y);
@@ -177,7 +181,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             break;
         }
         // above every pillar and climbing: sky
-        if (rd.y >= 0.0 && yOut > 20.0) break;
+        if (rd.y >= 0.0 && yOut > 13.0 * max(relief, 1.0)) break;
         if (tNext.x < tNext.y) { tIn = tNext.x; tNext.x += inv.x; cell.x += stp.x; lastAxis = 0.0; }
         else { tIn = tNext.y; tNext.y += inv.y; cell.y += stp.y; lastAxis = 1.0; }
         if (tIn > tmax) break;

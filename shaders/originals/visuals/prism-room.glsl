@@ -224,6 +224,7 @@ vec3 prVolume(vec3 ro, vec3 rd, float seg, float dist, PrScene sc, int lamps, fl
         float tt = clamp(dot(to, rd), 0.0, seg);
         vec3 ov = to - rd * tt;
         float o2 = dot(ov, ov);
+        if (o2 > 2.25 && (dist + tt) * sc.pix < 0.22) continue;
         float e = 0.45 * saturate(u.level) + 0.15 * bandAt(u, 0.05 + 0.85 * lp.w);
         float w = max(0.05, (dist + tt) * sc.pix * 1.4);
         float k = 0.05 / w;
@@ -350,8 +351,13 @@ vec3 prTrace(vec3 ro, vec3 rd, vec3 thr0, float dist0, float ior, int maxB, int 
         // satellites only near the eye; deeper in the mirror lattice only the
         // central prism repeats, which keeps the kaleidoscope legible
         float np = bnc < 3 ? sc.count : 0.0;
+        // All prisms fit in a cylinder of radius 2.15 and height 1.75.
+        float tc = clamp(-dot(ro.xz, rd.xz) / max(dot(rd.xz, rd.xz), 1e-8), 0.0, tR);
+        if (length(ro.xz + rd.xz * tc) > 2.16 || min(ro.y, ro.y + rd.y * tR) > 1.76) np = -1.0;
         for (int i = 0; i < 7; i++) {
             if (float(i) > np) break;
+            // Each satellite stands at most 0.90 high. Bound the finite segment.
+            if (i > 0 && min(ro.y, ro.y + rd.y * tP) > 0.91) break;
             vec3 c; float ang, rin, h;
             prPrismParams(i, sc, c, ang, rin, h);
             float tN, tF; vec3 nN, nF;

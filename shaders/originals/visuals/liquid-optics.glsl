@@ -78,6 +78,8 @@ vec3 loScene(vec2 s, VisualUniforms u, float drift, float tt, float glow, vec4 r
     // Ribbons of light at four depths: nearer ones stream past faster.
     for (int i = 0; i < 4; ++i) {
         float fi = float(i);
+        // Beyond the ribbon excursion plus the exponential glow, light is negligible.
+        if (abs(s.y + 0.78 - 0.52 * fi) > 0.82) continue;
         float x = s.x + drift * (0.55 + 0.3 * fi);
         float k1 = 1.15 + 0.33 * fi;
         float k2 = 2.9 - 0.35 * fi;
@@ -104,6 +106,7 @@ vec3 loScene(vec2 s, VisualUniforms u, float drift, float tt, float glow, vec4 r
     float ang = abs(atan2_(rc.y, rc.x)) / 3.14159265;
     float R = 0.60 + 0.025 * glow;
     float dr = abs(rr - R);
+    if (dr > 0.65) return col;
     float sb = mix(saturate(u.level), bandAt(u, 0.45 + 0.5 * ang), 0.35);
     vec3 rcCol0 = loOffRed(mix(loPalSteady(0.98, u), loPalSteady(0.52, u), smoothstep(0.1, 0.9, ang)));
     vec3 rcCol = mix(rcCol0, atLuma(loPalSteady(0.22, u), max(luma(rcCol0), 1e-4)), 0.5 * u.beat);

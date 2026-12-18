@@ -20,17 +20,20 @@ float srTri(float x) { return abs(fract(x) - 0.5) * 2.0; }
 
 // Crest height of range `fi` at screen x; s returns its spectrum level there.
 float srCrest(float x, float fi, float t, float shift, float drama, float oct3,
-              VisualUniforms u, out float s, out float fq) {
+              VisualUniforms u, out float fq) {
     float freq = mix(2.4, 0.9, t) * (0.85 + 0.3 * fract(fi * 0.618));
     float q = (x + shift) * freq + fi * 17.3;
     // broad massifs with ridged peaks on top
     float n0 = vnoise(vec2(q * 0.45, fi * 3.1));
-    float n1 = 1.0 - abs(2.0 * vnoise(vec2(q * 1.1 + 2.3, fi)) - 1.0);
+    // The second octave lands exactly on an integer row.
+    float rx = q * 1.1 + 2.3;
+    float x0 = floor(rx);
+    float row = mix(hash21(vec2(x0, fi)), hash21(vec2(x0 + 1.0, fi)), smoothstep(0.0, 1.0, fract(rx)));
+    float n1 = 1.0 - abs(2.0 * row - 1.0);
     float n2 = 1.0 - abs(2.0 * vnoise(vec2(q * 2.7 + 5.1, fi * 1.3)) - 1.0);
     float n = 0.55 * n0 + 0.33 * n1 * n1 * (0.4 + n0) + 0.12 * n2 * n2;
     n += oct3 * 0.05 * vnoise(vec2(q * 7.0, fi * 1.7));
     fq = srTri((x + shift) * 0.11 + fi * 0.137);
-    s = bandAt(u, fq);
     float base = mix(0.12, -0.47, pow(t, 1.1));
     float amp = mix(0.2, 0.4, t);
     // the level, not the kick, lifts the peaks, so the crests never jump
@@ -95,26 +98,33 @@ vec3 srScene(vec2 p, float camX, float tm, float drama, float glow, float detail
     float shimmerX = mix(-2.2, 2.2, shPh);
     float shimAmt = sin(3.14159 * shPh);
     shimAmt *= shimAmt * (0.4 + 0.6 * saturate(u.level));
+    vec3 mistTint = palVisual(0.97, u) * 0.08;
     float moonLit = exp(-abs(p.x - moonP.x) * 1.6);
+    // A solid face replaces every layer behind it. Evaluate the nearest
+    // crest once, then cull covered shading after the derivative operations.
+    float frontF;
+    float front = srCrest(p.x, float(ranges - 1), 1.0, camX / 1.2, drama, detail, u, frontF);
     for (int i = 0; i < MAXR; i++) {
         if (i >= ranges) break;
         float fi = float(i);
         float t = fi / max(float(ranges - 1), 1.0); // 0 = far, 1 = near
         float d = mix(16.0, 1.2, t);
         float aer = 1.0 - exp(-(d - 1.0) * 0.17);
-        float s, fq;
-        float h = srCrest(p.x, fi, t, camX / d, drama, detail, u, s, fq);
+        float fq = frontF;
+        float h = front;
+        if (i < ranges - 1) h = srCrest(p.x, fi, t, camX / d, drama, detail, u, fq);
         float dy = h - p.y;
         // screen gradient of dy: pd is the true distance to the crest in pixels
         float pxs = 2.0 / max(u.resolution.y, 1.0);
         float pgTrue = length(vec2(dFdx(dy), dFdy(dy)));
         float pg = clamp(pgTrue, 1e-6, 2.5 * pxs);
-        // No visible light remains more than twelve halo widths above a
+        // No visible light remains more than ten halo widths above a
         // crest. Derivatives have already been evaluated across the quad.
         float haloWidth = pxs * mix(3.0, 7.0, t);
-        if (dy < -12.0 * haloWidth) continue;
+        if (dy < -10.0 * haloWidth || (i < ranges - 1 && p.y < front)) continue;
         float pd = abs(dy) / pg;
         // the crest trace itself: thin HDR core plus a soft halo above
+        float s = bandAt(u, fq);
         float g = smoothstep(0.05, 0.7, s);
         float shim = exp(-(p.x - shimmerX) * (p.x - shimmerX) * 6.0) * shimAmt * smoothstep(0.6, 1.0, t);
         float lw = mix(0.8, 1.6, t);
@@ -133,7 +143,7 @@ vec3 srScene(vec2 p, float camX, float tm, float drama, float glow, float detail
             // valley mist between this range and the next, broken into drifting wisps
             float wisp = 0.55 + 0.45 * vnoise(vec2((p.x + camX / d) * 3.0 + tm * 0.04 + fi * 9.0, dy * 7.0));
             float mist = smoothstep(mix(0.03, 0.08, t), mix(0.14, 0.32, t), dy) * wisp * mix(0.8, 0.5, t);
-            vec3 mistCol = mix(mistCool, palVisual(0.97, u) * 0.08, 0.2 + 0.3 * aer) * (0.5 + 1.2 * moonLit) * glow;
+            vec3 mistCol = mix(mistCool, mistTint, 0.2 + 0.3 * aer) * (0.5 + 1.2 * moonLit) * glow;
             fill = mix(fill, mistCol, mist * 0.6);
             // strata: faint traces echoing the crest down the face
             float sp = mix(0.014, 0.032, t);
@@ -174,7 +184,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float inLake = step(p.y, lakeY);
     float zl = 1.0 / (below + 0.04);
     vec2 rq = vec2(p.x * zl * 0.6 + camX * 2.0, zl * 1.1 - tm * 0.15);
-    float rip = (vnoise(rq) - 0.5) + 0.5 * (vnoise(rq * 2.3 + 4.0) - 0.5);
+    float rip = below <= 0.0 ? 0.0 : (vnoise(rq) - 0.5) + 0.5 * (vnoise(rq * 2.3 + 4.0) - 0.5);
     vec2 q = p;
     q.y = mix(p.y, 2.0 * lakeY - p.y + rip * 0.012 * below * 2.0, inLake);
     q.x += inLake * rip * 0.01;

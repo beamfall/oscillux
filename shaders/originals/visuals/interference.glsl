@@ -290,6 +290,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float tc = dot(mp - ro, rd);
         vec3 dv = ro + rd * tc - mp;
         float rr = 0.006 + 0.0025 * tc;
+        if (dot(dv, dv) > 18.0 * rr * rr) continue;
         float g = exp(-dot(dv, dv) / (rr * rr));
         vec3 lit = vec3(0.0);
         for (int i = 0; i < 3; i++) {

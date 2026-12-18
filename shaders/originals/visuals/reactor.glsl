@@ -18,7 +18,6 @@
 
 const float RC_WALL = 15.0;    // chamber wall radius
 const float RC_FLOOR = -3.6;   // floor height
-const float RC_BOUND = 4.6;    // bounding sphere of the rings
 
 float rcNoise3(vec3 p) {
     vec3 i = floor(p), f = fract(p);
@@ -58,13 +57,15 @@ float rcRing(vec3 q, int k, int nRing) {
     float rad = length(q.xz);
     float d = rcBox2(vec2(rad - s.x, q.y), s.yz) - 0.02;
     // a groove down the inner face carries the spectrum arc
-    d = max(d, -rcBox2(vec2(rad - s.x + s.y, q.y), vec2(0.04, 0.045)));
+    if (d < 0.05) d = max(d, -rcBox2(vec2(rad - s.x + s.y, q.y), vec2(0.04, 0.045)));
     if (k == nRing - 1) {
-        float a = atan2_(q.z, q.x);
-        float sec = 6.2831853 / 16.0;
-        float ai = (floor(a / sec) + 0.5) * sec;
-        vec2 cs = vec2(cos(ai), sin(ai));
-        vec3 lq = vec3(dot(q.xz, cs) - s.x - 0.05, q.y, dot(q.xz, vec2(-cs.y, cs.x)));
+        // Fold the 16 identical lugs onto the first half-octant.
+        vec2 folded = abs(q.xz);
+        folded = vec2(max(folded.x, folded.y), min(folded.x, folded.y));
+        if (folded.y > folded.x * 0.41421356)
+            folded = vec2(folded.x + folded.y, folded.x - folded.y) * 0.70710678;
+        vec2 cs = vec2(0.98078528, 0.19509032);
+        vec3 lq = vec3(dot(folded, cs) - s.x - 0.05, q.y, dot(folded, vec2(-cs.y, cs.x)));
         d = min(d, osBox(lq, vec3(0.16, s.z + 0.08, 0.14)) - 0.02);
     }
     return d;
@@ -89,19 +90,22 @@ float rcMap(vec3 p, mat3 f0, mat3 f1, mat3 f2, mat3 f3, int nRing, out int id) {
 // How much core light reaches pos past the rings: light leaves the centre
 // radially, so ring k blocks pos when pos lies beyond it and within the band's
 // angular height in the ring's frame.
-float rcRingVis(vec3 q, int k) {
+// Rotation preserves the radius. Only the axial component changes
+// between rings, so use one row of each rotation for the shadow test.
+float rcRingVis(vec3 p, float radius, mat3 frame, int k) {
     vec3 s = rcRingSize(k);
-    float rxz = length(q.xz);
-    float slope = abs(q.y) / max(rxz, 1e-3);
+    float y = abs(dot(p, vec3(frame[0].y, frame[1].y, frame[2].y)));
+    float slope = y * inversesqrt(max(radius * radius - y * y, 1e-6));
     float edge = (s.z + 0.02) / s.x;
-    float beyond = smoothstep(s.x - s.y, s.x + s.y, length(q));
+    float beyond = smoothstep(s.x - s.y, s.x + s.y, radius);
     return 1.0 - beyond * (1.0 - smoothstep(edge * 0.85, edge * 1.15, slope));
 }
 
 float rcVis(vec3 p, mat3 f0, mat3 f1, mat3 f2, mat3 f3, int nRing) {
-    float v = rcRingVis(f0 * p, 0) * rcRingVis(f1 * p, 1);
-    if (nRing > 2) v *= rcRingVis(f2 * p, 2);
-    if (nRing > 3) v *= rcRingVis(f3 * p, 3);
+    float r = length(p);
+    float v = rcRingVis(p, r, f0, 0) * rcRingVis(p, r, f1, 1);
+    if (nRing > 2) v *= rcRingVis(p, r, f2, 2);
+    if (nRing > 3) v *= rcRingVis(p, r, f3, 3);
     return v;
 }
 
@@ -210,19 +214,20 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     int hid = 0;
     float dMin = 1e3;
     int nid = 0;
-    float cb = dot(ro, ro) - RC_BOUND * RC_BOUND;
+    float bound = rcRingSize(nRing - 1).x + 0.48;
+    float cb = dot(ro, ro) - bound * bound;
     float db = b * b - cb;
     if (db > 0.0) {
         float t = max(-b - sqrt(db), 0.0);
         float tEnd = min(-b + sqrt(db), tCore);
-        int n = osSteps(28.0, 54.0, detail);
+        int n = osSteps(26.0, 40.0, detail);
         for (int i = 0; i < 64; i++) {
             if (i >= n || t > tEnd) break;
             int id;
             float d = rcMap(ro + rd * t, f0, f1, f2, f3, nRing, id);
             if (d < dMin) { dMin = d; nid = id; }
             if (d < 0.0015 * t) { tHit = t; hid = id; break; }
-            t += d * 0.9;
+            t += max(d, 0.003 * t);
         }
     }
 
@@ -232,11 +237,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         tSurf = tHit;
         vec3 pos = ro + rd * tHit;
         vec2 e = vec2(0.0015, 0.0);
-        int dummy;
+
+        // Disjoint rings have a radial gap wider than the normal stencil.
+        mat3 localFrame = hid == 0 ? f0 : hid == 1 ? f1 : hid == 2 ? f2 : f3;
+        vec3 qn = localFrame * pos;
         vec3 n = normalize(vec3(
-            rcMap(pos + e.xyy, f0, f1, f2, f3, nRing, dummy) - rcMap(pos - e.xyy, f0, f1, f2, f3, nRing, dummy),
-            rcMap(pos + e.yxy, f0, f1, f2, f3, nRing, dummy) - rcMap(pos - e.yxy, f0, f1, f2, f3, nRing, dummy),
-            rcMap(pos + e.yyx, f0, f1, f2, f3, nRing, dummy) - rcMap(pos - e.yyx, f0, f1, f2, f3, nRing, dummy)) + 1e-6);
+            rcRing(qn + e.xyy, hid, nRing) - rcRing(qn - e.xyy, hid, nRing),
+            rcRing(qn + e.yxy, hid, nRing) - rcRing(qn - e.yxy, hid, nRing),
+            rcRing(qn + e.yyx, hid, nRing) - rcRing(qn - e.yyx, hid, nRing)) * localFrame + 1e-6);
         // light from the core
         float r = max(length(pos), 1e-3);
         vec3 l = -pos / r;
@@ -248,7 +256,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float rc2 = dot(pos, pos) - rb * rb;
         float glint = rb < 0.0 ? exp(-max(rc2 - coreR * coreR, 0.0) * 1.3) : 0.0;
         float fres = 0.15 + 0.85 * pow(1.0 - saturate(-dot(rd, n)), 4.0);
-        mat3 fr = hid == 0 ? f0 : hid == 1 ? f1 : hid == 2 ? f2 : f3;
+        mat3 fr = localFrame;
         vec3 q = fr * pos;
         float ang = atan2_(q.z, q.x);
         float turn = ang / 6.2831853 + 0.5;
@@ -376,7 +384,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     {
         float tc0 = -b;
         float hd2 = max(dot(ro, ro) - tc0 * tc0, 0.0);
-        int ns = osSteps(3.0, 10.0, detail);
+        int ns = osSteps(3.0, 5.0, detail);
         float span = 7.0;
         float t0 = max(tc0 - span, 0.0);
         float t1 = min(tc0 + span, tv);
@@ -412,9 +420,11 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float g = h > 0.0 ? min(shR * shW / max(sOut, 1e-3), cap) : cap * exp(-sq((dperp - shR) / shW));
         float tn = tc - sOut, tf = tc + sOut;
         float vis = (tn > 0.0 && tn < tSurf ? 1.0 : 0.0) + (tf > 0.0 && tf < tSurf ? 0.7 : 0.0);
-        vec3 dn = normalize(ro + rd * max(tn, 0.0) + 1e-4);
-        float tex = 0.45 + 0.9 * rcNoise3(dn * 3.5 + vec3(tm * 0.2, tm * 0.15, 0.0));
-        col += shCol * shA * g * vis * tex * 0.22;
+        if (vis > 0.0 && g * shA > 1e-6) {
+            vec3 dn = normalize(ro + rd * max(tn, 0.0) + 1e-4);
+            float tex = 0.45 + 0.9 * rcNoise3(dn * 3.5 + vec3(tm * 0.2, tm * 0.15, 0.0));
+            col += shCol * shA * g * vis * tex * 0.22;
+        }
     }
 
     // ---- sparks: streaks flung out of the core ----
@@ -445,6 +455,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float life = fract(lt);
             float gen = mod(floor(lt), 97.0);
             float hg = hash21(vec2(k + gen * 3.1, fL * 5.0 + gen));
+            if (hg > 0.2 + 0.4 * saturate(burst)) continue;
             // angle within the sector, with a slight magnetic swirl
             float ang = (k + 0.2 + 0.6 * hg - fL * 0.37 + 0.35 * life * (hg - 0.5)) / ns;
             ang = (ang - 0.5) * 6.2831853;
@@ -460,7 +471,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float w = 0.0016 + 0.0018 * (1.0 - life);
             float s1 = exp(-pe * pe / (w * w)) * body * body;
             float head = 1.2e-5 / (dot(q, q) + 1.2e-5);
-            float fade = (1.0 - life) * smoothstep(0.0, 0.04, life) * step(hg, 0.2 + 0.4 * saturate(burst));
+            float fade = (1.0 - life) * smoothstep(0.0, 0.04, life);
             spk += mix(spkA, spkB, hg) * (s1 * 1.4 + head) * fade;
         }
     }
