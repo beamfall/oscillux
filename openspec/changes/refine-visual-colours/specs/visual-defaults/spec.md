@@ -7,7 +7,7 @@ The release set SHALL apply individual palette defaults without modifying the sh
 
 #### Scenario: Resolved colours
 - **WHEN** a host loads the release defaults
-- **THEN** Disco Floor uses rose gold and Bloom uses abyss, while an explicit host palette still takes precedence
+- **THEN** Disco Floor uses deep sea and Bloom uses abyss, while an explicit host palette still takes precedence
 
 #### Scenario: Shadow and highlight separation
 - **WHEN** the four lighting changes are rendered with the same frame times, beat and artwork as the previous release under neutral presentation
