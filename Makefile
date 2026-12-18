@@ -174,6 +174,12 @@ shader-test:
 
 GATE_BODY += shader-test
 
+# Browser regressions need the locked Playwright installation and Chromium.
+.PHONY: shader-browser-test
+shader-browser-test:
+	node tools/shader/test-flight.mjs
+	node tools/shader/test-seismograph.mjs
+
 # The Apple host's MP3+G reader (hosts/apple/Sources/KaraokeZip.swift) on the web reader's cases
 # (tools/shader/test-karaoke-zip.mjs). Needs swiftc (macOS); not part of gate.
 .PHONY: karaoke-zip-swift

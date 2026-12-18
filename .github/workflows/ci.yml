@@ -199,6 +199,11 @@ jobs:
           echo "${HOME}/.local/oscillux-shader-tools/bin" >> "$GITHUB_PATH"
           export PATH="${HOME}/.local/oscillux-shader-tools/bin:${PATH}"
           node -e "import('./tools/shader/glsl2msl.mjs').then(m => console.log(m.assertShaderToolchain()))"
+      - name: Check the flight path and Seismograph recording in WebGL
+        run: |
+          npm --prefix tools/shader ci --ignore-scripts
+          tools/shader/node_modules/.bin/playwright install --with-deps chromium
+          make shader-browser-test
       - name: Run shader-test suite
         env:
           RUSTUP_TOOLCHAIN: stable

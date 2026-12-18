@@ -162,27 +162,6 @@ test('reference catalog wraps for every target and stays host data', () => {
   }
 });
 
-// Check every cached integral, including the wrap back to cruise. The former
-// shader added the 32 trapezoids in this order in single precision.
-test('flight distances preserve the 32-beat camera path', () => {
-  const common = readFileSync(join(ROOT, 'shaders/originals/common.glsl'), 'utf8');
-  const table = /OS_FLIGHT_DIST\[33\]\s*=\s*float\[33\]\(([^)]+)\)/.exec(common);
-  assert.ok(table);
-  const f = Math.fround;
-  const speed = [
-    1, 1, 1, 1, 1.3, 1.6, 1.9, 2.2,
-    3.5, 3.5, 3.5, 3.5, 1.6, 0.45, 0.9, 1,
-    1.1, 1.2, 1.3, 1.4, 0.6, 0.6, 0.6, 0.6,
-    1.5, 2.25, 3, 3.75, 4.5, 4.5, 4.5, 2.4,
-  ].map(f);
-  const expected = [0];
-  for (let k = 0; k < speed.length; k++) {
-    const area = f(speed[k] + speed[(k + 1) % speed.length]) * 0.5;
-    expected.push(f(expected[k] + area));
-  }
-  assert.deepEqual(table[1].split(',').map(Number).map(f), expected);
-});
-
 // Disco Floor's catalog body is its original with the common.glsl helpers it calls copied ahead,
 // so the catalog compiles on its own prelude while the release set draws the original (CORE-3263).
 // The copy must equal that construction byte for byte.

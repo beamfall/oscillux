@@ -10,6 +10,14 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+## [0.2.30] - 2026-12-18
+
+### Changed
+
+- Retuned colours, shadows, highlights and musical response across the visual catalogue.
+  Nine scenes have new compositions. Fifteen of the most demanding scenes now use less
+  shader work at full resolution. The C ABI and the flash limiter are unchanged.
+
 ## [0.2.29] - 2026-12-16
 
 ### Fixed
