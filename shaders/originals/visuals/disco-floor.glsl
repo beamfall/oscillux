@@ -132,7 +132,7 @@ DfPose dfPose(float seed, VisualUniforms u) {
     // the hip sways to a side on every beat as a plain sine, and the knees dip over the first
     // part of each beat and rest; the chest answers late. Nothing snaps: a fast edge would jerk
     // the figure and sweep it across the dark wall in a frame, which the limiter must hold
-    P.sway = cos(3.14159265 * (t + mirror));
+    P.sway = cos(3.14159265 * (t + mirror)) * (0.48 + 0.52 * smoothstep(0.16, 0.45, u.level));
     float cl = cos(3.14159265 * (t + mirror - 0.18));
     float hx = 0.07 * amt * P.sway * (1.0 - 0.5 * P.turn);
     float dip = sin(3.14159265 * min(fract(t) / 0.4, 1.0));
@@ -162,7 +162,7 @@ DfPose dfPose(float seed, VisualUniforms u) {
     for (int k = 0; k < 2; k++) {
         float s = (k == 0) ? -1.0 : 1.0;
         vec2 hj = P.hip + vec2(s * 0.085 * (1.0 - 0.75 * P.turn), -0.07);
-        float lift = saturate(-s * P.sway) * (1.0 - 0.5 * P.male);
+        float lift = saturate(-s * P.sway) * (1.0 - 0.37 * (u.beat * smoothstep(0.16, 0.45, u.level))) * (1.0 - 0.5 * P.male);
         vec2 front = vec2(s * mix(0.08 - 0.035 * lift, 0.0, P.turn) + P.facing * P.turn * s * 0.07 + 0.3 * P.hip.x, 0.0);
         vec2 ankle = vec2(front.x, mix(0.1, 0.035, P.male) + 0.06 * lift);
         vec2 bend = mix(vec2(-s, 0.0), vec2(P.facing, 0.0), P.turn);
@@ -386,7 +386,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     sp.y = -sp.y;
     float t = u.beatCount + saturate(u.beatPhase);
     float ph = saturate(u.beatPhase);
-    float kick = exp(-ph * 3.0) * (0.45 + 0.55 * saturate(u.bassImpact + u.bass * 0.5));
+    float kick = (0.68 * exp(-ph * 3.0) + 0.32 * (u.beat * smoothstep(0.16, 0.45, u.level))) * (0.45 + 0.55 * saturate(u.bassImpact + u.bass * 0.5));
     float glow = 0.5 + u.param0;
     float sparkle = 0.4 + 1.2 * u.param2;
     float detail = osDetail(u);

@@ -206,14 +206,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 col = vec3(0.0015, 0.0012, 0.006) + palVisual(0.2, u) * 0.025 * lw;
     // the dust is magenta on one side of the flow, blue on the other
     vec3 nebCol = mix(cPink, cBlue, smoothstep(0.38, 0.60, warp.y));
-    col += nebCol * neb * 0.5 * (0.8 + 0.4 * u.level);
+    col += nebCol * neb * (0.31 + 0.16 * smoothstep(0.32, 1.1, length(p))) * (0.8 + 0.4 * u.level);
     // hot emission knots where the filaments bunch up
     col += mix(nebCol, white, 0.3) * neb * neb * neb * 1.4 * (0.8 + 0.2 * saturate(u.level));
     // light echo: the nova lights the dust around it
     col += cGold * (neb + 0.03) * hEnv * (exp(-rh * 2.5) * 1.2 + sweep * 0.8);
     col *= lanes;
 
-    float lineGain = (0.9 + 0.5 * saturate(u.level)) * (0.7 + 0.3 * pulseAmt) * (1.0 + 1.5 * sweep);
+    float lineGain = (0.79 + 0.39 * saturate(u.level) + 0.24 * u.mid) * (0.7 + 0.3 * pulseAmt) * (1.0 + 1.5 * sweep);
     // four spectrum bands read once; stars pick one by hash
     vec4 bq = vec4(band(u, 1), band(u, 5), band(u, 9), band(u, 13));
 
@@ -286,7 +286,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
                     (1.0 - smoothstep(5.0, 8.0, fig.x)) * (1.0 + 0.1 * u.bassImpact);
         lvl = (lvl + 1.2 * lit) * (1.0 + 1.2 * sweep);
         vec2 dq = (q - s0) * sc;
-        float big = step(0.7, hs) * (1.0 + 0.5 * saturate(u.level)) * saturate(1.0 - blur * 80.0);
+        float big = step(mix(0.82, 0.70, smoothstep(320.0, 860.0, u.resolution.x)), hs) * (1.0 + 0.5 * saturate(u.level)) * saturate(1.0 - blur * 80.0);
         float rf = max(r, px * 0.6);
         float flare = big * (exp(-abs(dq.x) / (r * 12.0) - abs(dq.y) / (rf * 0.4)) +
                              exp(-abs(dq.y) / (r * 12.0) - abs(dq.x) / (rf * 0.4))) * (r / rf);

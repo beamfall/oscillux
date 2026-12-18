@@ -23,10 +23,10 @@
 // param0 = Thickness (LED size) ; param1 = Trail Length (how far the sheet
 // reaches back) ; param2 = Trace Stack (how many rows fly)
 
-// The palette read: the visual's own palette (5) with no beat or spectral
+// The palette read: the visual's own palette (25) with no beat or spectral
 // nudge and no palette tour, so the host's vivid tour never swells the light;
 // a host's manifest palette still replaces it. The fog tint is rebuilt on it.
-vec3 wvPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 5, u); }
+vec3 wvPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 25, u); }
 vec3 wvPalSteadyFog(float t, VisualUniforms u) {
     vec3 c = wvPalSteady(t, u);
     return mix(vec3(luma(c) * 0.62), c, 0.42);
@@ -201,7 +201,8 @@ vec3 wvDrones(WvShow S, WvPalette P, VisualUniforms u, vec3 ro, vec3 rd, float p
             acc += c * I * (exp(-a2 / (sg * sg)) * 1.6 + exp(-a2 * 0.03) * 0.045);
         }
     }
-    return acc;
+    // Roll off overlapping lights together to keep the hue of the swarm.
+    return 0.52 * acc / (1.0 + 0.86 * luma(acc));
 }
 
 // The far shore: a low skyline in sodium light under its own glow, seen from
@@ -260,7 +261,7 @@ vec3 wvSky(vec3 rd, vec3 ro, vec3 C, vec3 airCol, float air) {
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
     float t = mod(u.time, 600.0);
@@ -275,7 +276,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float hgt = 2.2 + 1.6 * (0.5 + 0.5 * sin(ph * 0.47 + 2.0));
     vec3 ro = vec3(rad * sin(azc), hgt, -rad * cos(azc));
     vec3 ta = vec3(2.5 * sin(ph * 0.51 + 0.3), WV_HC * 0.55 + 1.2 * sin(ph * 0.37), 0.0);
-    float fov = 1.25;
+    float fov = mix(0.81, 1.13, smoothstep(0.54, 1.57, u.resolution.x / u.resolution.y));
     // only a slight roll, so the shore line barely tilts across the frame
     vec3 rd = osCamera(ro, ta, osBank(u, 0.02), fov, p);
 
@@ -302,7 +303,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     S.ph = vec4(0.9, 1.6, 2.5, 3.7) * 0.12 * t + vec4(0.0, 1.3, 2.9, 4.4);
     float bp = fract(u.beatPhase);
     S.kick = bp * 22.0;
-    S.kickA = (0.05 + 0.35 * cBeat) * exp(-2.2 * bp);
+    S.kickA = (0.032 + 0.31 * cBeat + 0.09 * u.onset) * exp(-2.2 * bp);
     float seg = floor(u.beatCount / 16.0);
     S.fA = int(mod(seg, 3.0));
     S.fB = int(mod(seg + 1.0, 3.0));
@@ -378,7 +379,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 g = vec2(cos(q.x * 2.1 + q.y * 0.7 + t * 0.18) * ra.x, cos(q.y * 6.3 - q.x * 0.5 + t * 0.21) * ra.y)
                + vec2(cos(q.x * 5.3 - q.y * 2.1 - t * 0.28) * ra.z, cos(q.y * 13.1 + q.x * 0.9 + t * 0.33) * ra.w) * 0.3;
 
-        float fade = exp(-tw * 0.012);
+        float fade = exp(-tw * (0.012 + 0.004 * u.level));
         vec3 n = normalize(vec3(g.x * rip * 0.35, 1.0, g.y * rip * 3.0));
         vec3 rr = reflect(rd, n);
         rr.y = max(rr.y, 0.002);

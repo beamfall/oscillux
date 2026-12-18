@@ -9,6 +9,10 @@ was never used as a golden. `make gate` runs `python3 -I tools/reaction-vectors.
 (fails if the model would write a different file) and `crates/oscillux-core/tests/reaction_vectors.rs`
 (fails if the sampler does not reproduce every step), which `make test-wasi` also runs on wasm32.
 
+The model evaluates exponentials from the exact binary64 input with 48 decimal digits of
+precision, then converts the result to binary64. This keeps the checked-in bytes independent
+of the host math library. The sampler still uses its existing real-time implementation.
+
 Tolerance: every float output within `1e-12` absolute (the model's `exp` and the core's
 `libm::exp` may differ in the last place), every integer output and every call result exact.
 Spectrum bins are compared after rounding to `f32`.

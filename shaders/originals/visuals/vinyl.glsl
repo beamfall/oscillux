@@ -17,7 +17,7 @@
 // seconds, which swells the light across the frame, so this visual keeps its
 // own colours there (as the calm visuals do); a host's manifest palette still
 // replaces them. The fog and peak roles read the same steady palette.
-vec3 vyPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 30, u); }
+vec3 vyPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 15, u); }
 vec3 vyPalSteadyFog(float t, VisualUniforms u) {
     vec3 c = vyPalSteady(t, u);
     return mix(vec3(luma(c) * 0.62), c, 0.42);
@@ -160,7 +160,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float s2 = sin(fl * 0.013 + 1.3);
     float phi = -2.35 + 0.3 * s1;
     float dist = 1.08 + 0.14 * s2;
-    float camH = 0.2 + 0.05 * sin(u.time * 0.053);
+    float camH = mix(0.43, 0.2, smoothstep(0.52, 1.24, u.resolution.x / u.resolution.y)) + 0.05 * sin(u.time * 0.053);
     vec3 ro = vec3(sin(phi) * dist, camH, cos(phi) * dist);
     vec3 ta = vec3(sin(phi) * 0.22, -0.02, cos(phi) * 0.22) + vec3(0.08 * s2, 0.0, 0.06 * s1);
     float roll = 0.14 + 0.04 * sin(mod(u.time, 628.31853) * 0.05);
@@ -310,15 +310,15 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float ar = exp(-trr * trr * expo * 0.3);
             float af = exp(-tf * tf * expo * 0.8);
             float akw = exp(-tk * tk * 40.0);   // wide faint halo around the key streak
-            float specMul = (1.0 - polish) * loud * (0.78 + 0.22 * micro);
+            float specMul = 0.52 * (1.0 - polish) * loud * (0.78 + 0.22 * micro);
             // grating colour: hue walks with the offset from the streak's core
             vec3 kc = vyPal(P, 0.62 + 0.3 * clamp(tk * 8.0, -1.0, 1.0));
             kc = mix(kc, vec3(1.0, 0.94, 0.88), ak * ak * 0.6);
             kc = mix(kc, atLuma(teal, max(luma(kc), 1e-4)), 0.35 * bSw);
             vec3 rc = vyPal(P, 0.2 + 0.12 * fBin);
             // the key light swells softly on each beat
-            float kick = 1.2 + 0.75 * bSw;
-            col = kc * (ak * 1.2 + akw * 0.06) * specMul * (1.2 + 1.0 * lvl) * level * kick;
+            float kick = 1.2 + 0.42 * bSw;
+            col = kc * (ak * 1.10 + akw * 0.042) * specMul * (1.2 + 1.0 * lvl) * level * kick;
             col += rc * ar * specMul * (0.8 + 0.8 * lvl) * level;
             col += teal * ao * specMul * (0.8 + 0.3 * u.level + 0.5 * lvl) * level;
             // the fill streak, with first-order diffraction fringes either side of it
@@ -353,7 +353,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             // brightest just behind the stylus, fading round the turn
             float behind = fract((atan2_(q.y, q.x) - atan2_(sty.z, sty.x)) / 6.2831853 + 1.0);
             hot *= 0.15 + 0.85 * exp(-behind * 5.0);
-            col += peak * hot * (0.25 + 0.8 * pulse) * needle;
+            col += peak * hot * (0.21 + 0.65 * pulse + 0.22 * u.onset) * needle;
         }
     } else {
         // ---- platter lip, strobe dots, plinth and the studio ----
@@ -444,7 +444,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         col += vec3(1.0, 0.9, 0.8) * m * (0.2 + 0.2 * u.level);
     }
 
-    return col; // LINEAR HDR — post chain tonemaps
+    return col / (1.0 + 0.85 * luma(col)); // LINEAR HDR — post chain tonemaps
 }
 
 // Reds stay off saturated red through the vivid present (common.glsl).

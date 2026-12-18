@@ -106,7 +106,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // a slow glide: the shared beat profile only nudges the pace, because
     // faster flight over the dense LED meters reads as large-area flashing
     float z = 25.0 + speed * u.time * 0.8;
-    float alt = 30.6 + 2.0 * sin(u.time * 0.07);
+    float alt = 30.6 + 1.5 * sin(u.time * 0.07) * osBeatGate(u);
     vec3 ro = vec3(scPath(z), alt, z);
     vec3 ta = vec3(scPath(z + 24.0), alt, z + 24.0);
     float curve = scPath(z + 30.0) - 2.0 * scPath(z + 15.0) + scPath(z);
@@ -197,6 +197,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         col *= 1.0 - 0.85 * housing * inM;
         float ledL = segm * (on * (0.6 + 0.3 * lvl) + (1.0 - on) * 0.3);
         col += sc * strip * inM * ledL;
+        // Pool the attack on nearby facades and send its leading edge up.
+        float rise = exp(-sq((fm - u.beatPhase) * 4.0));
+        float strike = osCalmBeat(u) * (0.52 + 0.48 * rise) * nearF;
+        col += sc * (0.047 + 0.16 * strip) * vert * inM * strike;
         col += mix(sc, vec3(1.0), 0.55) * strip * inM * topSeg * segm * 0.8;
         // crown ring, warm against the cold columns, steady
         float ring = (1.0 - smoothstep(0.0, 0.35, abs(pos.y - tw.z - 2.6))) * step(n.y, 0.5);

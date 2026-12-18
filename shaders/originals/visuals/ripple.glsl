@@ -303,7 +303,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     L.acc = mod(n, 2.0) < 1.0 ? L.warm : L.cool;
     L.accA = exp(-ph * 4.0) * (0.2 + 0.65 * cBeat);
     L.gx = 0.48 + 0.12 * sin(tw * 0.11);
-    L.gel = 0.22 + 0.12 * u.level;
+    L.gel = 0.15 + 0.10 * u.level + 0.06 * u.treble;
     vec3 lv3 = vec3(saturate(u.level));
     L.b0 = mix(lv3, vec3(bandAt(u, 0.04), bandAt(u, 0.16), bandAt(u, 0.3)), 0.25);
     L.b1 = mix(lv3, vec3(bandAt(u, 0.46), bandAt(u, 0.62), bandAt(u, 0.8)), 0.25);
@@ -317,7 +317,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 ro = vec3(rpPathX(zc) + 0.2 * sin(tw * 0.05), 0.42 + 0.06 * sin(tw * 0.07), zc);
     float zt = zc + RP_AHEAD;
     vec3 ta = vec3(rpPathX(zt) + 0.1 * sin(tw * 0.031), 0.2 + 0.05 * sin(tw * 0.043), zt);
-    float fov = 2.1 - 0.05 * rush;
+    float fov = 2.26 - 0.05 * rush;
     vec3 rd = osCamera(ro, ta, osBank(u, 0.04), fov, p);
     float pa = 2.0 / (u.resolution.y * fov);
 
@@ -378,7 +378,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             glow += L.acc * exp(-r * r * 22.0) * exp(-age * 4.5) * 0.5 * L.accA;
         }
     }
-    float swell = 0.0016 + 0.0015 * u.level;
+    float swell = 0.0014 + 0.0011 * u.level + 0.0012 * u.bass;
 
     int nSwell = osSteps(2.0, 3.0, detail);
     for (int i = 0; i < 3; i++) {

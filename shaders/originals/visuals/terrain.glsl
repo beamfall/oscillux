@@ -60,11 +60,15 @@ float trSpec(float x, vec4 sa, vec4 sb, vec4 sc, vec4 sd) {
 }
 
 // Pillar height for cell c, and its spectrum level in s. tb is the beat clock.
-float trHeight(vec2 c, vec4 sa, vec4 sb, vec4 sc, vec4 sd, float tb, float lev, float relief, out float s) {
+float trHeight(vec2 c, vec4 sa, vec4 sb, vec4 sc, vec4 sd, float tb, float lev, float relief, float rayFloor, out float s) {
     float dx = abs(c.x + 0.5 - trPath(c.y + 0.5));
+    float wall = smoothstep(3.5, 15.0, dx);
+    // Maximum swell, jitter and spectral lift. In the low central channel
+    // most rays clear a whole cell without sampling the individual bands.
+    float top = mix(0.52 + 0.30 * relief, 11.52 * relief, wall) + 0.301;
+    if (rayFloor > top) { s = 0.0; return top; }
     float hills = 2.6 + 1.5 * sin(c.x * 0.11 + 1.3 * sin(c.y * 0.045))
                 + 1.1 * sin(c.y * 0.083 + c.x * 0.061) + 0.6 * sin((c.x - c.y) * 0.21);
-    float wall = smoothstep(3.5, 15.0, dx);
     float jit = hash21(c);
     s = 0.26 + 0.08 * lev + 0.16 * trSpec(dx / 22.0 + 0.04 * jit, sa, sb, sc, sd);
     float row = 0.65 + 0.35 * sin(c.y * 0.55 + c.x * 0.17);
@@ -118,7 +122,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 fl = osFlight(u, speed, -0.4 * speed);
     float z = fl.x;
     float rush = saturate((fl.y - 1.0) / 3.5);
-    float alt = 4.6 + 0.6 * sin(u.time * 0.21);
+    float alt = 4.6 + 0.45 * sin(u.time * 0.21) * osBeatGate(u);
     vec3 ro = vec3(trPath(z) + 0.5, alt, z);
     vec3 ta = vec3(trPath(z + 16.0) + 0.5, alt - 1.6, z + 16.0);
     float curve = trPath(z + 20.0) - 2.0 * trPath(z + 10.0) + trPath(z);
@@ -155,15 +159,15 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 n = vec3(0.0, 1.0, 0.0);
     float hc = 0.0, sc = 0.0;
     float lastAxis = 1.0;
-    int steps = osSteps(34.0, 120.0, detail);
+    int steps = osSteps(34.0, 86.0, detail);
     float tmax = mix(42.0, 90.0, detail);
     for (int i = 0; i < 120; i++) {
         if (i >= steps) break;
         float s;
-        float h = trHeight(cell, spA, spB, spC, spD, tb, lev, relief, s);
         float tOut = min(tNext.x, tNext.y);
         float yIn = ro.y + rd.y * tIn;
         float yOut = ro.y + rd.y * tOut;
+        float h = trHeight(cell, spA, spB, spC, spD, tb, lev, relief, min(yIn, yOut), s);
         if (yIn < h) {
             hitT = tIn;
             n = lastAxis < 0.5 ? vec3(-stp.x, 0.0, 0.0) : vec3(0.0, 0.0, -stp.y);
@@ -177,7 +181,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             break;
         }
         // above every pillar and climbing: sky
-        if (rd.y >= 0.0 && yOut > 20.0) break;
+        if (rd.y >= 0.0 && yOut > 13.0 * max(relief, 1.0)) break;
         if (tNext.x < tNext.y) { tIn = tNext.x; tNext.x += inv.x; cell.x += stp.x; lastAxis = 0.0; }
         else { tIn = tNext.y; tNext.y += inv.y; cell.y += stp.y; lastAxis = 1.0; }
         if (tIn > tmax) break;
@@ -224,7 +228,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float halo = 0.08 * exp(-abs(dzs) * 2.0);
         float trail = dzs < 0.0 ? exp(dzs * 0.22) : 0.0;
         float sEnv = sin(3.14159265 * sp2);
-        float sAmp = (0.1 + 0.04 * lev + 0.45 * u.beat) * (0.25 + 0.75 * sEnv * sEnv) * (1.0 - smoothstep(30.0, 70.0, t)) * smoothstep(3.0, 10.0, t);
+        float sAmp = (0.086 + 0.04 * lev + 0.32 * osCalmBeat(u) + 0.14 * u.bass) * (0.25 + 0.75 * sEnv * sEnv) * (1.0 - smoothstep(30.0, 70.0, t)) * smoothstep(3.0, 10.0, t);
         vec3 scanCol = cool * 1.6;
         vec3 leadCol = peakWhite(cool, 0.25) * 1.6;
         float g = smoothstep(0.1, 0.75, sc);
@@ -283,7 +287,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // height haze, thicker in the valley, warm toward the sun and cool away
     float sd = max(dot(rd, sun), 0.0);
-    float fog = hitT < 0.0 ? 0.0 : 1.0 - exp(-t * mix(0.05, 0.028, detail));
+    float fog = hitT < 0.0 ? 0.0 : 1.0 - exp(-t * mix(0.061, 0.033, detail));
     vec3 fogCol = mix(trPalSteady(0.97, u) * 0.06, trPalSteady(0.55, u) * 0.05, smoothstep(0.5, 0.95, sd))
                 + trPalSteady(0.12, u) * (0.1 * pow(sd, 9.0) + 0.8 * pow(sd, 40.0));
     col = mix(col, fogCol, fog);

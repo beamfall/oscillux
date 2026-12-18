@@ -313,9 +313,9 @@
       "imageInput": false,
       "header": "// Bloom: a storm of backlit petals streaming from a giant flower of light toward the camera.",
       "palette": [
-        8,
+        9,
         0,
-        8,
+        9,
         0
       ],
       "params": [
@@ -374,9 +374,9 @@
       "imageInput": false,
       "header": "// Braid: A flight down the inside of a woven sleeve of satin cords over black, a warm family and its cool cyan complement braiding over and under around the camera and trading the lead every four beats; light packets race along the fibres and each beat sends a cyan hoop down the tunnel.",
       "palette": [
-        4,
+        15,
         0,
-        4,
+        15,
         0
       ],
       "params": [
@@ -435,9 +435,9 @@
       "imageInput": false,
       "header": "// Chrome: Liquid-chrome bodies merging over a neon glass floor in a lit studio, mirroring the rig, the floor and each other.",
       "palette": [
-        8,
+        13,
         0,
-        8,
+        13,
         0
       ],
       "params": [
@@ -802,9 +802,9 @@
       "imageInput": false,
       "header": "// Disco Floor: Neon-edged dancers sway their hips out on every beat and change moves every eight on an LED floor that changes colour, under a mirror ball that throws its spots across the room and moving heads that sweep coloured beams through the haze.",
       "palette": [
-        8,
+        3,
         0,
-        8,
+        3,
         0
       ],
       "params": [
@@ -1161,11 +1161,11 @@
         "hlsl"
       ],
       "imageInput": true,
-      "header": "// Drift: Liquid-glass droplets drift over a crisp caustic pool in the dark, magnifying and splitting its light nets; a ripple ring runs out every bar; artwork becomes a low-frequency tint.",
+      "header": "// Drift. A glass droplet magnifies the artwork. The pulse ripples its rim as small beads drift past.",
       "palette": [
-        8,
+        9,
         0,
-        8,
+        9,
         0
       ],
       "params": [
@@ -1466,11 +1466,11 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Helix: A flight down an avenue of double helices drawn in light over black, cyan and magenta backbones strung with beads and base-pair rungs that play the spectrum; each beat a wave of orange light runs down the helices, and streaks fly out of the vanishing point as the flight surges.",
+      "header": "// Helix. Two strands twist around a ladder of spectral light. A pulse runs along their crossing points.",
       "palette": [
-        3,
+        15,
         0,
-        3,
+        15,
         0
       ],
       "params": [
@@ -1527,7 +1527,7 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Ink: Luminous ink in dark water: kicks launch warm plumes that mushroom upward, onsets burst dye open, treble draws a second cool ink in fraying wisps; the feedback buffer is the fluid.",
+      "header": "// Ink. Warm and cool plumes curl through dark water. Attacks open the caps and suspended colour follows the flow.",
       "palette": [
         2,
         0,
@@ -1651,9 +1651,9 @@
       "imageInput": false,
       "header": "// Kaleidoscope: a mirror tube of tumbling 3D glass pieces, flowing toward you.",
       "palette": [
-        19,
+        24,
         0,
-        19,
+        24,
         0
       ],
       "params": [
@@ -1773,9 +1773,9 @@
       "imageInput": false,
       "header": "// Lattice: a flight through an endless braced crystal lattice where nested cymatic shells of prismatic light ripple through the struts.",
       "palette": [
-        31,
+        13,
         0,
-        31,
+        13,
         0
       ],
       "params": [
@@ -1833,7 +1833,7 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Lens: Sound as mass: three band-sized bodies bend a bright nebula, star field and spiral galaxies into arcs and Einstein rings as the field streams past; sustained energy inspirals them into one.",
+      "header": "// Lens. A moving lens bends a river of stars. Bass deepens the curve and treble brings out pinpoints of light.",
       "palette": [
         1,
         0,
@@ -1856,7 +1856,7 @@
         {
           "id": "merge-eagerness",
           "uniform": "param1",
-          "label": "Merge Eagerness",
+          "label": "Core Focus",
           "labelKey": "visual.lens.merge-eagerness",
           "min": 0,
           "max": 1,
@@ -1958,9 +1958,9 @@
       "imageInput": false,
       "header": "// Loom: A night glide down an endless loom: spectrum-lit warp threads rise through the shed to a fog-bright vanishing point, the shuttle lays hot weft that cools into twill, and heddle-wire bays along both sides glow as level meters.",
       "palette": [
-        3,
+        25,
         0,
-        3,
+        25,
         0
       ],
       "params": [
@@ -2571,7 +2571,7 @@
         "hlsl"
       ],
       "imageInput": true,
-      "header": "// Photo Curtain: The photo printed across a kinetic curtain of glossy vertical slats that twist in spectral waves, backlit through the gaps.",
+      "header": "// Photo Curtain. A curtain of folded silk gathers at the edges of the artwork. Each fold catches a different frequency.",
       "palette": [
         3,
         0,
@@ -2633,7 +2633,7 @@
         "hlsl"
       ],
       "imageInput": true,
-      "header": "// Photo gallery: A tracking shot past floating holographic photo cards in a dark hall of fog and mirrored floor.",
+      "header": "// Photo Gallery. A single floating print with two dim detail studies behind it. Sound lights the edges of the glass.",
       "palette": [
         25,
         0,
@@ -2697,9 +2697,9 @@
       "imageInput": true,
       "header": "// Photo Glass: Glass towers rise with the spectrum on a black mirror floor, refracting the photo behind them with prismatic fringes.",
       "palette": [
-        31,
+        25,
         0,
-        31,
+        25,
         0
       ],
       "params": [
@@ -2759,9 +2759,9 @@
       "imageInput": true,
       "header": "// Photo Lens: The photo folded into kaleidoscope shards inside a faceted crystal lens, with spectral dispersion, bokeh and glints.",
       "palette": [
-        11,
+        9,
         0,
-        11,
+        9,
         0
       ],
       "params": [
@@ -2879,7 +2879,7 @@
         "hlsl"
       ],
       "imageInput": true,
-      "header": "// Photo Particles: The photo as a wall of glossy beads that dissolves and streams toward the camera as chromatic particles.",
+      "header": "// Photo Particles. An irregular seam in the artwork sheds coloured flecks in time with the music.",
       "palette": [
         25,
         0,
@@ -3123,7 +3123,7 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Plasma: Smooth domain-warped plasma lit as a glossy relief over black: hot palette lobes outlined by clean complementary contour lines that creep outward and stream charge, a crisp discharge line sweeps the gas on each beat lighting the contours it crosses, and the gas runs hotter through bursts.",
+      "header": "// Plasma. Layers of luminous plasma fold into a ribbon. Bass thickens the folds and treble lights the fine strands.",
       "palette": [
         4,
         0,
@@ -3187,9 +3187,9 @@
       "imageInput": false,
       "header": "// Prism Room: a slow drift through a triangular mirror room that repeats as a receding kaleidoscope lattice, where a white beam strikes a glass prism and fans into a spectrum across walls of light bars.",
       "palette": [
-        6,
+        15,
         0,
-        6,
+        15,
         0
       ],
       "params": [
@@ -3309,9 +3309,9 @@
       "imageInput": false,
       "header": "// Rain: A rain-soaked neon street at night: spectrum tubes, mirror puddles, splashing drops.",
       "palette": [
-        3,
+        9,
         0,
-        3,
+        9,
         0
       ],
       "params": [
@@ -3552,7 +3552,7 @@
         "hlsl"
       ],
       "imageInput": false,
-      "header": "// Seismograph: a low flight over a landscape drawn in glowing seismic traces, where every beat sends a quake rippling through the lines.",
+      "header": "// Seismograph. Three pens trace high, middle and low frequencies from top to bottom. The paper moves at a steady rate through tempo changes.",
       "palette": [
         4,
         0,
@@ -3676,9 +3676,9 @@
       "imageInput": false,
       "header": "// Spectrum: A spectrum analyser as an endless row of glossy emissive glass columns on a mirror floor, backlit through haze, with floating peak caps, tracked by a slow camera.",
       "palette": [
-        23,
+        13,
         0,
-        23,
+        13,
         0
       ],
       "params": [
@@ -4043,9 +4043,9 @@
       "imageInput": false,
       "header": "// Vinyl: Macro shot of a spinning record; spectrum-lit groove sheen, a beat light sweep and a sparking stylus over studio bokeh.",
       "palette": [
-        30,
+        15,
         0,
-        30,
+        15,
         0
       ],
       "params": [
@@ -4289,9 +4289,9 @@
       "imageInput": false,
       "header": "// Waveform: A night drone light show over a city lake: a thousand drones draw the live waveform in rows of LEDs, re-forming every eight beats from a receding sheet of traces to a rolling tube to a wall of spectrum bars, mirrored as streaks in the rippled water under a sodium-lit skyline.",
       "palette": [
-        5,
+        25,
         0,
-        5,
+        25,
         0
       ],
       "params": [

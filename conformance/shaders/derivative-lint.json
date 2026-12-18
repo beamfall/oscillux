@@ -52,26 +52,6 @@
       "reason": "real: IMG photo read inside per-pixel hit-face branch; CORE-4438"
     },
     {
-      "id": "photo-curtain",
-      "line": 183,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-curtain",
-      "line": 202,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-gallery",
-      "line": 233,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-gallery",
-      "line": 246,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
       "id": "photo-glass",
       "line": 354,
       "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
@@ -97,26 +77,6 @@
       "reason": "real: IMG photo read inside per-pixel lens-coverage branch; CORE-4438"
     },
     {
-      "id": "photo-particles",
-      "line": 228,
-      "reason": "real: IMG photo read after per-particle varying continue; CORE-4438"
-    },
-    {
-      "id": "photo-prism",
-      "line": 261,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-prism",
-      "line": 329,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
-      "id": "photo-prism",
-      "line": 346,
-      "reason": "real: IMG photo read inside per-pixel ray-hit branch; CORE-4438"
-    },
-    {
       "id": "photo-topo",
       "line": 218,
       "reason": "real: IMG height/sky read inside per-pixel raymarch hit/water branch; CORE-4438"
@@ -133,12 +93,12 @@
     },
     {
       "id": "terrain",
-      "line": 257,
+      "line": 261,
       "reason": "real: aaLineCyclic (fwidth) inside per-pixel surface-normal branch; CORE-4438"
     },
     {
       "id": "terrain",
-      "line": 265,
+      "line": 269,
       "reason": "real: aaLineCyclic (fwidth) inside per-pixel surface-normal branch; CORE-4438"
     }
   ]

@@ -154,14 +154,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     tints[2] = ifPalStill(0.8272, u);
     float swell = u.beat;
     float lv = saturate(u.level);
-    en[0] = 0.55 + 0.5 * lv + 0.08 * u.bass + 0.32 * swell;
-    en[1] = 0.5 + 0.45 * lv + 0.25 * u.mid;
-    en[2] = 0.5 + 0.45 * lv + 0.25 * u.treble;
+    en[0] = 0.55 + 0.37 * lv + 0.21 * u.bass + 0.32 * swell;
+    en[1] = 0.5 + 0.29 * lv + 0.41 * u.mid;
+    en[2] = 0.5 + 0.29 * lv + 0.41 * u.treble;
     tints[0] = mix(tints[0], atLuma(tints[1], max(luma(tints[0]), 1e-4)), 0.45 * swell);
     for (int i = 0; i < 3; i++) orbs[i] = ifOrb(float(i), drift, t);
     // the triangle of orbs turns slowly about the pool, counter to the camera
     mat2 spin = rot2(-fl.x * 0.012);
-    for (int i = 0; i < 3; i++) orbs[i].xz = spin * orbs[i].xz;
+    for (int i = 0; i < 3; i++) orbs[i].xz = spin * orbs[i].xz * mix(0.78, 1.0, smoothstep(0.5, 1.1, u.resolution.x / u.resolution.y));
 
     vec3 col;
     float tHit = rd.y < -1e-3 ? -ro.y / rd.y : 1e6;
@@ -273,7 +273,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
     // spray motes hanging over the liquid, lit by whichever orb is near:
     // shells along the ray, one jittered mote per cell, rising slowly
-    int nm = osSteps(3.0, 8.0, detail);
+    int nm = osSteps(2.0, 6.0, detail);
     float rise = mod(t * 0.06 + fl.x * 0.01, 60.0);
     for (int j = 0; j < 8; j++) {
         if (j >= nm) break;
@@ -290,6 +290,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float tc = dot(mp - ro, rd);
         vec3 dv = ro + rd * tc - mp;
         float rr = 0.006 + 0.0025 * tc;
+        if (dot(dv, dv) > 18.0 * rr * rr) continue;
         float g = exp(-dot(dv, dv) / (rr * rr));
         vec3 lit = vec3(0.0);
         for (int i = 0; i < 3; i++) {

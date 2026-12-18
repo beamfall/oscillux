@@ -73,9 +73,9 @@ float gyRingRot(float k, float spin) {
 float gyDepth(float k, float j, float n, VisualUniforms u) {
     float f = abs(fract((j + 0.5) / n) * 2.0 - 1.0);
     int bi = int(clamp(30.0 + f * 27.0 + k, 0.0, 63.0));
-    float b = mix(saturate(u.level), band(u, bi), 0.5);
+    float b = mix(saturate(u.level), band(u, bi), 0.78);
 
-    return 0.32 + 0.045 * saturate(u.level) + 0.015 * b + 0.07 * osCalmBeat(u);
+    return 0.27 + 0.061 * saturate(u.level) + 0.078 * b + 0.07 * osCalmBeat(u);
 
 }
 
@@ -216,7 +216,7 @@ vec3 gyEnv(vec3 rf, vec3 warm, vec3 cool) {
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
 
@@ -232,7 +232,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float orb = ph * 0.02;
     float yaw = 0.62 * sin(orb) + 0.18 * sin(orb * 0.43 + 1.0);
     float pitch = 0.22 * sin(orb * 0.71 + 0.6);
-    float dist = 3.5 - 0.4 * sin(orb * 0.37 + 2.0);
+    float dist = 3.89 - 0.24 * sin(orb * 0.37 + 2.0);
     vec3 ro = dist * vec3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
     float roll = osBank(u, 0.015);
     vec3 rd = osCamera(ro, vec3(0.0, 0.0, 0.0), roll, 1.55, p);

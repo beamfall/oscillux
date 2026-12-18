@@ -70,7 +70,7 @@ vec3 psPal(float t, VisualUniforms u) {
 
 vec2 psRotStep(vec2 v, vec2 s) { return vec2(v.x * s.x - v.y * s.y, v.y * s.x + v.x * s.y); }
 
-const int PS_SUB = 4; // fine steps per coarse chord near the trace
+const int PS_SUB = 5; // fine steps per coarse chord near the trace
 
 // Beam deflection for raw oscillator values q: the kick ring scales it, then
 // the figure is sized and tumbled; returns the screen position and the depth.
@@ -82,9 +82,8 @@ vec3 psDeflect(vec3 q, float ring, vec3 amp, vec2 cy, vec2 cx) {
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
-    float detail = osDetail(u);
     float tm = mod(u.time, 600.0);
 
     // ---- camera: a slow, eased drift across the tube face ----
@@ -95,7 +94,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float dist = 1.86 + 0.12 * sin(fd * 0.17);
     vec3 ro = vec3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist;
     vec3 ta = vec3(-0.22 * sin(yaw), -0.15 * sin(pitch), 0.0);
-    vec3 rd = osCamera(ro, ta, osBank(u, 0.01), 2.45, p);
+    vec3 rd = osCamera(ro, ta, osBank(u, 0.01), mix(1.88, 2.45, smoothstep(0.55, 1.16, u.resolution.x / u.resolution.y)), p);
 
     // ---- hit the phosphor plane (z = 0) and the glass above it ----
     float tz = rd.z < -1e-3 ? -ro.z / rd.z : 1e3;
@@ -172,8 +171,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float iFlash = 1.0 / (0.07 + 0.10 * build + 0.03 * u.level);
     float gK = 3.0 / mix(0.25, 1.4, pers);
 
-    // The trace is walked back from the write head in coarse chords (about
-    // six per period of the fastest axis). Far from a chord its glow is summed
+    // The trace is walked back from the write head in coarse chords (up to
+    // five per period of the fastest axis). Far from a chord its glow is summed
     // from the chord; near one, the chord is refined into PS_SUB fine steps,
     // walked forward again from its older end, for the sharp core; the two
     // are blended so no seam shows. Every per-step quantity is a recurrence.
@@ -192,7 +191,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // dark from its oldest end, so no two strokes dim in step.
         float fwA = 2.0 * (fig == 0 ? fract(bar) : 1.0 - fract(bar));
         float fMax = max(fq3.x, fq3.y);
-        int m = int(clamp(ceil(fMax * mix(6.0, 8.0, detail)), 14.0, 48.0));
+        int m = int(clamp(ceil(fMax * 5.0), 14.0, 48.0));
         float fm = float(m);
         float dc = 6.2831853 / fm, df = dc / float(PS_SUB);
         vec2 ax = vec2(cos(fq3.x * th + phx), sin(fq3.x * th + phx)), ay = vec2(cos(fq3.y * th), sin(fq3.y * th));
@@ -211,8 +210,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec2 rgsF = vec2(cos(dbpF * 25.13), sin(dbpF * 25.13));
         float dsF = 1.0 / (fm * float(PS_SUB));
         vec3 prevC = vec3(0.0);
+        // Do not refine the unpainted tail past the last live chord.
         for (int j = 0; j <= 48; j++) {
-            if (j > m) break;
+            if (j > m || float(j - 1) > fwA * fm) break;
             float s = float(j) / fm;
             vec3 pt = psDeflect(vec3(ax.y, ay.y, az.y), cenv * rg.y * ringAmp, amp, cy, cx);
             if (j == 0) {
@@ -226,7 +226,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
                 float mw = (0.85 + 0.15 * glow * inversesqrt(glowStep)) * saturate(fwA - sm) * sqrt(ab2);
                 float kw = 0.05 / (d2 + 0.05);
                 wAcc += kw * kw * mw;
-                float rf = (1.0 - smoothstep(0.022, 0.05, d2));
+                float rf = (1.0 - smoothstep(0.018, 0.03, d2));
                 if (rf < 1.0) {
                     float hk = hw2 / (d2 + hw2);
                     float w = hk * hk * mw * (1.0 - rf);
@@ -309,7 +309,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     core = max(mix(vec3(luma(core)), core, 1.3), 0.0);
     halo = max(mix(vec3(luma(halo)), halo, 1.3), 0.0);
     float cBeat = osCalmBeat(u);
-    float energy = 1.15 + 0.08 * u.level + 0.20 * cBeat;
+    float energy = 0.39 + 0.68 * smoothstep(0.0, 0.53, u.level) + 0.14 * bandAt(u, 0.21) + 0.20 * cBeat;
 
     // a faint aperture grille that only shows where the phosphor is lit
     vec2 mg = sp * vec2(260.0, 150.0);

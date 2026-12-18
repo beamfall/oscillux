@@ -102,7 +102,7 @@ vec4 cyPose(float s) {
 vec3 cyPal(float t, VisualUniforms u) { return osPalCalm(t, 31, u); }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float t = mod(u.time, 600.0);
     float detail = osDetail(u);
@@ -125,9 +125,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     S.mA = cyMode(sec - 1.0, u.param0, t, kick);
     S.mB = cyMode(sec, u.param0, t, kick);
     S.e = smoothstep(0.04, 0.7, ph8);
-    S.wA = mix(0.022, 0.16, smoothstep(0.0, 0.45, ph8)) + 0.004 * u.bassImpact;
-    S.wB = mix(0.16, 0.024, smoothstep(0.1, 0.8, ph8)) + 0.004 * u.bassImpact;
-    S.amt = mix(0.55, 1.35, u.param1);
+    S.wA = mix(0.022, 0.16, smoothstep(0.0, 0.45, ph8)) + 0.007 * u.bassImpact + 0.004 * u.treble;
+    S.wB = mix(0.16, 0.024, smoothstep(0.1, 0.8, ph8)) + 0.007 * u.bassImpact + 0.004 * u.treble;
+    S.amt = mix(0.55, 1.35, u.param1) * (0.89 + 0.21 * u.mid);
     // the haze swells and fades inside the section, so it never steps at the cut
     S.haze = (0.025 + 0.04 * smoothstep(0.0, 0.2, ph8) * (1.0 - smoothstep(0.2, 0.8, ph8))) * mix(0.6, 1.3, u.param1);
 
@@ -136,6 +136,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // out and the new one has not yet formed; any camera move slides the whole
     // field of fine grains at once
     vec4 pose = cyPose(shot);
+    // Keep the near corner in view even in the two oblique close-ups.
+    pose.y = max(3.1, pose.y + 1.14);
+    pose.w *= 0.38;
     float az = pose.z;
     vec3 ta = vec3(pose.w, -0.05, 0.6 * pose.w);
     vec3 ro = ta + pose.y * vec3(cos(pose.x) * sin(az), sin(pose.x), cos(pose.x) * cos(az));

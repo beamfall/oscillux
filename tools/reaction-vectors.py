@@ -16,6 +16,7 @@ import math
 import os
 import struct
 import sys
+from decimal import Context, Decimal
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 VECTORS = os.path.join(ROOT, "conformance", "reaction", "vectors.json")
@@ -29,6 +30,16 @@ MAX_BPB = 16
 LATENCY = {1: (10.6, 16.0), 2: (7.7, 13.3), 3: (7.7, 13.3), 4: (7.7, 13.3)}
 TOLERANCE = 1e-12
 HOP_MS = 512 / 48
+
+
+# Host libm implementations can round exp one binary64 step apart. The oracle
+# is compared byte for byte, so evaluate the exact binary input with guard
+# digits and round back to binary64 only at the boundary of this operation.
+_EXP_CONTEXT = Context(prec=48)
+
+
+def model_exp(x):
+    return float(Decimal.from_float(x).exp(context=_EXP_CONTEXT))
 
 
 def default_config():
@@ -148,7 +159,7 @@ class Model:
     def level(peak, t, release):
         value, _, start = peak
         if start is not None and t > start:
-            return value * math.exp(-(t - start) / release)
+            return value * model_exp(-(t - start) / release)
         return value
 
     def transient(self, hop, t):
@@ -295,10 +306,10 @@ class Model:
             if reanchor and absolute:
                 f[5] = r.per_ms()
                 f[1] += math.floor(reference - (f[1] + dt * f[5]) + 0.5)
-            f[5] += (r.per_ms() - f[5]) * (1.0 - math.exp(-dt / 1000.0))
+            f[5] += (r.per_ms() - f[5]) * (1.0 - model_exp(-dt / 1000.0))
             err = wrap(reference - (f[1] + dt * f[5]))
             target = min(max(err / (500.0 * f[5]), -0.15), 0.15) if f[5] > 0 else 0.0
-            f[6] += (target - f[6]) * (1.0 - math.exp(-dt / 250.0))
+            f[6] += (target - f[6]) * (1.0 - model_exp(-dt / 250.0))
             nxt = f[1] + dt * f[5] * (1.0 + f[6])
             snapped = reference + math.floor(nxt - reference + 0.5)
             if abs(nxt - snapped) < 1e-9 and snapped >= f[1]:
@@ -315,9 +326,9 @@ class Model:
         phase = frac(f[1])
         per_ms = f[5] * (1.0 + f[6])
         if per_ms > 0:
-            decay = math.exp(-(phase / per_ms) / self.c["pulse_decay_ms"])
+            decay = model_exp(-(phase / per_ms) / self.c["pulse_decay_ms"])
             x = ((1.0 - phase) / per_ms) / self.c["pulse_rise_ms"]
-            rise = math.exp(-(x * x))
+            rise = model_exp(-(x * x))
         else:
             decay, rise = 0.0, 0.0
         next_down = (f[2] + 1) % bpb == 0

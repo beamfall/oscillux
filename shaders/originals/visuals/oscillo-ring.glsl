@@ -271,6 +271,7 @@ vec3 orOrb(vec2 p, vec2 stretch, float wAdd, float mirror, int iters, OrCam cam,
             float coc = abs(rd3.z - S.zc) * 0.008 + wAdd;
             float w = sqrt(S.pix * S.pix + coc * coc);
             float d = rd3.x;
+            if (d > max(0.05 + 3.0 * coc, 4.5 * w)) continue;
             float tinyRing = min(1.0, (2.0 / 270.0) / max(S.pix, 1e-4));
             float core = exp(-d * d / (w * w)) * min(1.0, 1.4 * S.pix / w) * tinyRing;
             // windowed, so the culls never show as edges against the haze
@@ -394,6 +395,7 @@ vec3 orStickAt(vec2 p, vec2 stretch, float wAdd, float mirror, OrCam cam, OrSt S
     float across = dot(dv, vec2(-tn.y, tn.x));
     // a guess that has not settled onto the stroke shows nothing
     float settled = (1.0 - smoothstep(2.5, 4.0, abs(dot(dv, tn)) / (hwMax + 3.0 * S.pix)));
+    if (settled <= 0.0) return vec3(0.0);
     // the trail behind the head, one turn long
     float sm = mod(s, OR_TAU);
     float dth = mod(orStickHead(S, j) - sm, OR_TAU);
@@ -430,6 +432,25 @@ vec3 orRibbon(vec2 p, vec2 stretch, float wAdd, float mirror, OrCam cam, OrSt S,
     float ext = cam.f * length(r.A) * 1.6 / max(c3.z - length(r.A), 0.6) + 0.2;
     vec2 qc = p - c3.xy;
     if (dot(qc, qc) > ext * ext) return vec3(0.0);
+    // Bound the projected ellipse in each screen axis. Multiply through
+    // by depth so the test also covers the near side of the tilted ring.
+    vec3 ax = cam.f * cam.rt - p.x * cam.fw;
+    vec3 ay = cam.f * cam.cu - p.y * cam.fw;
+    vec2 rowX = vec2(dot(ax, r.A), dot(ax, r.B));
+    vec2 rowY = vec2(dot(ay, r.A), dot(ay, r.B));
+    float scale = 1.0 + 0.45 * S.wob;
+    float margin = 0.298 * cam.f * S.R + 0.012 * (c3.z + scale * length(r.A));
+    if (any(greaterThan(abs(qc) * c3.z, scale * vec2(length(rowX), length(rowY)) + margin / stretch))) return vec3(0.0);
+    // Invert the projected axes up to a determinant. The inverse maps the
+    // ribbon back to an annulus. Bound its screen-space halo by the Frobenius
+    // norm, so even an edge-on orbit needs no division by a small determinant.
+    rowX *= stretch.x;
+    rowY *= stretch.y;
+    float det = abs(rowX.x * rowY.y - rowY.x * rowX.y);
+    vec2 uv0 = qc * stretch * c3.z;
+    float radius = length(uv0.x * rowY - uv0.y * rowX);
+    float width = margin * sqrt(dot(rowX, rowX) + dot(rowY, rowY));
+    if (abs(radius - det) > det * (scale - 1.0) + width) return vec3(0.0);
     vec3 rd = normalize(p.x * cam.rt + p.y * cam.cu + cam.f * cam.fw);
     vec3 nP = cross(r.A, r.B);
     float dn = dot(rd, nP);
@@ -523,7 +544,7 @@ vec3 orBokeh(vec3 rd, float yScale, OrPal P, float t, float lift) {
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
     float t = mod(u.time, 600.0);
@@ -535,17 +556,17 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // the trace shapes follow the smoothed level and only a little of each
     // band, so painted rings breathe with the music instead of twitching
     float lv = saturate(u.level);
-    for (int i = 0; i < 8; i++) S.sb[i] = 0.24 + 0.12 * lv + 0.02 * bandAt(u, (float(i) + 0.5) / 8.0);
+    for (int i = 0; i < 8; i++) S.sb[i] = 0.20 + 0.10 * lv + 0.11 * bandAt(u, (float(i) + 0.5) / 8.0);
 
     // ---- camera: a slow circle round the orb, low over the floor ----
     vec2 fl = osFlight(u, 0.35, -0.14);
     float s = fl.x;
     float yaw = 0.6 * sin(s * 0.041) + 0.25 * sin(s * 0.017 + 1.0);
-    float camR = 3.0 + 0.3 * sin(s * 0.057 + 0.7);
+    float camR = 3.27 + 0.22 * sin(s * 0.057 + 0.7);
     vec3 ro = vec3(camR * sin(yaw), 0.48 + 0.12 * sin(s * 0.049 + 2.0), -camR * cos(yaw));
-    float R = mix(0.95, 1.35, u.param0);
+    float R = mix(0.95, 1.35, u.param0) * (0.93 + 0.024 * u.bass);
     vec3 O = vec3(0.0, 1.45, 0.0);
-    vec3 ta = vec3(0.0, 0.95, 0.0);
+    vec3 ta = vec3(0.0, 1.21, 0.0);
     float roll = osBank(u, 0.01);
     OrCam cam;
     cam.ro = ro;
@@ -561,7 +582,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float bph = saturate(u.beatPhase);
     float kick = osCalmBeat(u);
     float warmBeat = mod(floor(u.beatCount), 2.0) < 0.5 ? 1.0 : 0.0;
-    S.n = osSteps(7.0, 12.0, detail);
+    S.n = osSteps(5.0, 12.0, detail);
     S.nR = float(S.n);
     S.bc = bc;
     S.head = fract(bc / OR_CYC) * S.nR;   // one full figure every twelve beats

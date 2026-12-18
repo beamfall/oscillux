@@ -175,7 +175,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float yaw = 0.20 * sin(s * 0.19) + 0.07 * sin(s * 0.071 + 1.3);
     float pitch = 0.10 * sin(s * 0.13 + 0.4);
     float dist = 3.7 + 0.5 * sin(s * 0.087 + 2.0);
-    vec3 ta = vec3(0.35 * sin(s * 0.053), 0.15 + 0.15 * sin(s * 0.061), 0.0);
+    vec3 ta = vec3(0.21 * sin(s * 0.053), 0.15 + 0.15 * sin(s * 0.061), 0.0);
     vec3 ro = ta + dist * vec3(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch));
     float fov = 1.55;
     vec3 rd = osCamera(ro, ta, 0.0, fov, p);
@@ -195,9 +195,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float bph = saturate(u.beatPhase);
     float cBeat = osCalmBeat(u);
     float warmBeat = mod(floor(u.beatCount), 2.0) < 0.5 ? 1.0 : 0.0;
-    float bloomR = mix(1.3, 2.0, u.param0) * (0.99 + 0.01 * u.level + 0.02 * cBeat);
+    float bloomR = mix(1.3, 2.0, u.param0) * (0.94 + 0.063 * u.mid + 0.02 * cBeat);
     float tiltGain = mix(0.25, 0.6, u.param1) * (1.0 + 0.06 * cBeat);
-    float flutter = mix(0.3, 1.6, u.param2) * (0.8 + 0.03 * u.level);
+    float flutter = mix(0.3, 1.6, u.param2) * (0.57 + 0.14 * u.level + 0.32 * u.treble);
     // the beat's colour wave: a ring rolling out of the heart that recolours
     // the discs it crosses in the beat's accent without brightening them
     float ringR = 0.2 + bph * 3.6;

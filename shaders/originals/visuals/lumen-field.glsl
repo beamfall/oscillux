@@ -299,7 +299,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec3 rd = osCamera(ro, ta, roll, fov, p);
     float pix = 2.0 / (u.resolution.y * fov);
 
-    int rows = osSteps(4.0, 8.0, detail);
+    int rows = osSteps(3.0, 8.0, detail);
     float reach = float(rows) * sp;
     float fogK = 0.07;
     // the spectrum, read once
@@ -355,7 +355,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         vec3 rr = reflect(rd, rn);
         rr.y = abs(rr.y);
         float fres = 0.3 + 0.7 * pow(1.0 - saturate(-rd.y), 5.0);
-        int rrows = osSteps(2.0, 4.0, detail);
+        int rrows = osSteps(2.0, 3.0, detail);
         vec3 refl = lfField(fp, rr, 60.0, pix, 0.004, rrows, sp, sway, tw, bloom * 1.3, fogK, wv, hs, B, u);
         refl += lfSky(rr, ro.z, tw, 0.0, rush, bass, bph, sk, B) * 0.6;
         col = refl * fres * 0.85;

@@ -20,10 +20,10 @@
 // palette tour never swells the light across the frame.
 // param0 = Flow ; param1 = Color Spread ; param2 = Veins
 
-// The palette read: the visual's own palette (8) with no beat or spectral
+// The palette read: the visual's own palette (9) with no beat or spectral
 // nudge and no palette tour, so the host's vivid tour never swells the light;
 // a host's manifest palette still replaces it. The fog tint is rebuilt on it.
-vec3 blPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 8, u); }
+vec3 blPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 9, u); }
 vec3 blPalSteadyFog(float t, VisualUniforms u) {
     vec3 c = blPalSteady(t, u);
     return mix(vec3(luma(c) * 0.62), c, 0.42);
@@ -147,7 +147,7 @@ vec3 blSource(vec2 p, VisualUniforms u, float T, float spread, float detail, flo
     float fore = 0.84 + 0.16 * cos(0.13 * T);
     vec2 fp = p + ax * dot(p, ax) * (1.0 / fore - 1.0);
     float r = length(fp);
-    float open = 0.68 + 0.08 * sin(T * 0.12) + 0.015 * u.level + 0.03 * u.beat;
+    float open = 0.58 + 0.07 * sin(T * 0.12) + 0.15 * u.mid + 0.09 * u.level + 0.024 * osCalmBeat(u);
 
 
     // cool night sky: a veil of the palette's far end, slow and structured
@@ -206,7 +206,7 @@ vec3 blSource(vec2 p, VisualUniforms u, float T, float spread, float detail, flo
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
-    vec2 p = centered(uv, u.resolution);
+    vec2 p = centered(uv, u.resolution) * mix(1.0, 1.22, smoothstep(1.0, 1.9, u.resolution.y / u.resolution.x));
     p.y = -p.y;
     float detail = osDetail(u);
     // every drift and spin runs on a slowed clock
@@ -244,7 +244,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float z = 1.0 - t;
         float dist = 0.08 + 2.6 * z;
         float dens = 1.9 * dist;
-        float spin = lid * 1.71 + 0.02 * T + 0.3 * t * t;
+        float spin = lid * 1.71 + 0.02 * T + (0.27 + 0.10 * u.treble) * t * t;
         mat2 rm = rot2(spin);
         vec2 sp = p - c * z;
         vec2 q = rm * sp * dens + vec2(lid * 0.37, lid * 0.61);

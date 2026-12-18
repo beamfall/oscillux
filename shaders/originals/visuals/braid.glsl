@@ -116,9 +116,9 @@ vec3 bdGroupColor(float g, VisualUniforms u, BdPalette P) {
 }
 
 float bdGroupLevel(float g, VisualUniforms u) {
-    if (g < 0.5) return saturate(0.6 * u.level + 0.35 * bandRange(u, 0, 6));
-    if (g < 1.5) return saturate(0.6 * u.level + 0.35 * bandRange(u, 10, 28));
-    return saturate(0.6 * u.level + 0.35 * bandRange(u, 30, 60) + 0.05 * u.onset);
+    if (g < 0.5) return saturate(0.39 * u.level + 0.56 * bandRange(u, 0, 6));
+    if (g < 1.5) return saturate(0.39 * u.level + 0.56 * bandRange(u, 10, 28));
+    return saturate(0.39 * u.level + 0.56 * bandRange(u, 30, 60) + 0.05 * u.onset);
 }
 
 vec3 osBody(vec2 uv, VisualUniforms u) {
@@ -126,7 +126,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     p.y = -p.y;
     float detail = osDetail(u);
 
-    float k = mix(0.1, 0.3, u.param0);
+    float k = mix(0.1, 0.3, u.param0) * (0.96 + 0.07 * u.bass);
     float heat = mix(0.6, 1.8, u.param1);
     float sparkAmt = mix(0.2, 1.6, u.param2);
 
@@ -148,7 +148,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float barPh = fract(bar / 4.0);
     float sRun = saturate(barPh * 1.6);
     float surgeZ = z - 1.0 + 30.0 * (1.0 - sRun * (2.0 - sRun));
-    float surgeAmp = smoothstep(0.0, 0.06, barPh) * (1.0 - smoothstep(0.5, 0.78, barPh)) * (0.5 + 0.2 * rush + 0.2 * u.level);
+    float surgeAmp = smoothstep(0.0, 0.06, barPh) * (1.0 - smoothstep(0.5, 0.78, barPh)) * (0.23 + 0.2 * rush + 0.46 * u.level);
 
     vec3 ro = vec3(bdPath(z), z);
     vec3 ta = vec3(bdPath(z + 6.0), z + 6.0);
