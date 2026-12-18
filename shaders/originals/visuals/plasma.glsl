@@ -255,10 +255,10 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     col += mix(ion, hot, 0.5) * glint * treble * 0.15 * filGain * (0.6 + 0.8 * nh);
 
     // Faint ion haze in the voids so silence is never dead black.
-    col += ion * 0.003 * (1.0 - dens) * (1.0 - shadow);
+    col += ion * (0.006 + 0.026 * level) * (1.0 - dens) * (1.0 - shadow) * (0.4 + 0.6 * grain);
 
     // Calm-but-alive in silence, gentle lift with level.
-    col *= 0.85 + 0.25 * level;
+    col *= 0.82 + 0.12 * level;
 
     return col; // LINEAR HDR — post chain tonemaps
 }

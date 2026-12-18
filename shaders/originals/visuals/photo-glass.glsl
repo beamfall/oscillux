@@ -18,7 +18,7 @@
 // seconds, which swells the light across the frame, so this visual keeps its
 // own colours there (as the calm visuals do); a host's manifest palette still
 // replaces them. The fog and peak roles read the same steady palette.
-vec3 pglPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 31, u); }
+vec3 pglPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 25, u); }
 vec3 pglPalSteadyFog(float t, VisualUniforms u) {
     vec3 c = pglPalSteady(t, u);
     return mix(vec3(luma(c) * 0.62), c, 0.42);

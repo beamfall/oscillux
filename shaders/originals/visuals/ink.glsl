@@ -103,7 +103,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float detail = osDetail(u);
     float t = mod(u.time, 600.0);
     float flow = mix(0.45, 1.70, u.param0);
-    float budget = mix(0.55, 1.90, u.param1) * 0.8;
+    float budget = mix(0.55, 1.90, u.param1) * 1.1;
     float buoy = mix(0.25, 1.30, u.param2);
     float step60 = clamp(u.dt * 60.0, 0.25, 3.0);
     if (u.dt <= 0.0) step60 = 1.0;
@@ -147,7 +147,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // above, a deeper body below, so the advected sheets keep their form
         float lit = 0.55 + 0.75 * saturate(0.5 - d.y * 9.0 - d.x * 3.0) + 0.35 * exp(-dot(d + vec2(0.012, 0.03), d + vec2(0.012, 0.03)) / 0.0008);
         vec3 pc = mix(mix(warmB, warmA, hb), palVisual(0.985, u), hero * 0.6);
-        dye += pc * g * lit * (1.0 + 0.2 * hero) * 0.8 * (0.045 + 0.045 * u.level)
+        dye += pc * g * lit * (1.0 + 0.2 * hero) * 0.8 * (0.052 + 0.052 * u.level)
              * smoothstep(0.0, 0.8, age) * (1.0 - smoothstep(0.9, 1.8, age)) * budget * 0.7 * grain;
     }
 
@@ -170,7 +170,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         // cool pens (red-coral on the default palette)
         vec3 dc = j == 0 ? palVisual(0.975 + 0.02 * h.y, u)
                          : palVisual(0.05 + 0.2 * u.spectralCentroid + h.y * 0.08, u);
-        dye += dc * g * (exp(-kAge * 4.0) * 0.65 * u.beat + smoothstep(0.0, 0.5, kAge) * (1.0 - kAge)) * (0.015 + 0.02 * u.level) * budget * 0.5 * grain;
+        dye += dc * g * (exp(-kAge * 4.0) * 1.35 * u.beat + smoothstep(0.0, 0.5, kAge) * (1.0 - kAge)) * (0.015 + 0.02 * u.level) * budget * 0.5 * grain;
     }
 
     // treble pens: a second, cool ink in thin drawn wisps
@@ -223,8 +223,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     vec2 wp = uv * asp;
     float sh = vnoise(vec2((wp.x + wp.y * 0.35) * 7.0 + t * 0.06, t * 0.05));
     sh = sh * sh * sh * (1.0 - uv.y) * (1.0 - uv.y);
-    vec3 deep = palVisual(0.5, u);
-    vec3 water = deep * (0.010 + 0.012 * (1.0 - uv.y)) + palRoleFog(0.55, u) * sh * 0.08 * (0.8 + 0.1 * u.level + 0.35 * u.beat);
+    // Use a coloured floor in thin regions without increasing the feedback gain.
+    vec3 deep = mix(palVisual(0.5, u), vec3(0.05, 0.35, 0.62), 0.28);
+    vec3 water = deep * (0.022 + 0.024 * (1.0 - uv.y)) + palRoleFog(0.55, u) * sh * 0.08 * (0.8 + 0.1 * u.level + 0.35 * u.beat);
     // light the ink, keep the water behind mostly out of the caustics, and
     // float the motes in front; the next frame removes the light and motes
     float light = inkLight(uv, asp, t);

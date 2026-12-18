@@ -17,7 +17,7 @@
 // seconds, which swells the light across the frame, so this visual keeps its
 // own colours there (as the calm visuals do); a host's manifest palette still
 // replaces them. The fog and peak roles read the same steady palette.
-vec3 vyPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 30, u); }
+vec3 vyPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 15, u); }
 vec3 vyPalSteadyFog(float t, VisualUniforms u) {
     vec3 c = vyPalSteady(t, u);
     return mix(vec3(luma(c) * 0.62), c, 0.42);
@@ -310,14 +310,14 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float ar = exp(-trr * trr * expo * 0.3);
             float af = exp(-tf * tf * expo * 0.8);
             float akw = exp(-tk * tk * 40.0);   // wide faint halo around the key streak
-            float specMul = (1.0 - polish) * loud * (0.78 + 0.22 * micro);
+            float specMul = 0.52 * (1.0 - polish) * loud * (0.78 + 0.22 * micro);
             // grating colour: hue walks with the offset from the streak's core
             vec3 kc = vyPal(P, 0.62 + 0.3 * clamp(tk * 8.0, -1.0, 1.0));
             kc = mix(kc, vec3(1.0, 0.94, 0.88), ak * ak * 0.6);
             kc = mix(kc, atLuma(teal, max(luma(kc), 1e-4)), 0.35 * bSw);
             vec3 rc = vyPal(P, 0.2 + 0.12 * fBin);
             // the key light swells softly on each beat
-            float kick = 1.2 + 0.75 * bSw;
+            float kick = 1.2 + 0.42 * bSw;
             col = kc * (ak * 1.2 + akw * 0.06) * specMul * (1.2 + 1.0 * lvl) * level * kick;
             col += rc * ar * specMul * (0.8 + 0.8 * lvl) * level;
             col += teal * ao * specMul * (0.8 + 0.3 * u.level + 0.5 * lvl) * level;
@@ -444,7 +444,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         col += vec3(1.0, 0.9, 0.8) * m * (0.2 + 0.2 * u.level);
     }
 
-    return col; // LINEAR HDR — post chain tonemaps
+    return col / (1.0 + 0.85 * luma(col)); // LINEAR HDR — post chain tonemaps
 }
 
 // Reds stay off saturated red through the vivid present (common.glsl).

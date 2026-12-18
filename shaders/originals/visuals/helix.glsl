@@ -362,7 +362,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
         float fadeM = smoothstep(0.0, 2.0, tp) * exp(-tp * 0.06);
         col += mc * (disk * 0.6 + ringE * 0.6) * fadeM * (0.08 + 0.05 * saturate(u.level)) / (1.0 + 5.0 * rad);
     }
-    return col; // LINEAR HDR — post chain tonemaps
+    return col * 0.66; // LINEAR HDR — post chain tonemaps
 }
 
 // Reds stay off saturated red through the vivid present (common.glsl).

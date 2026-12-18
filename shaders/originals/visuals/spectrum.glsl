@@ -18,10 +18,10 @@
 // palette tour never swells the light across the frame.
 // param0 = Perspective ; param1 = Column Glass ; param2 = Reflection
 
-// The palette read: the visual's own palette (23) with no beat or spectral
+// The palette read: the visual's own palette (13) with no beat or spectral
 // nudge and no palette tour, so the host's vivid tour never swells the light;
 // a host's manifest palette still replaces it. The fog tint is rebuilt on it.
-vec3 spPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 23, u); }
+vec3 spPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 13, u); }
 vec3 spPalSteadyFog(float t, VisualUniforms u) {
     vec3 c = spPalSteady(t, u);
     return mix(vec3(luma(c) * 0.62), c, 0.42);

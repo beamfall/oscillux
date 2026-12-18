@@ -22,7 +22,7 @@
 // seconds, which swells the light across the frame, so this visual keeps its
 // own colours there (as the calm visuals do); a host's manifest palette still
 // replaces them.
-vec3 ltPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 31, u); }
+vec3 ltPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 13, u); }
 
 const float LA_C = 8.0;
 const float LA_FOCUS = 30.0;
@@ -297,7 +297,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     float fog = 1.0 - exp(-hit * 0.05);
     col = mix(col, fogCol, fog);
     col += glow;
-    return max(col, vec3(0.0));
+    return max(col, vec3(0.0)) * 0.78;
 }
 
 // Reds stay off saturated red through the vivid present (common.glsl).

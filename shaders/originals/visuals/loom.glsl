@@ -15,10 +15,10 @@
 // palette tour never swells the light across the frame.
 // param0 = Weave Density ; param1 = Flight Speed ; param2 = Ripple
 
-// The palette read: the visual's own palette (3) with no beat or spectral
+// The palette read: the visual's own palette (25) with no beat or spectral
 // nudge and no palette tour, so the host's vivid tour never swells the light;
 // a host's manifest palette still replaces it. The fog tint is rebuilt on it.
-vec3 lmPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 3, u); }
+vec3 lmPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 25, u); }
 vec3 lmPalSteadyFog(float t, VisualUniforms u) {
     vec3 c = lmPalSteady(t, u);
     return mix(vec3(luma(c) * 0.62), c, 0.42);

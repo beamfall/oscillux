@@ -23,10 +23,10 @@
 // param0 = Thickness (LED size) ; param1 = Trail Length (how far the sheet
 // reaches back) ; param2 = Trace Stack (how many rows fly)
 
-// The palette read: the visual's own palette (5) with no beat or spectral
+// The palette read: the visual's own palette (25) with no beat or spectral
 // nudge and no palette tour, so the host's vivid tour never swells the light;
 // a host's manifest palette still replaces it. The fog tint is rebuilt on it.
-vec3 wvPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 5, u); }
+vec3 wvPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 25, u); }
 vec3 wvPalSteadyFog(float t, VisualUniforms u) {
     vec3 c = wvPalSteady(t, u);
     return mix(vec3(luma(c) * 0.62), c, 0.42);
@@ -201,7 +201,8 @@ vec3 wvDrones(WvShow S, WvPalette P, VisualUniforms u, vec3 ro, vec3 rd, float p
             acc += c * I * (exp(-a2 / (sg * sg)) * 1.6 + exp(-a2 * 0.03) * 0.045);
         }
     }
-    return acc;
+    // Roll off overlapping lights together to keep the hue of the swarm.
+    return 0.52 * acc / (1.0 + 0.86 * luma(acc));
 }
 
 // The far shore: a low skyline in sodium light under its own glow, seen from

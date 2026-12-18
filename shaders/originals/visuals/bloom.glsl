@@ -20,10 +20,10 @@
 // palette tour never swells the light across the frame.
 // param0 = Flow ; param1 = Color Spread ; param2 = Veins
 
-// The palette read: the visual's own palette (8) with no beat or spectral
+// The palette read: the visual's own palette (9) with no beat or spectral
 // nudge and no palette tour, so the host's vivid tour never swells the light;
 // a host's manifest palette still replaces it. The fog tint is rebuilt on it.
-vec3 blPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 8, u); }
+vec3 blPalSteady(float t, VisualUniforms u) { return osPalCalm(t, 9, u); }
 vec3 blPalSteadyFog(float t, VisualUniforms u) {
     vec3 c = blPalSteady(t, u);
     return mix(vec3(luma(c) * 0.62), c, 0.42);

@@ -353,6 +353,7 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
     // keep the deepest reds just off pure saturated red, so the crimson shards
     // can change without a red flash: after the filmic tonemap green plus blue
     // stay at least 0.28 of red (the toe crushes them, so lift them through it)
+    col *= 0.80;
     vec3 tmc = plFilmic(col);
     float lift = max(0.28 * tmc.r - tmc.g - tmc.b, 0.0) * 0.5;
     if (lift > 0.0) {

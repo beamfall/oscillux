@@ -313,9 +313,9 @@
       "imageInput": false,
       "header": "// Bloom: a storm of backlit petals streaming from a giant flower of light toward the camera.",
       "palette": [
-        8,
+        9,
         0,
-        8,
+        9,
         0
       ],
       "params": [
@@ -374,9 +374,9 @@
       "imageInput": false,
       "header": "// Braid: A flight down the inside of a woven sleeve of satin cords over black, a warm family and its cool cyan complement braiding over and under around the camera and trading the lead every four beats; light packets race along the fibres and each beat sends a cyan hoop down the tunnel.",
       "palette": [
-        4,
+        15,
         0,
-        4,
+        15,
         0
       ],
       "params": [
@@ -435,9 +435,9 @@
       "imageInput": false,
       "header": "// Chrome: Liquid-chrome bodies merging over a neon glass floor in a lit studio, mirroring the rig, the floor and each other.",
       "palette": [
-        8,
+        13,
         0,
-        8,
+        13,
         0
       ],
       "params": [
@@ -802,9 +802,9 @@
       "imageInput": false,
       "header": "// Disco Floor: Neon-edged dancers sway their hips out on every beat and change moves every eight on an LED floor that changes colour, under a mirror ball that throws its spots across the room and moving heads that sweep coloured beams through the haze.",
       "palette": [
-        8,
+        3,
         0,
-        8,
+        3,
         0
       ],
       "params": [
@@ -1163,9 +1163,9 @@
       "imageInput": true,
       "header": "// Drift: Liquid-glass droplets drift over a crisp caustic pool in the dark, magnifying and splitting its light nets; a ripple ring runs out every bar; artwork becomes a low-frequency tint.",
       "palette": [
-        8,
+        9,
         0,
-        8,
+        9,
         0
       ],
       "params": [
@@ -1468,9 +1468,9 @@
       "imageInput": false,
       "header": "// Helix: A flight down an avenue of double helices drawn in light over black, cyan and magenta backbones strung with beads and base-pair rungs that play the spectrum; each beat a wave of orange light runs down the helices, and streaks fly out of the vanishing point as the flight surges.",
       "palette": [
-        3,
+        15,
         0,
-        3,
+        15,
         0
       ],
       "params": [
@@ -1651,9 +1651,9 @@
       "imageInput": false,
       "header": "// Kaleidoscope: a mirror tube of tumbling 3D glass pieces, flowing toward you.",
       "palette": [
-        19,
+        24,
         0,
-        19,
+        24,
         0
       ],
       "params": [
@@ -1773,9 +1773,9 @@
       "imageInput": false,
       "header": "// Lattice: a flight through an endless braced crystal lattice where nested cymatic shells of prismatic light ripple through the struts.",
       "palette": [
-        31,
+        13,
         0,
-        31,
+        13,
         0
       ],
       "params": [
@@ -1958,9 +1958,9 @@
       "imageInput": false,
       "header": "// Loom: A night glide down an endless loom: spectrum-lit warp threads rise through the shed to a fog-bright vanishing point, the shuttle lays hot weft that cools into twill, and heddle-wire bays along both sides glow as level meters.",
       "palette": [
-        3,
+        25,
         0,
-        3,
+        25,
         0
       ],
       "params": [
@@ -2697,9 +2697,9 @@
       "imageInput": true,
       "header": "// Photo Glass: Glass towers rise with the spectrum on a black mirror floor, refracting the photo behind them with prismatic fringes.",
       "palette": [
-        31,
+        25,
         0,
-        31,
+        25,
         0
       ],
       "params": [
@@ -2759,9 +2759,9 @@
       "imageInput": true,
       "header": "// Photo Lens: The photo folded into kaleidoscope shards inside a faceted crystal lens, with spectral dispersion, bokeh and glints.",
       "palette": [
-        11,
+        9,
         0,
-        11,
+        9,
         0
       ],
       "params": [
@@ -3187,9 +3187,9 @@
       "imageInput": false,
       "header": "// Prism Room: a slow drift through a triangular mirror room that repeats as a receding kaleidoscope lattice, where a white beam strikes a glass prism and fans into a spectrum across walls of light bars.",
       "palette": [
-        6,
+        15,
         0,
-        6,
+        15,
         0
       ],
       "params": [
@@ -3309,9 +3309,9 @@
       "imageInput": false,
       "header": "// Rain: A rain-soaked neon street at night: spectrum tubes, mirror puddles, splashing drops.",
       "palette": [
-        3,
+        9,
         0,
-        3,
+        9,
         0
       ],
       "params": [
@@ -3676,9 +3676,9 @@
       "imageInput": false,
       "header": "// Spectrum: A spectrum analyser as an endless row of glossy emissive glass columns on a mirror floor, backlit through haze, with floating peak caps, tracked by a slow camera.",
       "palette": [
-        23,
+        13,
         0,
-        23,
+        13,
         0
       ],
       "params": [
@@ -4043,9 +4043,9 @@
       "imageInput": false,
       "header": "// Vinyl: Macro shot of a spinning record; spectrum-lit groove sheen, a beat light sweep and a sparking stylus over studio bokeh.",
       "palette": [
-        30,
+        15,
         0,
-        30,
+        15,
         0
       ],
       "params": [
@@ -4289,9 +4289,9 @@
       "imageInput": false,
       "header": "// Waveform: A night drone light show over a city lake: a thousand drones draw the live waveform in rows of LEDs, re-forming every eight beats from a receding sheet of traces to a rolling tube to a wall of spectrum bars, mirrored as streaks in the rippled water under a sodium-lit skyline.",
       "palette": [
-        5,
+        25,
         0,
-        5,
+        25,
         0
       ],
       "params": [
