@@ -434,7 +434,7 @@ After changing the wrapper or the example set, run
 |---|---|
 | glslangValidator | 16.6.0 |
 | SPIRV-Cross | build timestamp 2026-07-06T12:43:32 (Homebrew 1.4.357.0) |
-| Playwright | 1.61.1 (`tools/shader/package-lock.json`) |
+| Playwright | 1.66.1 (`tools/shader/package-lock.json`) |
 
 `verify.mjs` refuses to run on other compiler versions; `emit.mjs --msl` warns and
 continues, and the header it writes then names a version that was not used.
