@@ -1,0 +1,63 @@
+{
+  "artifacts": [
+    {
+      "file": "oscillux-cdg-render.wasm",
+      "sha256": "950c176b5762ceb962abf31986e558470628090d58b05c8bc9ec03f194082a1d",
+      "sizeBytes": 158865
+    },
+    {
+      "file": "oscillux-wasm.tgz",
+      "sha256": "4d9abd552f49d6996a8b9b12a5efd9f5f86de37d90e7bf725b7d4597e47aacd5",
+      "sizeBytes": 267823
+    },
+    {
+      "file": "oscillux-xcframework.zip",
+      "sha256": "9220ba5bffafb6350f949a9cc8dd046f76cbe0417368487c53cc2449366635ef",
+      "sizeBytes": 26039009
+    },
+    {
+      "file": "oscillux.aar",
+      "sha256": "65810362b8e0a0d4aeb3a7b6af05244e80d62b00123d0299879346061ca3fbd4",
+      "sizeBytes": 830755
+    }
+  ],
+  "build": {
+    "appleSdks": {
+      "appletvos": "18.5",
+      "appletvsimulator": "18.5",
+      "iphoneos": "18.5",
+      "iphonesimulator": "18.5",
+      "macosx": "15.5"
+    },
+    "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+    "host": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+    "javac": "javac 21.0.13.1",
+    "ndk": "Pkg.Desc = Android NDK\nPkg.Revision = 28.2.13676358\nPkg.BaseRevision = 28.2.13676358\nPkg.ReleaseName = r28c",
+    "python": "3.15.3 (main, Dec  8 2026, 12:07:03) [Clang 17.0.0 (clang-1700.6.4.2)]",
+    "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+    "sourceDirty": false,
+    "sourceRevision": "86f773d54e891e443b81e84149a3b058bdd491a5",
+    "wasmBindgen": "wasm-bindgen 0.2.130",
+    "xcode": "Xcode 16.4\nBuild version 16F6"
+  },
+  "details": {
+    "wasm": {
+      "bytes": 297805,
+      "cdgRenderBytes": 158865,
+      "gzipBudgetBytes": 102400,
+      "gzipBytes": 101971,
+      "media": {
+        "bytes": 157220,
+        "gzipBudgetBytes": 102400,
+        "gzipBytes": 56075
+      }
+    }
+  },
+  "license": "AGPL-3.0-only",
+  "schemaVersion": 1,
+  "selectedTargets": [
+    "apple",
+    "android",
+    "wasm"
+  ]
+}

@@ -12,10 +12,12 @@ leg file against this repository's history without downloading the zip.
 
 The [v0.2.29](OSC-RELEASE-v0.2.29/platform-gate.md) and
 [v0.2.28](OSC-RELEASE-v0.2.28/platform-gate.md) platform gates record runtime coverage.
-Both release directories also include the HLSL shader index.
+Both release directories also include the HLSL shader index, as does v0.2.30, which has no
+platform gate record.
 
 | Release | Licence | Source commit |
 |---|---|---|
+| v0.2.30 | AGPL-3.0-only | `86f773d` |
 | v0.2.29 | AGPL-3.0-only | `81ae3e2` |
 | v0.2.28 | AGPL-3.0-only | `6250a8b` |
 | v0.2.26 | AGPL-3.0-only | `b99c254` |
