@@ -110,7 +110,7 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         float ang = atan2_(p0.y, p0.x);
         // The beams start at the resting core edge: following the swell, every beam's bright
         // root would step in and out together on each beat, a large area at a fast tempo.
-        float rayStart = smoothstep(0.22, 0.40, radius);
+        float rayStart = smoothstep(0.29, 0.44, radius);   // 0.29 = coreRadius at peak swell
         for (int j = 0; j < 16; ++j) {
             float fj = float(j);
             float cyc = u.time * (1.0 / 10.0) - fj * (1.0 / 16.0);
