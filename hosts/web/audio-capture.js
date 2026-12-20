@@ -15,7 +15,11 @@ class OscilluxCapture extends AudioWorkletProcessor {
 
   process(inputs) {
     const input = inputs[0];
-    if (!input || input.length === 0) return true;
+    if (!input || input.length === 0 || input[0].length === 0) {
+      this.fill = 0;
+      this.nextFrame = -1;
+      return true;
+    }
     const n = input[0].length, k = 1 / input.length;
     if (this.fill > 0 && currentFrame !== this.nextFrame) {
       this.fill = 0;

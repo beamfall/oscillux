@@ -37,6 +37,59 @@ struct ReactionAudio: AudioFeatures {
     func spectrum(_ i: Int) -> Double {
         withUnsafeBytes(of: r.mapped.spectrum) { Double($0.load(fromByteOffset: i * 4, as: Float.self)) }
     }
+
+    /// Decays activity toward zero in place while microphone input is stale; does not allocate.
+    mutating func decayStale(_ k: Double) {
+        r.mapped.values.0 *= k
+        r.mapped.values.1 *= k
+        r.mapped.values.2 *= k
+        r.mapped.values.3 *= k
+        r.mapped.values.4 *= k
+        r.mapped.values.5 *= k
+        r.mapped.values.6 *= k
+        r.mapped.values.7 *= k
+        r.mapped.values.8 *= k
+        let kf = Float(k)
+        withUnsafeMutableBytes(of: &r.mapped.spectrum) { raw in
+            let bins = raw.bindMemory(to: Float.self)
+            for i in 0..<bins.count { bins[i] *= kf }
+        }
+        r.beat *= k
+        r.downbeat *= k
+        r.confidence *= k
+        r.locked = 0
+        r.tempo_bpm = 0
+    }
+
+    /// Blends activity smoothly toward `target` in place on recovery; does not allocate.
+    mutating func blend(toward target: ReactionAudio, alpha a: Double) {
+        r.mapped.values.0 += (target.r.mapped.values.0 - r.mapped.values.0) * a
+        r.mapped.values.1 += (target.r.mapped.values.1 - r.mapped.values.1) * a
+        r.mapped.values.2 += (target.r.mapped.values.2 - r.mapped.values.2) * a
+        r.mapped.values.3 += (target.r.mapped.values.3 - r.mapped.values.3) * a
+        r.mapped.values.4 += (target.r.mapped.values.4 - r.mapped.values.4) * a
+        r.mapped.values.5 += (target.r.mapped.values.5 - r.mapped.values.5) * a
+        r.mapped.values.6 += (target.r.mapped.values.6 - r.mapped.values.6) * a
+        r.mapped.values.7 += (target.r.mapped.values.7 - r.mapped.values.7) * a
+        r.mapped.values.8 += (target.r.mapped.values.8 - r.mapped.values.8) * a
+        let af = Float(a)
+        withUnsafeMutableBytes(of: &r.mapped.spectrum) { dstRaw in
+            withUnsafeBytes(of: target.r.mapped.spectrum) { srcRaw in
+                let dst = dstRaw.bindMemory(to: Float.self)
+                let src = srcRaw.bindMemory(to: Float.self)
+                for i in 0..<dst.count { dst[i] += (src[i] - dst[i]) * af }
+            }
+        }
+        r.beat += (target.r.beat - r.beat) * a
+        r.downbeat += (target.r.downbeat - r.downbeat) * a
+        r.confidence += (target.r.confidence - r.confidence) * a
+        r.beat_phase = target.r.beat_phase
+        r.bar_phase = target.r.bar_phase
+        r.beat_count = target.r.beat_count
+        r.tempo_bpm = target.r.tempo_bpm
+        r.beat_in_bar = target.r.beat_in_bar
+        r.locked = target.r.locked
+    }
 }
 
 struct ReactionError: LocalizedError {

@@ -171,6 +171,7 @@ shader-test:
 	node tools/shader/test-hlsl-leg.mjs
 	node tools/shader/test-render-luma.mjs
 	node tools/shader/test-red-audit.mjs
+	node tools/shader/test-mic-stale.mjs
 
 GATE_BODY += shader-test
 

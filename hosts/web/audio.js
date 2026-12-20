@@ -22,6 +22,64 @@ const CAPACITY = 1024; // queued hops, about 11 s at 48 kHz
 // The mapped slots (OSCILLUX_MAPPED_*) and the uniform each one drives.
 const MAPPED = ['amplitude', 'level', 'bass', 'mid', 'treble', 'onset', 'bassImpact', 'flux', 'spectralCentroid'];
 const SYNTH_LOOP_MS = SYNTH_LOOP / SYNTH_RATE * 1000;
+// Microphone staleness and recovery (ms): hold briefly across normal block jitter, then
+// decay smoothly to zero without firing new beat pulses and blend smoothly on resumption.
+const MIC_STALE_HOLD_MS = 250;
+const MIC_STALE_DECAY_MS = 180;
+const MIC_STALE_CLEAR_MS = 1500;
+const MIC_RECOVER_TAU_MS = 60;
+const MIC_RECOVER_MS = 250;
+
+function blankValues() {
+  return {
+    amplitude: 0, level: 0, bass: 0, mid: 0, treble: 0, onset: 0, bassImpact: 0, flux: 0, spectralCentroid: 0,
+    beat: 0, downbeat: 0, beatPhase: 0, barPhase: 0, beatCount: 0, tempo: 0, confidence: 0, beatInBar: 0,
+    locked: false, spectrum: new Float32Array(64),
+  };
+}
+
+function clearValues(v) {
+  for (let i = 0; i < MAPPED.length; i++) v[MAPPED[i]] = 0;
+  v.spectrum.fill(0);
+  v.beat = 0;
+  v.downbeat = 0;
+  v.beatPhase = 0;
+  v.barPhase = 0;
+  v.beatCount = 0;
+  v.tempo = 0;
+  v.confidence = 0;
+  v.beatInBar = 0;
+  v.locked = false;
+}
+
+function decayValues(v, k) {
+  for (let i = 0; i < MAPPED.length; i++) v[MAPPED[i]] *= k;
+  const spec = v.spectrum;
+  for (let i = 0; i < spec.length; i++) spec[i] *= k;
+  v.beat *= k;
+  v.downbeat *= k;
+  v.confidence *= k;
+  v.locked = false;
+  v.tempo = 0;
+}
+
+function blendValues(v, target, a) {
+  for (let i = 0; i < MAPPED.length; i++) {
+    const key = MAPPED[i];
+    v[key] += (target[key] - v[key]) * a;
+  }
+  const spec = v.spectrum, tspec = target.spectrum;
+  for (let i = 0; i < spec.length; i++) spec[i] += (tspec[i] - spec[i]) * a;
+  v.beat += (target.beat - v.beat) * a;
+  v.downbeat += (target.downbeat - v.downbeat) * a;
+  v.confidence += (target.confidence - v.confidence) * a;
+  v.beatPhase = target.beatPhase;
+  v.barPhase = target.barPhase;
+  v.beatCount = target.beatCount;
+  v.tempo = target.tempo;
+  v.beatInBar = target.beatInBar;
+  v.locked = target.locked;
+}
 
 let wasm = null;
 
@@ -265,7 +323,7 @@ class FileSource {
 }
 
 // The microphone, analysed on the context's timeline and never played back.
-class MicSource {
+export class MicSource {
   constructor(m, ctx, clock, stream, node, source, mute) {
     this.m = m;
     this.ctx = ctx;
@@ -276,20 +334,39 @@ class MicSource {
     this.source = source;
     this.mute = mute;
     this.chain = new Chain(m, ctx.sampleRate, 1, 0);
+    this.fresh = blankValues();
     this.expectedFrame = null;
     this.gapFrames = Math.round(0.005 * ctx.sampleRate);
     this.last = -Infinity;
+    this.prevPhoton = null;
+    this.idleMs = 0;
+    this.stale = false;
+    this.cleared = false;
+    this.recoverMs = 0;
     node.port.onmessage = e => {
       const { frame, samples } = e.data;
+      if (!samples || samples.length === 0) return;
       const startMs = frame / ctx.sampleRate * 1000;
+      const resumedFromStale = this.stale;
       if (this.expectedFrame === null) {
         this.chain.free();
         this.chain = new Chain(m, ctx.sampleRate, 1, 0, startMs);
-      } else if (Math.abs(frame - this.expectedFrame) > this.gapFrames) {
+      } else if (resumedFromStale || Math.abs(frame - this.expectedFrame) > this.gapFrames) {
         if (this.chain.dsp.beginSegment(startMs, true) !== 0) throw new Error('DSP beginSegment failed');
+        if (resumedFromStale) {
+          this.chain.sampler.reset();
+          this.chain.lastM = -Infinity;
+          this.last = -Infinity;
+        }
       }
       this.chain.feed(samples, 0, samples.length);
       this.expectedFrame = frame + samples.length;
+      this.idleMs = 0;
+      if (resumedFromStale) {
+        this.stale = false;
+        this.cleared = false;
+        this.recoverMs = MIC_RECOVER_MS;
+      }
     };
   }
 
@@ -312,8 +389,48 @@ class MicSource {
   restart() {}
 
   frame(values, photonMs) {
+    const dt = this.prevPhoton === null ? 0 : Math.max(0, photonMs - this.prevPhoton);
+    this.prevPhoton = photonMs;
     // context time now, never earlier than the last sample (which would resync the beat)
     this.last = Math.max(this.last, this.clock.ctxSec(photonMs) * 1000);
+
+    if (this.expectedFrame === null) {
+      this.chain.sample(this.last, values);
+      return;
+    }
+
+    this.idleMs += dt;
+    const staleMs = this.idleMs;
+
+    if (staleMs > MIC_STALE_HOLD_MS) {
+      if (!this.stale) {
+        this.stale = true;
+        this.recoverMs = 0;
+      }
+      if (staleMs >= MIC_STALE_CLEAR_MS) {
+        if (!this.cleared) {
+          this.chain.sampler.reset();
+          this.chain.lastM = -Infinity;
+          this.cleared = true;
+        }
+        clearValues(values);
+      } else {
+        const decayDt = dt > 0 ? Math.min(dt, staleMs - MIC_STALE_HOLD_MS) : staleMs - MIC_STALE_HOLD_MS;
+        decayValues(values, Math.exp(-decayDt / MIC_STALE_DECAY_MS));
+      }
+      return;
+    }
+
+    if (this.recoverMs > 0) {
+      this.chain.sample(this.last, this.fresh);
+      if (dt > 0) {
+        const a = 1 - Math.exp(-dt / MIC_RECOVER_TAU_MS);
+        blendValues(values, this.fresh, a);
+        this.recoverMs = Math.max(0, this.recoverMs - dt);
+      }
+      return;
+    }
+
     this.chain.sample(this.last, values);
   }
 
@@ -342,11 +459,7 @@ class ContextClock {
 export class Audio {
   constructor(m) {
     this.m = m;
-    this.values = {
-      amplitude: 0, level: 0, bass: 0, mid: 0, treble: 0, onset: 0, bassImpact: 0, flux: 0, spectralCentroid: 0,
-      beat: 0, downbeat: 0, beatPhase: 0, barPhase: 0, beatCount: 0, tempo: 0, confidence: 0, beatInBar: 0,
-      locked: false, spectrum: new Float32Array(64),
-    };
+    this.values = blankValues();
     this.ctx = null;
     this.clock = null;
     this.paused = false;

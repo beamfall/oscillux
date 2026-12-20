@@ -1372,4 +1372,211 @@ mod tests {
         let sought = s.sample(10.0).unwrap().mapped.values[ONSET];
         assert_eq!(sought, 0.0);
     }
+
+    #[test]
+    fn missing_pushes_hold_by_contract_and_neutral_hop_clears_at_30_60_120_hz() {
+        for &hz in &[30.0_f64, 60.0, 120.0] {
+            let mut s = sampler(ReactionConfig {
+                phase_lock_gain: 0.0,
+                ..plain()
+            });
+            let mut hop_mapped = Mapped::ZERO;
+            hop_mapped.values[LEVEL] = 0.75;
+            hop_mapped.values[AMPLITUDE] = 0.75;
+            let hop_ms = 10.0;
+            let push_end_ms = 2_000.0;
+            let mut m = 0.0;
+            while m <= push_end_ms {
+                let phase = (m / 500.0) % 1.0;
+                let beat_in_bar = ((m / 500.0) as u32) % 4;
+                let b = Beat {
+                    tempo_bpm: 120.0,
+                    beat_phase: phase,
+                    bar_phase: (beat_in_bar as f64 + phase) / 4.0,
+                    confidence: 0.8,
+                    beat_in_bar,
+                    ..Beat::ZERO
+                };
+                s.push(m, &hop_mapped, Some(&b)).unwrap();
+                m += hop_ms;
+            }
+
+            let step_ms = 1_000.0 / hz;
+            let total_steps = ((push_end_ms + 10_000.0) / step_ms) as usize;
+            let mut final_sec_peak = 0.0_f64;
+            let mut last = Reaction::ZERO;
+            for k in 0..=total_steps {
+                let t = k as f64 * step_ms;
+                let r = s.sample(t).unwrap();
+                if t >= push_end_ms + 9_000.0 && t <= push_end_ms + 10_000.0 {
+                    final_sec_peak = final_sec_peak.max(r.beat);
+                    assert_eq!(r.locked, 1, "hz={hz} t={t}");
+                    assert_eq!(r.mapped.values[LEVEL], 0.75, "hz={hz} t={t}");
+                }
+                last = r;
+            }
+            assert!(
+                final_sec_peak > 0.93,
+                "hz={hz}: expected final-second beat peak > 0.93, got {final_sec_peak}"
+            );
+            assert_eq!(last.locked, 1);
+
+            // An explicit neutral hop clears continuous values and drops tracker lock.
+            let clear_ms = push_end_ms + 10_000.0 + step_ms;
+            s.push(clear_ms, &Mapped::ZERO, Some(&Beat::ZERO)).unwrap();
+            let cleared = s.sample(clear_ms).unwrap();
+            assert_eq!(cleared.locked, 0, "hz={hz}");
+            assert_eq!(cleared.beat, 0.0, "hz={hz}");
+            assert_eq!(cleared.downbeat, 0.0, "hz={hz}");
+            assert_eq!(cleared.tempo_bpm, 0.0, "hz={hz}");
+            assert_eq!(cleared.confidence, 0.0, "hz={hz}");
+            assert_eq!(cleared.mapped.values[LEVEL], 0.0, "hz={hz}");
+        }
+    }
+
+    #[test]
+    fn actual_silence_decays_activity_and_stops_pulsing_at_30_60_120_hz() {
+        use crate::dsp::{Analyzer, FrameExt};
+        use crate::mapping::{LevelSource, Mapper, MappingConfig};
+
+        let rate = 48_000u32;
+        let click_secs = 6usize;
+        let silence_secs = 6usize;
+        let click_samples = rate as usize * click_secs;
+        let silence_samples = rate as usize * silence_secs;
+        let mut pcm = vec![0.0_f32; click_samples + silence_samples];
+        // 120 BPM clicks (10 ms bursts every 0.5 s) during the first 6 s, then actual silence.
+        let click_len = (0.010 * rate as f64) as usize;
+        let mut beat_idx = 0usize;
+        while beat_idx * (rate as usize / 2) + click_len < click_samples {
+            let start = beat_idx * (rate as usize / 2);
+            for i in 0..click_len {
+                let phase = 2.0 * core::f64::consts::PI * 100.0 * i as f64 / rate as f64;
+                pcm[start + i] = (0.8 * libm::sin(phase)) as f32;
+            }
+            beat_idx += 1;
+        }
+
+        for &hz in &[30.0_f64, 60.0, 120.0] {
+            let settings = DspSettings {
+                behavior_version: DSP_BEHAVIOR_V4,
+                config: DspConfig {
+                    sample_rate_hz: rate,
+                    ..DspConfig::default()
+                },
+            };
+            let mut dsp = Analyzer::new(settings).unwrap();
+            dsp.begin_segment(0.0, false);
+            let mut mapper = Mapper::new(MappingConfig::for_dsp(&settings.config)).unwrap();
+            mapper.set_level_source(LevelSource::Relative);
+            let mut rc = ReactionConfig::for_dsp_settings(&settings).unwrap();
+            rc.capacity = 2048;
+            let mut s = sampler(rc);
+
+            let mut frames = vec![crate::dsp::DspFrame::ZERO; 16];
+            let mut ext = vec![FrameExt::ZERO; 16];
+            let step_ms = 1_000.0 / hz;
+            let total_ms = (click_secs + silence_secs) as f64 * 1_000.0;
+            let mut fed = 0usize;
+            let mut active_peak_beat = 0.0_f64;
+            let mut active_peak_level = 0.0_f64;
+            let mut final_sec_peak_beat = 0.0_f64;
+            let mut final_sec_peak_level = 0.0_f64;
+            let mut final_confidence = 1.0_f64;
+
+            let total_steps = (total_ms / step_ms) as usize;
+            for k in 0..=total_steps {
+                let t = k as f64 * step_ms;
+                let target_sample = ((t / 1_000.0) * rate as f64) as usize;
+                while fed < target_sample.min(pcm.len()) {
+                    let n = (pcm.len() - fed).min(1024);
+                    let res = dsp
+                        .push_ext(&pcm[fed..fed + n], 1, &mut frames, &mut ext)
+                        .unwrap();
+                    for i in 0..res.produced {
+                        let mapped = mapper
+                            .map_ext(
+                                &frames[i],
+                                Some(&ext[i].descriptors),
+                                Some(&ext[i].levels),
+                                false,
+                            )
+                            .unwrap();
+                        s.push(frames[i].media_time_ms, &mapped, Some(&ext[i].beat))
+                            .unwrap();
+                    }
+                    fed += res.consumed;
+                    assert!(res.consumed > 0);
+                }
+                let r = s.sample(t).unwrap();
+                if (3_000.0..6_000.0).contains(&t) {
+                    active_peak_beat = active_peak_beat.max(r.beat);
+                    active_peak_level = active_peak_level.max(r.mapped.values[LEVEL]);
+                } else if t >= total_ms - 1_000.0 {
+                    final_sec_peak_beat = final_sec_peak_beat.max(r.beat);
+                    final_sec_peak_level = final_sec_peak_level.max(r.mapped.values[LEVEL]);
+                    final_confidence = r.confidence;
+                }
+            }
+
+            assert!(
+                active_peak_beat > 0.5 && active_peak_level > 0.2,
+                "hz={hz}: expected active clicks before silence (beat={active_peak_beat}, level={active_peak_level})"
+            );
+            assert!(
+                final_sec_peak_beat < 0.01,
+                "hz={hz}: expected silence to stop beat pulsing, got peak {final_sec_peak_beat}"
+            );
+            assert!(
+                final_sec_peak_level < 0.01,
+                "hz={hz}: expected silence to decay level, got peak {final_sec_peak_level}"
+            );
+            assert_eq!(
+                final_confidence, 0.0,
+                "hz={hz}: expected confidence 0 in sustained silence"
+            );
+        }
+    }
+
+    #[test]
+    fn authoritative_clock_keeps_pulsing_without_pushes_at_30_60_120_hz() {
+        for &hz in &[30.0_f64, 60.0, 120.0] {
+            let mut s = sampler(plain());
+            s.set_beat_clock(Some(&clock(120.0))).unwrap();
+            let mut hop_mapped = Mapped::ZERO;
+            hop_mapped.values[LEVEL] = 0.75;
+            for k in 0..=200 {
+                s.push(k as f64 * 10.0, &hop_mapped, None).unwrap();
+            }
+
+            let step_ms = 1_000.0 / hz;
+            let total_steps = (12_000.0 / step_ms) as usize;
+            let mut final_sec_peak = 0.0_f64;
+            let mut last = Reaction::ZERO;
+            for k in 0..=total_steps {
+                let t = k as f64 * step_ms;
+                let r = s.sample(t).unwrap();
+                assert_eq!(r.locked, 1, "hz={hz} t={t}");
+                assert_eq!(r.confidence, 1.0, "hz={hz} t={t}");
+                assert_eq!(r.tempo_bpm, 120.0, "hz={hz} t={t}");
+                if (11_000.0..=12_000.0).contains(&t) {
+                    final_sec_peak = final_sec_peak.max(r.beat);
+                }
+                last = r;
+            }
+            assert!(
+                final_sec_peak > 0.93,
+                "hz={hz}: expected authoritative clock final-second peak > 0.93, got {final_sec_peak}"
+            );
+            assert_eq!(last.beat_count, 24, "hz={hz}");
+
+            // Pushing a neutral hop clears continuous level while the authoritative clock stays locked.
+            let clear_ms = 12_000.0 + step_ms;
+            s.push(clear_ms, &Mapped::ZERO, Some(&Beat::ZERO)).unwrap();
+            let after = s.sample(clear_ms).unwrap();
+            assert_eq!(after.mapped.values[LEVEL], 0.0, "hz={hz}");
+            assert_eq!(after.locked, 1, "hz={hz}");
+            assert_eq!(after.confidence, 1.0, "hz={hz}");
+        }
+    }
 }
