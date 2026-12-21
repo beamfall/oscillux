@@ -24,3 +24,4 @@ keep its disc colour until the background index or palette changes.
 
 - **WHEN** no colour reaches 3.5:1 across the backdrop and at least three graphics colours share contrasting boundaries
 - **THEN** the presenter SHALL preserve the authored palette of the artwork instead of collapsing its edges to a single colour
+- **AND** the backdrop SHALL mix three parts eased disc colour with one part shaded backdrop before interpolation to keep dark captions readable
