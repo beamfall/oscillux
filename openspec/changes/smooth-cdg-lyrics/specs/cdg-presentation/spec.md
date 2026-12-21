@@ -3,7 +3,7 @@
 ### Requirement: Magnified lyric edge exception
 
 Above twice the source window width, one- and two-layer screens SHALL use a separable
-`[1, 2, 1]` coverage mask and a wider antialiasing ramp centred on level 128.
+`[1, 4, 1]` coverage mask and a wider antialiasing ramp centred on level 128.
 Other screens SHALL retain the existing mask and ramp. All modes SHALL keep full
 coverage inside solid strokes.
 

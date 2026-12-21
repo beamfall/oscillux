@@ -4,4 +4,4 @@ At 960 × 540, magnified CD+G lettering has visible steps along curves and diago
 
 ## What Changes
 
-Use a softer mask and coverage transition for magnified one- and two-colour graphics. Preserve the disc palette, highlight timing, small output and detailed multicolour cards.
+Use a wider coverage transition with the existing mask for magnified one- and two-colour graphics. Preserve the disc palette, highlight timing, small output and detailed multicolour cards.
