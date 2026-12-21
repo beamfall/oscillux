@@ -19,3 +19,8 @@ keep its disc colour until the background index or palette changes.
 
 - **WHEN** no colour reaches 3.5:1 across the backdrop and a contrasting outline achieves the maximum possible worst-case contrast
 - **THEN** the presenter SHALL treat that outline as legible for fill protection and apply the usual correction to exposed, unprotected colours
+
+#### Scenario: Multicolour artwork on a bright stage
+
+- **WHEN** no colour reaches 3.5:1 across the backdrop and at least three graphics colours share contrasting boundaries
+- **THEN** the presenter SHALL preserve the authored palette of the artwork instead of collapsing its edges to a single colour
