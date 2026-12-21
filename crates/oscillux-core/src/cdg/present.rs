@@ -356,8 +356,7 @@ pub struct Presenter {
     /// The backdrop and ranks `x2` and `levels` were built for; while they hold, a rebuild
     /// redoes only the columns near window pixels that changed.
     layers_for: Option<([bool; 16], [u16; 16])>,
-    /// Edge ramp steepness: coverage gained per mask level, 8.8 fixed point.
-    ramp: i64,
+    rect_width: usize,
     /// Indices seen beside graphics that contrast with both them and the backdrop, under the
     /// current background and palette; their colours are never adjusted for contrast.
     protected: [bool; 16],
@@ -420,9 +419,7 @@ impl Presenter {
             layer_index: [0; MAX_LAYERS],
             layer_count: 0,
             layers_for: None,
-            // A mask pixel spans `rw / 576` frame pixels; ramp the full 255 over about 0.6
-            // frame pixels, but never so gently that a full mask stays translucent.
-            ramp: (rw as i64 * 256 / 150).max(MIN_RAMP),
+            rect_width: rw,
             protected: [false; 16],
             preserve_card: false,
             mask: vec![0; MASK_WIDTH * MASK_HEIGHT],
@@ -593,6 +590,11 @@ impl Presenter {
         for c in 0..3 {
             self.stage[c] = self.from[c] + (self.to[c] - self.from[c]) * t / EASE_MS;
         }
+    }
+
+    // A highlight adds a second ink. Keep the same filter throughout the sweep.
+    fn smooth_edges(&self) -> bool {
+        self.rect_width > X2_WIDTH && self.layer_count <= 2
     }
 
     /// One layer per non-background index present in the doubled window, lowest rank first. A
@@ -918,7 +920,8 @@ impl Presenter {
         self.composed = Some(key);
         let width = self.width;
         // Bounded by `MAX_RAMP`, so coverage arithmetic fits `i32`.
-        let ramp = self.ramp as i32;
+        let divisor = if self.smooth_edges() { 340 } else { 150 };
+        let ramp = (self.rect_width as i64 * 256 / divisor).max(MIN_RAMP) as i32;
         let mut tap_diff = core::mem::take(&mut self.tap_diff);
         for (y, line) in self.overlay.chunks_exact_mut(width).enumerate() {
             let ry = self.rows[y];
@@ -1378,6 +1381,38 @@ mod tests {
         let mut presenter = Presenter::new(width, height).unwrap();
         presenter.present(&decoder, 0);
         presenter
+    }
+
+    #[test]
+    fn magnified_sweep_keeps_the_counter_open() {
+        // One source pixel of clear space inside a thick ring. Recolour half
+        // with XOR tiles, then compare partial updates to a fresh render.
+        let mut pixels = Vec::new();
+        for y in 78..=82 {
+            for x in 98..=102 {
+                if (x, y) != (100, 80) {
+                    pixels.push((x, y, 1));
+                }
+            }
+        }
+        let first = pixels.len() as u64 + 2;
+        for y in 78..=82 {
+            pixels.push((98, y, 3));
+            pixels.push((99, y, 3));
+        }
+        let stream = pixel_stream(&pixels);
+        let mut decoder = Decoder::new(&stream);
+        let mut presenter = Presenter::new(960, 540).unwrap();
+        for applied in [first, first + 4, first + 10] {
+            decoder.advance_to(applied);
+            presenter.present(&decoder, 0);
+            assert!(presenter.smooth_edges());
+            assert_eq!(presenter.layer_count, if applied == first { 1 } else { 2 });
+            let at = (226 * 960 + 357) * 4;
+            assert!(presenter.frame[at..at + 3].iter().all(|&v| v < 64));
+            let mut fresh = Presenter::new(960, 540).unwrap();
+            assert!(presenter.frame == fresh.present(&decoder, 0));
+        }
     }
 
     #[test]

@@ -201,7 +201,9 @@ For frame pixel `(x, y)`:
      weight on the other tap: the second column's taps when `fx = 0`, the second row's when
      `fy = 0`.
    - `cov = clamp((((v - 128 * 256) * ramp) >> 16) + 128, 0, 255)`, with
-     `ramp = max(rw * 256 // 150, 256)` and an arithmetic shift. 256 is the least ramp that takes a
+     `ramp = max(rw * 256 // divisor, 256)` and an arithmetic shift. The divisor is 340
+     for one or two layers when `rw > 576` and 150 otherwise. This keeps the same edge
+     width as the second highlight colour appears and disappears. 256 is the least ramp that takes a
      full mask (`v = 255 * 256`) to `cov = 255`.
    - If `cov > 0`, then for each channel `g = div255(p * cov + g * (255 - cov))`. Here `p` is the
      layer's drawn colour (Colours) with alpha 255. All four channels, alpha included, use this.

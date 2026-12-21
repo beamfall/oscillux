@@ -527,7 +527,8 @@ class Presenter:
         back = backdrop_rows(w, h, self.stage, millis, self.card)
         shadow, gx, gy, sx, sy = sc.shadow, self.gx, self.gy, self.sx, self.sy
         lcol = [drawn[i] + (255,) for i in sc.layers]
-        nlayers, ramp, values = len(sc.layer_ranks), self.ramp, sc.layer_values
+        nlayers, values = len(sc.layer_ranks), sc.layer_values
+        ramp = self.rw * 256 // 340 if self.rw > DW and nlayers <= 2 else self.ramp
         out = bytearray(w * h * 4)
         o = 0
         for y in range(h):
