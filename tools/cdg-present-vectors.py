@@ -494,12 +494,13 @@ class Presenter:
         rgb = [tuple(l * 17 for l in levels(c)) for c in sc.colours]
         lum = [luminance(c) for c in rgb]
         dark, bright = backdrop_range(tuple((l * 17) << 8 for l in levels(sc.colours[sc.bg])))
-        ok = [worst(l, dark, bright) >= TARGET for l in lum]
+        stage = [worst(l, dark, bright) for l in lum]
+        outline_target = min(TARGET, max(worst(l, dark, bright) for l in (0, 255**2)))
         for (i, j), n in sc.held.items():
-            if ok[j] and n * 3 >= sc.back_len[i]:
+            if stage[j] >= outline_target and n * 3 >= sc.back_len[i]:
                 self.protected.add(i)
         return [legible(rgb[i], dark, bright)
-                if sc.back_len[i] > 0 and not ok[i] and i not in self.protected else rgb[i]
+                if sc.back_len[i] > 0 and stage[i] < TARGET and i not in self.protected else rgb[i]
                 for i in range(16)]
 
     def ease(self, target, millis):

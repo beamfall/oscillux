@@ -812,7 +812,7 @@ impl Presenter {
     /// backdrop with less than [`MIN_CONTRAST_X10`] against the backdrop's darkest or brightest
     /// point, that colour mixed toward white or black by the fewest sixteenths that reach it.
     /// Outlined colours keep theirs: an index is protected once its window boundary with some
-    /// graphics index that both contrasts with it and is legible on the backdrop is at least a
+    /// graphics index that both contrasts with it and meets the attainable outline target is at least a
     /// third of its boundary with the backdrop. Protection lasts until the background or palette
     /// changes, so a colour does not flip while its outline draws in.
     fn colours(
@@ -825,7 +825,12 @@ impl Presenter {
         let lum = rgb.map(luminance);
         let target = MIN_CONTRAST_X10 * 1024 / 10;
         let (dark, bright) = backdrop_range(colour_8_8(palette[background as usize]));
-        let legible_on_stage = lum.map(|l| worst_x1024(l, dark, bright) >= target);
+        let stage_contrast = lum.map(|l| worst_x1024(l, dark, bright));
+        // Only the outline may use the best attainable contrast. On a bright stage
+        // even white can miss the target, so correcting the fill can erase it.
+        let black = worst_x1024(0, dark, bright);
+        let white = worst_x1024(luminance([255; 3]), dark, bright);
+        let outline_target = target.min(black.max(white));
         // Window boundary lengths: of each index with the backdrop, and of each pair of
         // contrasting graphics indices.
         let mut back = [0u32; 16];
@@ -860,7 +865,10 @@ impl Presenter {
         }
         for i in 0..16 {
             for j in 0..16 {
-                if legible_on_stage[j] && held[i][j] > 0 && held[i][j] * 3 >= back[i] {
+                if stage_contrast[j] >= outline_target
+                    && held[i][j] > 0
+                    && held[i][j] * 3 >= back[i]
+                {
                     self.protected[i] = true;
                 }
             }
@@ -868,7 +876,7 @@ impl Presenter {
         let mut out = rgb;
         for i in 0..16 {
             let graphics = i as u8 != background && !backdrop[i];
-            if graphics && back[i] > 0 && !legible_on_stage[i] && !self.protected[i] {
+            if graphics && back[i] > 0 && stage_contrast[i] < target && !self.protected[i] {
                 out[i] = legible(rgb[i], dark, bright);
             }
         }

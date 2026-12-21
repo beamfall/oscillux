@@ -84,7 +84,9 @@ adds 1 to `back[a]`. A boundary between graphics indices `a` and `b` with
 
 The presenter keeps a set of *protected* indices. It is emptied when the background index or any
 of the 16 colours differs from the previous `present` call's, and is empty for a new presenter.
-Each call then adds every `i` with some stage-legible `j` where `held[i][j] > 0` and
+For outlines only, cap the target at the best contrast black or white can achieve across
+the backdrop. Each call adds every `i` with some `j` where
+`worst(lum(rgb(j))) >= min(TARGET, max(worst(0), worst(65025)))`, `held[i][j] > 0` and
 `held[i][j] * 3 >= back[i]`.
 
 The drawn colour of `i` is `rgb(i)`, except when `back[i] > 0`, `i` is not stage-legible and not

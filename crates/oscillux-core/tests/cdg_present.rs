@@ -358,3 +358,27 @@ fn dark_stage_preserves_saturated_red_chroma() {
         "saturated red on black stage should keep pure red"
     );
 }
+
+#[test]
+fn best_available_outline_preserves_fill_on_bright_stage() {
+    // Identical navy inks in separate indices, one outlined on three sides.
+    let mut stream = Vec::new();
+    stream.extend(load_colours([0xff0, 0x004, 0xfff, 0x004, 0, 0, 0, 0]));
+    stream.extend(pack(1, [0; 16]));
+    let mut tile = [0u8; 16];
+    tile[..4].copy_from_slice(&[2, 1, 8, 25]);
+    tile[5..15].fill(0b01_1111);
+    stream.extend(pack(6, tile));
+    tile[..4].copy_from_slice(&[0, 3, 8, 30]);
+    stream.extend(pack(6, tile));
+    let mut decoder = Decoder::new(&stream);
+    decoder.advance_to(4);
+    let mut presenter = Presenter::new(576, 384).unwrap();
+    let frame = presenter.present(&decoder, 0);
+    let centre = |column: usize| {
+        let offset = ((7 * 12 + 6) * 576 + (column - 1) * 6 + 3) * 2 * 4;
+        &frame[offset..offset + 4]
+    };
+    assert_eq!(centre(30), [255, 255, 255, 255], "exposed ink");
+    assert_eq!(centre(25), [0, 0, 68, 255], "outlined ink");
+}
