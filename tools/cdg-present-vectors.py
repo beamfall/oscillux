@@ -427,7 +427,7 @@ def lighten(v, k):
     return v + (65280 - v) * k // 1024
 
 
-def backdrop_rows(w, h, stage, millis):
+def backdrop_rows(w, h, stage, millis, card=False):
     base, light, warm = backdrop_palette(stage)
     big = max(w, h)
     glows = []
@@ -448,7 +448,8 @@ def backdrop_rows(w, h, stage, millis):
             for ch in range(3):
                 c[ch] += ((colour[ch] - c[ch]) * a) >> 16
         v = 65536 - 30000 * ((x - hw) ** 2 + (y - hh) ** 2) // corner
-        return [clamp((c[ch] * v) >> 16, 0, 65280) for ch in range(3)]
+        shaded = [clamp((c[ch] * v) >> 16, 0, 65280) for ch in range(3)]
+        return [(3 * a + b) // 4 for a, b in zip(stage, shaded)] if card else shaded
 
     samples = list(range(0, w, 8))
     if samples[-1] != w - 1:
@@ -499,6 +500,9 @@ class Presenter:
         for (i, j), n in sc.held.items():
             if stage[j] >= outline_target and n * 3 >= sc.back_len[i]:
                 self.protected.add(i)
+        self.card = outline_target < TARGET and len({i for i, _ in sc.held}) >= 3
+        if self.card:
+            return rgb
         return [legible(rgb[i], dark, bright)
                 if sc.back_len[i] > 0 and stage[i] < TARGET and i not in self.protected else rgb[i]
                 for i in range(16)]
@@ -519,9 +523,9 @@ class Presenter:
         target = tuple((c * 17) << 8 for c in levels(sc.colours[sc.bg]))
         self.ease(target, millis)
         w, h = self.w, self.h
-        back = backdrop_rows(w, h, self.stage, millis)
-        shadow, gx, gy, sx, sy = sc.shadow, self.gx, self.gy, self.sx, self.sy
         drawn = self.colours(sc)
+        back = backdrop_rows(w, h, self.stage, millis, self.card)
+        shadow, gx, gy, sx, sy = sc.shadow, self.gx, self.gy, self.sx, self.sy
         lcol = [drawn[i] + (255,) for i in sc.layers]
         nlayers, ramp, values = len(sc.layer_ranks), self.ramp, sc.layer_values
         out = bytearray(w * h * 4)

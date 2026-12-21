@@ -382,3 +382,28 @@ fn best_available_outline_preserves_fill_on_bright_stage() {
     assert_eq!(centre(30), [255, 255, 255, 255], "exposed ink");
     assert_eq!(centre(25), [0, 0, 68, 255], "outlined ink");
 }
+
+#[test]
+fn multicolour_card_keeps_exposed_ink_when_stage_contrast_is_unattainable() {
+    // Black borders meet white and red fills, with an exposed blue caption.
+    let mut stream = Vec::new();
+    stream.extend(load_colours([0xff0, 0x000, 0xfff, 0xf00, 0x00f, 0, 0, 0]));
+    stream.extend(pack(1, [0; 16]));
+    for (column, fill) in [(20, 2), (21, 3), (25, 4)] {
+        let mut tile = [0u8; 16];
+        tile[..4].copy_from_slice(&[1, fill, 8, column]);
+        tile[4..].fill(if fill == 4 { 63 } else { 15 });
+        stream.extend(pack(6, tile));
+    }
+    let mut decoder = Decoder::new(&stream);
+    decoder.advance_to(5);
+    let mut presenter = Presenter::new(576, 384).unwrap();
+    let frame = presenter.present(&decoder, 0);
+    assert!(
+        frame[0] >= 191 && frame[1] >= 191,
+        "bright stage behind captions"
+    );
+    for colour in [[0, 0, 0, 255], [255, 0, 0, 255], [0, 0, 255, 255]] {
+        assert!(frame.chunks_exact(4).any(|px| px == colour));
+    }
+}

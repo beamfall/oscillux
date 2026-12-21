@@ -361,6 +361,7 @@ pub struct Presenter {
     /// Indices seen beside graphics that contrast with both them and the backdrop, under the
     /// current background and palette; their colours are never adjusted for contrast.
     protected: [bool; 16],
+    preserve_card: bool,
     mask: Vec<u8>,
     /// The mask `compose` last read, and per mask row a bit for each pixel that has changed
     /// since.
@@ -423,6 +424,7 @@ impl Presenter {
             // frame pixels, but never so gently that a full mask stays translucent.
             ramp: (rw as i64 * 256 / 150).max(MIN_RAMP),
             protected: [false; 16],
+            preserve_card: false,
             mask: vec![0; MASK_WIDTH * MASK_HEIGHT],
             mask_prev: vec![0; MASK_WIDTH * MASK_HEIGHT],
             mask_changes: vec![0; MASK_HEIGHT * MASK_WORDS],
@@ -873,6 +875,13 @@ impl Presenter {
                 }
             }
         }
+        // On multicolour artwork the same outline can surround several fills.
+        // The fallback mix would turn all exposed colours into a single ink.
+        self.preserve_card = outline_target < target
+            && held.iter().filter(|row| row.iter().any(|&n| n > 0)).count() >= 3;
+        if self.preserve_card {
+            return rgb;
+        }
         let mut out = rgb;
         for i in 0..16 {
             let graphics = i as u8 != background && !backdrop[i];
@@ -1034,7 +1043,10 @@ impl Presenter {
     /// sampled every [`BACKDROP_STEP`] pixels and at the last pixel and linearly interpolated
     /// between samples (rounding half up), fused here with the dither and blend.
     fn draw(&mut self, millis: i64) {
-        let backdrop = Backdrop::new(self.stage, self.width as i64, self.height as i64, millis);
+        let mut backdrop = Backdrop::new(self.stage, self.width as i64, self.height as i64, millis);
+        if self.preserve_card {
+            backdrop.card = Some(self.stage);
+        }
         let width = self.width;
         let last = width - 1;
         let rows = self.frame.chunks_exact_mut(width * 4);
@@ -1252,6 +1264,7 @@ fn drift(millis: i64, period: i64) -> i64 {
 /// colour and a glow of its hue-shifted neighbour drifting slowly, and a vignette. Colours are
 /// 8.8 fixed point.
 struct Backdrop {
+    card: Option<[i64; 3]>,
     width: i64,
     height: i64,
     base: [i64; 3],
@@ -1273,6 +1286,7 @@ impl Backdrop {
             (colour, cx, cy, (1i64 << 32) / (r * r), strength)
         };
         Backdrop {
+            card: None,
             width,
             height,
             base,
@@ -1296,7 +1310,11 @@ impl Backdrop {
             }
         }
         let v = 65536 - 30_000 * ((x - hw) * (x - hw) + (y - hh) * (y - hh)) / corner;
-        c.map(|ch| ((ch * v) >> 16).clamp(0, 65280) as u32)
+        let shaded = c.map(|ch| ((ch * v) >> 16).clamp(0, 65280) as u32);
+        match self.card {
+            Some(stage) => [0, 1, 2].map(|i| (3 * stage[i] as u32 + shaded[i]) / 4),
+            None => shaded,
+        }
     }
 }
 

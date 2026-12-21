@@ -89,7 +89,12 @@ the backdrop. Each call adds every `i` with some `j` where
 `worst(lum(rgb(j))) >= min(TARGET, max(worst(0), worst(65025)))`, `held[i][j] > 0` and
 `held[i][j] * 3 >= back[i]`.
 
-The drawn colour of `i` is `rgb(i)`, except when `back[i] > 0`, `i` is not stage-legible and not
+When the capped outline target is below `TARGET` and at least three distinct graphics
+indices have a nonzero row in `held`, preserve all disc colours for this frame. For each
+8.8 backdrop sample after the vignette and clamp, use `(3 * stage + sample) // 4` per
+channel before interpolation. This keeps dark lettering on a bright multicolour card.
+
+Otherwise the drawn colour of `i` is `rgb(i)`, except when `back[i] > 0`, `i` is not stage-legible and not
 protected. Then it is `fix(rgb(i))`: for `k = 1..16` in order, try the white mix
 `v + (255 - v) * k // 16` then the black mix `v * (16 - k) // 16` per channel, and take the first
 with `worst(lum(c)) >= TARGET`. If none reaches it, take the candidate with the highest `worst`, starting
