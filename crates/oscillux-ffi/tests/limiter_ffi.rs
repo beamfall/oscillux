@@ -424,7 +424,7 @@ fn invalid_flash_configs_and_null_arguments_are_refused() {
             ..valid
         },
         OscilluxFlashConfig {
-            red_rule: 2,
+            red_rule: 3,
             ..valid
         },
         OscilluxFlashConfig {

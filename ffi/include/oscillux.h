@@ -519,6 +519,7 @@ OSCILLUX_API int32_t oscillux_limiter_process(OscilluxLimiter *limiter,
 /* OscilluxFlashConfig.red_rule values. */
 #define OSCILLUX_FLASH_RED_RULE_WCAG20 0u
 #define OSCILLUX_FLASH_RED_RULE_ISO_9241_391 1u
+#define OSCILLUX_FLASH_RED_RULE_BOTH 2u
 
 /* Analyzer configuration. Members are append-only; struct_size selects the released layout. */
 typedef struct OscilluxFlashConfig {

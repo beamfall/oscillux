@@ -65,7 +65,9 @@ export function createPatternAuditor(opts) {
   const fw = Math.max(1, Math.round(width * fieldFraction));
   const fh = Math.max(1, Math.round(height * fieldFraction));
   const fieldPx = fw * fh;
-  const degPx = Math.sqrt(fieldPx) / 10;
+  const degPxX = fw / 10;
+  const degPxY = fh / 10;
+  const degPxDiag = Math.SQRT2 / Math.hypot(1 / degPxX, 1 / degPxY);
 
   const maxLine = width + height;
   const luma = new Float64Array(nPx);
@@ -93,7 +95,7 @@ export function createPatternAuditor(opts) {
   let summaryMaxAreaOrientation = 'none';
   const summaryOrientations = { vertical: 0, horizontal: 0, diag45: 0, diag135: 0 };
 
-  function scanLine(len, ds, mask, cpdStats) {
+  function scanLine(len, ds, degPx, mask, cpdStats) {
     if (len < minTransitions + 1) return;
     // Prominence-based hysteresis extremum extraction with flat-plateau midpoint locations.
     let extCount = 0;
@@ -263,7 +265,7 @@ export function createPatternAuditor(opts) {
         lineIdx[x] = idx;
         lineVals[x] = luma[idx];
       }
-      scanLine(width, 1, masks.vertical, cpdByOri.vertical);
+      scanLine(width, 1, degPxX, masks.vertical, cpdByOri.vertical);
     }
 
     // horizontal stripes vary vertically down each column.
@@ -273,7 +275,7 @@ export function createPatternAuditor(opts) {
         lineIdx[y] = idx;
         lineVals[y] = luma[idx];
       }
-      scanLine(height, 1, masks.horizontal, cpdByOri.horizontal);
+      scanLine(height, 1, degPxY, masks.horizontal, cpdByOri.horizontal);
     }
 
     // diag45 stripes (x - y = const) scanned perpendicular along (+1, -1).
@@ -285,7 +287,7 @@ export function createPatternAuditor(opts) {
         lineVals[len] = luma[idx];
         len++; x++; y--;
       }
-      scanLine(len, Math.SQRT2, masks.diag45, cpdByOri.diag45);
+      scanLine(len, Math.SQRT2, degPxDiag, masks.diag45, cpdByOri.diag45);
     }
     for (let x0 = 1; x0 < width; x0++) {
       let x = x0, y = height - 1, len = 0;
@@ -295,7 +297,7 @@ export function createPatternAuditor(opts) {
         lineVals[len] = luma[idx];
         len++; x++; y--;
       }
-      scanLine(len, Math.SQRT2, masks.diag45, cpdByOri.diag45);
+      scanLine(len, Math.SQRT2, degPxDiag, masks.diag45, cpdByOri.diag45);
     }
 
     // diag135 stripes (x + y = const) scanned perpendicular along (+1, +1).
@@ -307,7 +309,7 @@ export function createPatternAuditor(opts) {
         lineVals[len] = luma[idx];
         len++; x++; y++;
       }
-      scanLine(len, Math.SQRT2, masks.diag135, cpdByOri.diag135);
+      scanLine(len, Math.SQRT2, degPxDiag, masks.diag135, cpdByOri.diag135);
     }
     for (let y0 = 1; y0 < height; y0++) {
       let x = 0, y = y0, len = 0;
@@ -317,7 +319,7 @@ export function createPatternAuditor(opts) {
         lineVals[len] = luma[idx];
         len++; x++; y++;
       }
-      scanLine(len, Math.SQRT2, masks.diag135, cpdByOri.diag135);
+      scanLine(len, Math.SQRT2, degPxDiag, masks.diag135, cpdByOri.diag135);
     }
 
     const mv = masks.vertical, mh = masks.horizontal, m45 = masks.diag45, m135 = masks.diag135;

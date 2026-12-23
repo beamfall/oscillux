@@ -22,8 +22,8 @@ pub use overlay::{FlashOverlay, FlashOverlayError, FlashOverlayReport};
 pub use policy::{Policy, PolicyError, PolicyField};
 pub use regions::{
     FlashAnalyzer, FlashConfig, FlashConfigError, FlashReport, RedRule, RegionColor, RegionError,
-    RegionSample, DARKER_LIMIT, LUMINANCE_CHANGE, MAX_GRID, RED_CHANGE, RED_CHROMATICITY_CHANGE,
-    RED_SATURATION,
+    RegionSample, CHROMA_LUMA_FLOOR, DARKER_LIMIT, LUMINANCE_CHANGE, MAX_GRID, RED_CHANGE,
+    RED_CHROMATICITY_CHANGE, RED_SATURATION,
 };
 pub use state::Limiter;
 

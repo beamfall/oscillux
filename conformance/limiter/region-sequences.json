@@ -1511,6 +1511,60 @@
         {"t": 125, "admitted": true, "general": false, "red": false, "generalRegions": 0, "redRegions": 0, "flashes": 0, "redFlashes": 0, "exceeds": false},
         {"t": 250, "admitted": true, "general": false, "red": true, "generalRegions": 0, "redRegions": 1, "flashes": 0, "redFlashes": 0.5, "exceeds": false}
       ]
+    },
+    {
+      "name": "combined-luma-and-red-area",
+      "derivation": "6 by 6 grid (2 by 2 window, area limit 1). Region 0 has a general luma flash (0 -> 0.5) and region 1 has a WCAG 2.0 red flash (0 -> 0.25) at 100 ms. Neither alone exceeds 1 region, but combined they reach 2 > 1 in the top-left window, so both general and red transitions fire at 100 ms.",
+      "mode": "measure",
+      "config": {"columns": 6, "rows": 6, "fieldWidth": 0.3333333333333333, "fieldHeight": 0.3333333333333333, "maxFieldArea": 0.25, "maxFlashHz": 3, "maxRedFlashes": 3, "redRule": 0},
+      "frames": [
+        {"t": 0, "luminance": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "red": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+        {"t": 100, "luminance": [0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "red": [0, 0.25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+      ],
+      "expected": [
+        {"t": 0, "admitted": true, "general": false, "red": false, "generalRegions": 0, "redRegions": 0, "flashes": 0, "redFlashes": 0, "exceeds": false},
+        {"t": 100, "admitted": true, "general": true, "red": true, "generalRegions": 1, "redRegions": 1, "flashes": 0.5, "redFlashes": 0.5, "exceeds": false}
+      ]
+    },
+    {
+      "name": "red-rule-both-scale-and-hue",
+      "derivation": "RedRule::Both (redRule 2) unites WCAG 2.0 and ISO 9241-391: (0.4, 0, 0) -> (0.15, 0, 0) at 125 ms (WCAG scale), then (0.0625, 0, 0) -> (0, 0, 0.0625) at 375 ms and back to (0.0625, 0, 0) at 500 ms (ISO hue) count as red transitions.",
+      "mode": "measure",
+      "config": {"columns": 1, "rows": 1, "fieldWidth": 0.3333333333333333, "fieldHeight": 0.3333333333333333, "maxFieldArea": 0.25, "maxFlashHz": 3, "maxRedFlashes": 3, "redRule": 2},
+      "frames": [
+        {"t": 0, "rgb": [0.4, 0, 0]},
+        {"t": 125, "rgb": [0.15, 0, 0]},
+        {"t": 250, "rgb": [0.0625, 0, 0]},
+        {"t": 375, "rgb": [0, 0, 0.0625]},
+        {"t": 500, "rgb": [0.0625, 0, 0]}
+      ],
+      "expected": [
+        {"t": 0, "admitted": true, "general": false, "red": false, "generalRegions": 0, "redRegions": 0, "flashes": 0, "redFlashes": 0, "exceeds": false},
+        {"t": 125, "admitted": true, "general": false, "red": true, "generalRegions": 0, "redRegions": 1, "flashes": 0, "redFlashes": 0.5, "exceeds": false},
+        {"t": 250, "admitted": true, "general": false, "red": false, "generalRegions": 0, "redRegions": 0, "flashes": 0, "redFlashes": 0.5, "exceeds": false},
+        {"t": 375, "admitted": true, "general": false, "red": true, "generalRegions": 0, "redRegions": 1, "flashes": 0, "redFlashes": 1, "exceeds": false},
+        {"t": 500, "admitted": true, "general": false, "red": true, "generalRegions": 0, "redRegions": 1, "flashes": 0, "redFlashes": 1.5, "exceeds": false}
+      ]
+    },
+    {
+      "name": "red-rule-near-black-floor",
+      "derivation": "Near-black colors below CHROMA_LUMA_FLOOR (10 / 32767.5) are treated as black with no chromaticity under RedRule::Both, so (0.0005, 0, 0) <-> (0, 0, 0.0005) produces 0 red transitions.",
+      "mode": "measure",
+      "config": {"columns": 1, "rows": 1, "fieldWidth": 0.3333333333333333, "fieldHeight": 0.3333333333333333, "maxFieldArea": 0.25, "maxFlashHz": 3, "maxRedFlashes": 3, "redRule": 2},
+      "frames": [
+        {"t": 0, "rgb": [0.0005, 0, 0]},
+        {"t": 125, "rgb": [0, 0, 0.0005]},
+        {"t": 250, "rgb": [0.0005, 0, 0]},
+        {"t": 375, "rgb": [0, 0, 0.0005]},
+        {"t": 500, "rgb": [0.0005, 0, 0]}
+      ],
+      "expected": [
+        {"t": 0, "admitted": true, "general": false, "red": false, "generalRegions": 0, "redRegions": 0, "flashes": 0, "redFlashes": 0, "exceeds": false},
+        {"t": 125, "admitted": true, "general": false, "red": false, "generalRegions": 0, "redRegions": 0, "flashes": 0, "redFlashes": 0, "exceeds": false},
+        {"t": 250, "admitted": true, "general": false, "red": false, "generalRegions": 0, "redRegions": 0, "flashes": 0, "redFlashes": 0, "exceeds": false},
+        {"t": 375, "admitted": true, "general": false, "red": false, "generalRegions": 0, "redRegions": 0, "flashes": 0, "redFlashes": 0, "exceeds": false},
+        {"t": 500, "admitted": true, "general": false, "red": false, "generalRegions": 0, "redRegions": 0, "flashes": 0, "redFlashes": 0, "exceeds": false}
+      ]
     }
   ],
   "colors": [
@@ -1539,6 +1593,7 @@
     {"name": "flash-hz-0", "config": {"columns": 16, "rows": 16, "fieldWidth": 0.3333333333333333, "fieldHeight": 0.3333333333333333, "maxFieldArea": 0.25, "maxFlashHz": 0, "maxRedFlashes": 3, "redRule": 0}, "error": "flash-hz"},
     {"name": "red-flashes-4", "config": {"columns": 16, "rows": 16, "fieldWidth": 0.3333333333333333, "fieldHeight": 0.3333333333333333, "maxFieldArea": 0.25, "maxFlashHz": 3, "maxRedFlashes": 4, "redRule": 0}, "error": "red-flashes"},
     {"name": "red-rule-iso", "config": {"columns": 16, "rows": 16, "fieldWidth": 0.3333333333333333, "fieldHeight": 0.3333333333333333, "maxFieldArea": 0.25, "maxFlashHz": 3, "maxRedFlashes": 3, "redRule": 1}, "error": null},
-    {"name": "red-rule-2", "config": {"columns": 16, "rows": 16, "fieldWidth": 0.3333333333333333, "fieldHeight": 0.3333333333333333, "maxFieldArea": 0.25, "maxFlashHz": 3, "maxRedFlashes": 3, "redRule": 2}, "error": "red-rule"}
+    {"name": "red-rule-both", "config": {"columns": 16, "rows": 16, "fieldWidth": 0.3333333333333333, "fieldHeight": 0.3333333333333333, "maxFieldArea": 0.25, "maxFlashHz": 3, "maxRedFlashes": 3, "redRule": 2}, "error": null},
+    {"name": "red-rule-3", "config": {"columns": 16, "rows": 16, "fieldWidth": 0.3333333333333333, "fieldHeight": 0.3333333333333333, "maxFieldArea": 0.25, "maxFlashHz": 3, "maxRedFlashes": 3, "redRule": 3}, "error": "red-rule"}
   ]
 }

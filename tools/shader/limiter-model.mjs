@@ -153,6 +153,7 @@ export const UV_VERTS = [[7386, 8567], [5044, 8852], [6396, 7255]];
 export const UV_T = 10683798, UV_TH = 10791225, UV_TF = 10634475, UV_TVF = 12233465;
 // The definite step's distance in codes (UV_TH is its square): codes further apart on either axis
 // are more than 0.2 apart.
+export const UV_LUMA_FLOOR = 10;
 export const UV_R = 3285;
 // The boxes (uvStep): SB holds saturated codes in 8-code cells from (UV_SU0, UV_SV0), 9 bits of u
 // cell and 8 of v; FB far codes in 64-code cells from (UV_FU0, UV_FV0), 7 bits each. A min is
@@ -322,7 +323,7 @@ export function uvStep(xh, yh, zh, wh, kb, r, g, b, pr, pg, pb, out) {
   let fu0 = xh >>> 9, fu1 = yh >>> 9, fv0 = (zh >>> 8) & 127, fv1 = (wh >>> 8) & 127;
   let sbk = (kb & UV_SBK) !== 0, fbk = (kb & UV_FBK) !== 0, dir = 0;
   let sbu = (kb & UV_SBU) !== 0, fbu = (wh & UV_FBU) !== 0;
-  if ((r | g | b) !== 0) {
+  if (lumaCode(r, g, b) >= UV_LUMA_FLOOR) {
     const c = uvCode(r, g, b), u = c >> 14, v = c & 16383, sat = uvSat(r, g, b);
     if (r !== pr || g !== pg || b !== pb) {
       if (sat) {
@@ -791,6 +792,7 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     const reachY = REGULAR_REACH * Math.floor(H / BLOCKS_Y);
     for (let y = 0; y < H; y++) {
       const by = rowBlock[y];
+      const y0 = Math.floor(by * H / BLOCKS_Y), y1 = Math.floor((by + 1) * H / BLOCKS_Y);
       scanRow = y * W;
       for (let bx = 0; bx < BLOCKS_X; bx++) {
         const x0 = Math.floor(bx * W / BLOCKS_X), x1 = Math.floor((bx + 1) * W / BLOCKS_X), k = by * BLOCKS_X + bx;
@@ -801,12 +803,12 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
         }
         if (!count) continue;
         barea[k] += count;
-        if (count > amb && edgeOnly(across, x0, x1, W)) {
+        scanCol = (x0 + x1) >> 1;
+        if (count > amb && (edgeOnly(across, x0, x1, W) || edgeOnly(down, y0, y1, H))) {
           bfloor[k] += count;
           continue;
         }
         const reachX = REGULAR_REACH * (x1 - x0);
-        scanCol = (x0 + x1) >> 1;
         const ra = count > amb ? regularScan(across, Math.max(0, x0 - reachX), Math.min(W, x1 + reachX)) : 0;
         if (ra && regularPattern(ra, regularScan(down, Math.max(0, y - reachY), Math.min(H, y + reachY + 1)))) {
           bfloor[k] += count;

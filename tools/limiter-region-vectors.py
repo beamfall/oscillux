@@ -33,7 +33,8 @@ DARKER_LIMIT = 0.8
 RED_CHANGE = 0.0625
 RED_SATURATION = 0.8
 RED_CHROMATICITY_CHANGE = 0.2
-WCAG20, ISO = 0, 1
+CHROMA_LUMA_FLOOR = 10.0 / 32767.5
+WCAG20, ISO, BOTH = 0, 1, 2
 DEFAULT_CONFIG = {
     "columns": 16,
     "rows": 16,
@@ -124,7 +125,7 @@ def chromaticity(r, g, b):
     y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b
     z = 0.0193339 * r + 0.1191920 * g + 0.9503041 * b
     d = x + 15 * y + 3 * z
-    if d == 0:
+    if d == 0 or y < CHROMA_LUMA_FLOOR:
         return (0.0, 0.0, True, False)
     return (4 * x / d, 9 * y / d, False, r / (r + g + b) >= RED_SATURATION)
 
@@ -133,9 +134,9 @@ class ChromaTracker:
     """README step 2 (ISO rule): bounding boxes of the chromatic and the saturated states shown
     since the last counted change, and whether black was shown."""
 
-    def __init__(self, c):
+    def __init__(self, c, black_counts=True):
         self.all, self.sat, self.black = None, None, False
-        self.add(c)
+        self.add(c, black_counts)
 
     def copy(self):
         t = ChromaTracker((0.0, 0.0, True, False))
@@ -156,17 +157,20 @@ class ChromaTracker:
         dv = max(abs(v - box[2]), abs(v - box[3]))
         return math.sqrt(du * du + dv * dv) > RED_CHROMATICITY_CHANGE
 
-    def add(self, c):
+    def add(self, c, black_counts=True):
         u, v, black, saturated = c
         if black:
-            self.black = True
+            if black_counts:
+                self.black = True
             return
         self.all = self.grow(self.all, u, v)
         if saturated:
             self.sat = self.grow(self.sat, u, v)
 
-    def step(self, c):
+    def step(self, c, black_counts=True):
         u, v, black, saturated = c
+        if black and not black_counts:
+            return False
         if black:
             counts = self.sat is not None
         elif saturated:
@@ -175,7 +179,7 @@ class ChromaTracker:
             counts = self.farther(self.sat, u, v)
         if counts:
             self.all, self.sat, self.black = None, None, False
-        self.add(c)
+        self.add(c, black_counts)
         return counts
 
 
@@ -183,17 +187,24 @@ def window_size(field, regions):
     return min(max(math.floor(field * regions + 0.5), 1), regions)
 
 
-def concurrent(flags, config):
-    """README step 3, by brute force over every window position."""
+def transitions(lum_flags, red_flags, config):
+    """Combined general || red summed-area check over every window position."""
     cols, rows = config["columns"], config["rows"]
     w, h = window_size(config["fieldWidth"], cols), window_size(config["fieldHeight"], rows)
     limit = config["maxFieldArea"] * w * h
+    g_hit, r_hit = False, False
     for y in range(rows - h + 1):
         for x in range(cols - w + 1):
-            n = sum(flags[(y + dy) * cols + x + dx] for dy in range(h) for dx in range(w))
-            if n > limit:
-                return True
-    return False
+            c = sum(lum_flags[(y + dy) * cols + x + dx] or red_flags[(y + dy) * cols + x + dx]
+                    for dy in range(h) for dx in range(w))
+            if c > limit:
+                if any(lum_flags[(y + dy) * cols + x + dx] for dy in range(h) for dx in range(w)):
+                    g_hit = True
+                if any(red_flags[(y + dy) * cols + x + dx] for dy in range(h) for dx in range(w)):
+                    r_hit = True
+                if g_hit and r_hit:
+                    return (True, True)
+    return (g_hit, r_hit)
 
 
 def values(frame, key, n):
@@ -207,14 +218,14 @@ def colors_of(frame, n):
     return [tuple(c) for c in rgb] if isinstance(rgb[0], list) else [tuple(rgb)] * n
 
 
-def inputs(frame, n, iso):
+def inputs(frame, n, rule):
     """(luminance, WCAG 2.0 red, chromaticity or None) per region, as the analyzer derives them."""
     if "rgb" in frame:
         colors = colors_of(frame, n)
         levels = [from_linear_rgb(*c) for c in colors]
         return ([l for l, _ in levels], [r for _, r in levels],
                 [chromaticity(*c) for c in colors])
-    assert not iso, "the ISO rule refuses frames without colors"
+    assert rule == WCAG20, "ISO/Both rules refuse frames without colors"
     return values(frame, "luminance", n), values(frame, "red", n), None
 
 
@@ -225,10 +236,13 @@ def image_of(frame):
 def run(config, frames, mode):
     """Returns (reports, committed general times, committed red times, displayed images)."""
     n = config["columns"] * config["rows"]
-    iso = config["redRule"] == ISO
+    rule = config["redRule"]
+    use_wcag = rule != ISO
+    use_chroma = rule != WCAG20
+    black_counts = rule == ISO
     general_limit = 2 * config["maxFlashHz"]
     red_limit = 2 * config["maxRedFlashes"]
-    lum_t = red_t = None
+    lum_t = wcag_t = chroma_t = None
     rings = {"general": [], "red": []}
     committed = {"general": [], "red": []}
     previous, discontinuity = None, False
@@ -238,11 +252,11 @@ def run(config, frames, mode):
         if f.get("reset"):
             discontinuity = previous is not None
         assert discontinuity or previous is None or now >= previous
-        lum, red, chroma = inputs(f, n, iso)
+        lum, red, chroma = inputs(f, n, rule)
         if previous is None:
             lum_t = [Tracker(v, general_change, DARKER_LIMIT) for v in lum]
-            red_t = ([ChromaTracker(c) for c in chroma] if iso
-                     else [Tracker(v, red_change, math.inf) for v in red])
+            wcag_t = [Tracker(v, red_change, math.inf) for v in red]
+            chroma_t = [ChromaTracker(c, black_counts) for c in chroma] if use_chroma else None
             previous, image = now, image_of(f)
             shown.append(dict(f))
             reports.append(report(now, True, False, False, 0, 0, 0, 0, False))
@@ -254,15 +268,19 @@ def run(config, frames, mode):
         for k in rings:
             rings[k] = [t for t in rings[k] if now - t < WINDOW_MS]
         new_lum = [t.copy() for t in lum_t]
-        new_red = [t.copy() for t in red_t]
+        new_wcag = [t.copy() for t in wcag_t]
+        new_chroma = [t.copy() for t in chroma_t] if use_chroma else None
         lum_flags = [t.step(v) for t, v in zip(new_lum, lum)]
-        red_flags = [t.step(v) for t, v in zip(new_red, chroma if iso else red)]
-        g, r = concurrent(lum_flags, config), concurrent(red_flags, config)
+        wcag_flags = [t.step(v) for t, v in zip(new_wcag, red)] if use_wcag else [False] * n
+        chroma_flags = ([t.step(c, black_counts) for t, c in zip(new_chroma, chroma)]
+                        if use_chroma else [False] * n)
+        red_flags = [w or c for w, c in zip(wcag_flags, chroma_flags)]
+        g, r = transitions(lum_flags, red_flags, config)
         admitted = mode == "measure" or (
             (not g or len(rings["general"]) + 1 <= general_limit)
             and (not r or len(rings["red"]) + 1 <= red_limit))
         if admitted:
-            lum_t, red_t, image = new_lum, new_red, image_of(f)
+            lum_t, wcag_t, chroma_t, image = new_lum, new_wcag, new_chroma, image_of(f)
             for k, hit in (("general", g), ("red", r)):
                 if hit:
                     rings[k].append(now)
@@ -582,6 +600,37 @@ def red_rule_cases():
              "over-refusal it documents). Luminance 0.12435, 0.20473, 0.1063: the rise 0.08038 "
              "and fall 0.09843 are below 0.1.",
              red_rule, "measure", corner, [], [250], peak=0, red_peak=0.5),
+        case("combined-luma-and-red-area",
+             "6 by 6 grid (2 by 2 window, area limit 1). Region 0 has a general luma flash "
+             "(0 -> 0.5) and region 1 has a WCAG 2.0 red flash (0 -> 0.25) at 100 ms. Neither "
+             "alone exceeds 1 region, but combined they reach 2 > 1 in the top-left window, so "
+             "both general and red transitions fire at 100 ms.",
+             SIX, "measure",
+             [
+                 {"t": 0, "luminance": [0.0] * 36, "red": [0.0] * 36},
+                 {"t": 100, "luminance": [0.5] + [0.0] * 35, "red": [0.0, 0.25] + [0.0] * 34},
+             ],
+             [100], [100], peak=0.5, red_peak=0.5),
+        case("red-rule-both-scale-and-hue",
+             "RedRule::Both (redRule 2) unites WCAG 2.0 and ISO 9241-391: (0.4, 0, 0) -> "
+             "(0.15, 0, 0) at 125 ms (WCAG scale), then (0.0625, 0, 0) -> (0, 0, 0.0625) at "
+             "375 ms and back to (0.0625, 0, 0) at 500 ms (ISO hue) count as red transitions.",
+             dict(ONE, redRule=BOTH), "measure",
+             [
+                 {"t": 0, "rgb": [0.4, 0, 0]},
+                 {"t": 125, "rgb": [0.15, 0, 0]},
+                 {"t": 250, "rgb": [0.0625, 0, 0]},
+                 {"t": 375, "rgb": [0, 0, 0.0625]},
+                 {"t": 500, "rgb": [0.0625, 0, 0]},
+             ],
+             [], [125, 375, 500], peak=0, red_peak=1.5),
+        case("red-rule-near-black-floor",
+             "Near-black colors below CHROMA_LUMA_FLOOR (10 / 32767.5) are treated as black "
+             "with no chromaticity under RedRule::Both, so (0.0005, 0, 0) <-> (0, 0, 0.0005) "
+             "produces 0 red transitions.",
+             dict(ONE, redRule=BOTH), "measure",
+             toggle((0.0005, 0, 0), (0, 0, 0.0005), count=5),
+             [], [], peak=0, red_peak=0),
     ]
 
 
@@ -640,7 +689,8 @@ def validation():
         v("flash-hz-0", "flash-hz", maxFlashHz=0),
         v("red-flashes-4", "red-flashes", maxRedFlashes=4),
         v("red-rule-iso", None, redRule=ISO),
-        v("red-rule-2", "red-rule", redRule=2),
+        v("red-rule-both", None, redRule=BOTH),
+        v("red-rule-3", "red-rule", redRule=3),
     ]
 
 

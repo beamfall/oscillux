@@ -210,6 +210,8 @@ export function createAuditor({ width: W, height: H, field = { fw: 1 / 3, fh: 1 
     const reachY = REGULAR_REACH * Math.floor(H / BLOCKS_Y);
     for (let y = 0; y < H; y++) {
       row = y * W;
+      const by = tileRow[y];
+      const y0 = Math.floor(by * H / BLOCKS_Y), y1 = Math.floor((by + 1) * H / BLOCKS_Y);
       for (let bx = 0; bx < BLOCKS_X; bx++) {
         const x0 = Math.floor(bx * W / BLOCKS_X), x1 = Math.floor((bx + 1) * W / BLOCKS_X);
         let count = 0, amb = 0;
@@ -218,12 +220,12 @@ export function createAuditor({ width: W, height: H, field = { fw: 1 / 3, fh: 1 
           if (l) { count++; if (ambiguous(l)) { amb++; onFloor[row + x] = 1; } }
         }
         if (count <= amb) continue;
-        if (edgeOnly(across, x0, x1, W)) {
+        col = (x0 + x1) >> 1;
+        if (edgeOnly(across, x0, x1, W) || edgeOnly(down, y0, y1, H)) {
           for (let x = x0; x < x1; x++) onFloor[row + x] = 1;
           continue;
         }
         const reachX = REGULAR_REACH * (x1 - x0);
-        col = (x0 + x1) >> 1;
         const ra = regularScan(across, Math.max(0, x0 - reachX), Math.min(W, x1 + reachX));
         if (ra && regularPattern(ra, regularScan(down, Math.max(0, y - reachY), Math.min(H, y + reachY + 1)))) {
           for (let x = x0; x < x1; x++) onFloor[row + x] = 1;

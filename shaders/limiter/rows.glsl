@@ -127,6 +127,25 @@ void edgeStep(inout uint first, inout uint prev, inout int turns, uint v) {
     prev = v;
 }
 
+// Vertical edge floor across sub-block column x, rows [y0, y1) (limiter-model.mjs, edgeOnly(down, ...)).
+bool rowsEdgeDown(int x, int y0, int y1, int height, int unit, float deltaMs) {
+    uint firstL = 0u, prevL = 0u, firstR = 0u, prevR = 0u;
+    int turnsL = 0, turnsR = 0;
+    uint unused = 0u;
+    ivec2 none;
+    for (int y = y0; y < y1; y++) {
+        uint last = rowsLast(ivec2(x, y), unit, deltaMs, false, unused, none);
+        edgeStep(firstL, prevL, turnsL, edgeDir(last, 0u));
+        edgeStep(firstR, prevR, turnsR, edgeDir(last, 2u));
+        if (turnsL == 2 && turnsR == 2) return false;
+    }
+    if (turnsL != 1 && turnsR != 1) return false;
+    uint before = y0 > 0 ? rowsLast(ivec2(x, y0 - 1), unit, deltaMs, false, unused, none) : 0u;
+    uint after = y1 < height ? rowsLast(ivec2(x, y1), unit, deltaMs, false, unused, none) : 0u;
+    return (turnsL == 1 && (y0 == 0 || edgeDir(before, 0u) == firstL) && (y1 >= height || edgeDir(after, 0u) == prevL))
+        || (turnsR == 1 && (y0 == 0 || edgeDir(before, 2u) == firstR) && (y1 >= height || edgeDir(after, 2u) == prevR));
+}
+
 // regularScan over positions a..b-1 of row `at` (across) or column `at` (down).
 uint rowsScan(bool down, int at, int a, int b, int unit, float deltaMs) {
     ScanChannel l = scanStart();
@@ -181,6 +200,12 @@ void main() {
         uint after = x1 < size.x ? rowsLast(ivec2(x1, p.y), unit, deltaMs, false, unused, none) : 0u;
         whole = (turnsL == 1 && (x0 == 0 || edgeDir(before, 0u) == firstL) && (x1 >= size.x || edgeDir(after, 0u) == prevL))
             || (turnsR == 1 && (x0 == 0 || edgeDir(before, 2u) == firstR) && (x1 >= size.x || edgeDir(after, 2u) == prevR));
+    }
+    if (!whole && count > ambiguous) {
+        int by = (BLOCKS_Y * (p.y + 1) - 1) / size.y;
+        int y0 = by * size.y / BLOCKS_Y;
+        int y1 = (by + 1) * size.y / BLOCKS_Y;
+        whole = rowsEdgeDown((x0 + x1) >> 1, y0, y1, size.y, unit, deltaMs);
     }
     if (whole) {
         floorCount = count;

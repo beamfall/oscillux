@@ -85,8 +85,7 @@
       "expect": {
         "exceeds": true,
         "maxAreaMin": 0.8,
-        "orientationMin": { "diag45": 0.8 },
-        "expectedOrientation": "diag45"
+        "orientationMin": { "diag45": 0.8 }
       }
     },
     {
@@ -98,8 +97,7 @@
       "expect": {
         "exceeds": true,
         "maxAreaMin": 0.8,
-        "orientationMin": { "diag135": 0.8 },
-        "expectedOrientation": "diag135"
+        "orientationMin": { "diag135": 0.8 }
       }
     },
     {

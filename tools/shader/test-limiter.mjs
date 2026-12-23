@@ -386,6 +386,18 @@ test('a saturated-red coarse checker reversing over part of the field is limited
   assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
 });
 
+test('coarse horizontal stripes reversing across a vertical sub-block boundary are limited (CORE-5079)', () => {
+  const { held, tiles } = runVector('coarse-hstripes-reversal');
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
+});
+
+test('saturated-red coarse horizontal stripes reversing across a vertical sub-block boundary are limited (CORE-5079)', () => {
+  const { held, tiles } = runVector('red-coarse-hstripes-reversal');
+  assert.ok(held.some(h => h > 0), 'nothing was held');
+  assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
+});
+
 test('a wide bar moving over a constant mean is never held (CORE-3327 r4)', () => {
   const { held, same } = runVector('moving-bar-constant-mean');
   assert.equal(held.reduce((a, b) => a + b, 0), 0);
@@ -2109,20 +2121,20 @@ test(`u'v': a zero restart before the first frame seeds the auditor's boxes unkn
   a.restart('zero');
   let fell = 0;
   for (let t = 0; t < 125; t++) {
-    const c = t < 124 ? BLACK : [0, 0, 1];
+    const c = t < 124 ? BLACK : [0, 0, 20];
     for (let j = 0; j < w * h; j++) px.set([...c, 255], 4 * j);
     const r = lim.step(px, DT);
     fell += r.stats.fired[3];
     a.push(r.out, DT);
   }
-  assert.equal(fell, w * h, 'the limiter fell on every pixel at (0, 0, 1)');
+  assert.equal(fell, w * h, 'the limiter fell on every pixel at (0, 0, 20)');
   assert.deepEqual(a.transitions[3], [124], 'the auditor counts the fall on frame 124');
 });
 
 test(`u'v': a zero restart before a non-black first frame counts the limiter's fall there`, () => {
   const w = 64, h = 36, lim = model.createLimiter({ width: w, height: h, start: 'zero' });
   const a = createAuditor({ width: w, height: h }), px = new Uint8Array(w * h * 4);
-  for (let j = 0; j < w * h; j++) px.set([0, 0, 1, 255], 4 * j);
+  for (let j = 0; j < w * h; j++) px.set([0, 0, 20, 255], 4 * j);
   // The limiter asks for a red fall at every pixel from the zero texel; an output that showed this
   // frame must count that fall in the auditor too.
   assert.equal(lim.step(px, DT).stats.requests[3], w * h, 'the limiter asks to fall on every pixel');
@@ -2146,6 +2158,16 @@ test(`u'v': a zero restart before the first frame leaves the auditor's red memor
   }
   assert.equal(fell.length, 1, `the limiter falls once at every pixel (frames ${fell})`);
   assert.deepEqual(a.transitions[3], fell, 'the auditor counts that fall');
+});
+
+test(`u'v': near-black dithering below UV_LUMA_FLOOR produces 0 red transitions and 0 held pixels (CORE-5079)`, () => {
+  for (const [a, b] of [[[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [1, 1, 1]], [[60, 0, 0], [0, 0, 1]]]) {
+    const { held, audit } = run({ kind: 'square', hz: 10, on: a, off: b }, { frames: 90 });
+    assert.equal(held.reduce((s, x) => s + x, 0), 0, `(${a})<->(${b}) held pixels`);
+    assert.equal(audit.maxPerWindow('red'), 0, `(${a})<->(${b}) red transitions`);
+  }
+  const { held } = run({ kind: 'square', hz: 10, on: [60, 0, 0], off: BLACK }, { frames: 90 });
+  assert.equal(held.reduce((s, x) => s + x, 0), 0, 'red-black-dim-10hz stays 0 held');
 });
 
 test(`u'v': the 32-bit marker and the RGBA16UI clamp (P1-3)`, () => {

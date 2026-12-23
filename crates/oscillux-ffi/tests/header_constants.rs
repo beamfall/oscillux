@@ -144,6 +144,10 @@ fn every_header_constant_matches_its_rust_value() {
             "OSCILLUX_FLASH_RED_RULE_ISO_9241_391",
             oscillux_core::limiter::RedRule::Iso9241_391 as u32,
         ),
+        expected(
+            "OSCILLUX_FLASH_RED_RULE_BOTH",
+            oscillux_core::limiter::RedRule::Both as u32,
+        ),
         // Palette tour (CORE-2369).
         expected(
             "OSCILLUX_PALETTE_TOUR_COUNT",

@@ -169,4 +169,31 @@ assert.throws(() => createPatternAuditor({ width: 0, height: 270 }), RangeError)
 assert.throws(() => createPatternAuditor({ width: 480, height: -1 }), RangeError);
 assert.throws(() => analyzePatternFrame(new Uint8Array(12), { width: 480, height: 270 }), RangeError);
 
+// 480x270 aspect-ratio regression: axis-accurate degPxX=16, degPxY=9, degPxDiag.
+{
+  const vert = analyzePatternFrame(
+    synthesize({ width: 480, height: 270, generator: 'vertical-stripes', params: { hi: 255, lo: 0, halfPeriod: 12 } }),
+    { width: 480, height: 270 },
+  );
+  assert(vert.orientations.vertical > 0.9 && vert.orientations.diag45 === 0);
+  assert(Math.abs(vert.dominantCpd - 16 / 24) < 1e-6, `vertical 480x270 cpd=${vert.dominantCpd}`);
+
+  const horiz = analyzePatternFrame(
+    synthesize({ width: 480, height: 270, generator: 'horizontal-stripes', params: { hi: 255, lo: 0, halfPeriod: 8 } }),
+    { width: 480, height: 270 },
+  );
+  assert(horiz.orientations.horizontal > 0.9 && horiz.orientations.diag45 === 0);
+  assert(Math.abs(horiz.dominantCpd - 9 / 16) < 0.01, `horizontal 480x270 cpd=${horiz.dominantCpd}`);
+
+  // Diagonal grating with step=12: horizontal (9/24 = 0.375 cpd < 0.5) is filtered out,
+  // while vertical (16/24) and diag45 (degPxDiag / (12 * SQRT2)) both qualify.
+  const diag = analyzePatternFrame(
+    synthesize({ width: 480, height: 270, generator: 'diag45-stripes', params: { hi: 255, lo: 0, step: 12 } }),
+    { width: 480, height: 270 },
+  );
+  assert(diag.orientations.diag45 > 0.8 && diag.orientations.horizontal === 0);
+  const expectedDiagCpd = (Math.SQRT2 / Math.hypot(1 / 16, 1 / 9)) / (12 * Math.SQRT2);
+  assert(expectedDiagCpd >= 0.5 && diag.dominantCpd < 16 / 24, `diag45 480x270 cpd=${diag.dominantCpd}`);
+}
+
 console.log(`test-pattern: ${vectors.cases.length} conformance vectors + multi-frame auditor + error validation PASS`);

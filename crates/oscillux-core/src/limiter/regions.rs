@@ -34,8 +34,12 @@ pub const RED_CHANGE: f64 = 0.0625;
 pub const RED_SATURATION: f64 = 0.8;
 
 /// CIE 1976 UCS (u', v') distance above which a change to or from a saturated red is one half
-/// of a red flash under [`RedRule::Iso9241_391`].
+/// of a red flash under [`RedRule::Iso9241_391`] and [`RedRule::Both`].
 pub const RED_CHROMATICITY_CHANGE: f64 = 0.2;
+
+/// Linear luminance floor below which a color is treated as black (no chromaticity) under
+/// [`RedRule::Iso9241_391`] and [`RedRule::Both`], matching the GPU limiter's `UV_LUMA_FLOOR = 10`.
+pub const CHROMA_LUMA_FLOOR: f64 = 10.0 / 32767.5;
 
 /// One region's measurement for one frame.
 #[repr(C)]
@@ -106,7 +110,7 @@ impl RegionColor {
         let y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
         let z = 0.0193339 * r + 0.1191920 * g + 0.9503041 * b;
         let d = x + 15.0 * y + 3.0 * z;
-        if d == 0.0 {
+        if d == 0.0 || y < CHROMA_LUMA_FLOOR {
             return Chromaticity::BLACK;
         }
         Chromaticity {
@@ -131,6 +135,9 @@ pub enum RedRule {
     /// `R / (R + G + B)` at least 0.8 whose states differ by more than 0.2 in the CIE 1976 UCS
     /// (u', v') diagram. Needs chromaticity, so only the `_rgb` input path accepts frames.
     Iso9241_391 = 1,
+    /// Both WCAG 2.0 and ISO 9241-391 united, with black changing nothing in chromaticity.
+    /// Needs chromaticity, so only the `_rgb` input path accepts frames.
+    Both = 2,
 }
 
 impl RedRule {
@@ -139,6 +146,7 @@ impl RedRule {
         match value {
             0 => Ok(RedRule::Wcag20),
             1 => Ok(RedRule::Iso9241_391),
+            2 => Ok(RedRule::Both),
             _ => Err(FlashConfigError::RedRule),
         }
     }
@@ -480,11 +488,15 @@ impl ChromaTracker {
         black: false,
     };
 
-    fn with(self, c: &Chromaticity) -> ChromaTracker {
+    fn with(self, c: &Chromaticity, black_counts: bool) -> ChromaTracker {
         if c.black {
-            return ChromaTracker {
-                black: true,
-                ..self
+            return if black_counts {
+                ChromaTracker {
+                    black: true,
+                    ..self
+                }
+            } else {
+                self
             };
         }
         ChromaTracker {
@@ -500,9 +512,13 @@ impl ChromaTracker {
 
     /// The tracker after state `c`, and whether reaching `c` completes a counted change: some
     /// state since the last one differs from `c` by more than [`RED_CHROMATICITY_CHANGE`] and
-    /// one of the two is a saturated red. Black against a saturated red always counts. A
-    /// counted change restarts the set at `c`, so each change counts once.
-    fn step(self, c: &Chromaticity) -> (ChromaTracker, bool) {
+    /// one of the two is a saturated red. When `black_counts` is true, black against a saturated
+    /// red counts; when false (`RedRule::Both`), black changes nothing. A counted change restarts
+    /// the set at `c`, so each change counts once.
+    fn step(self, c: &Chromaticity, black_counts: bool) -> (ChromaTracker, bool) {
+        if c.black && !black_counts {
+            return (self, false);
+        }
         let counts = if c.black {
             !self.saturated.empty
         } else if c.saturated {
@@ -511,9 +527,9 @@ impl ChromaTracker {
             self.saturated.farther(c)
         };
         if counts {
-            (Self::EMPTY.with(c), true)
+            (Self::EMPTY.with(c, black_counts), true)
         } else {
-            (self.with(c), false)
+            (self.with(c, black_counts), false)
         }
     }
 }
@@ -734,15 +750,18 @@ impl FlashAnalyzer {
         refuse: bool,
     ) -> Result<FlashReport, RegionError> {
         self.validate(time_ms, regions)?;
-        let iso = self.config.red_rule == RedRule::Iso9241_391;
+        let use_wcag = self.config.red_rule != RedRule::Iso9241_391;
+        let use_chroma = self.config.red_rule != RedRule::Wcag20;
+        let black_counts = self.config.red_rule == RedRule::Iso9241_391;
         let Some(previous) = self.previous_time else {
             for i in 0..regions.len() {
                 let sample = regions.sample(i);
                 self.general[i] = Tracker::baseline(sample.luminance);
                 self.red[i] = Tracker::baseline(sample.red);
                 self.overlay.baseline(i, sample.luminance);
-                if iso {
-                    self.chroma[i] = ChromaTracker::EMPTY.with(&regions.chromaticity(i));
+                if use_chroma {
+                    self.chroma[i] =
+                        ChromaTracker::EMPTY.with(&regions.chromaticity(i), black_counts);
                 }
             }
             self.previous_time = Some(time_ms);
@@ -775,14 +794,13 @@ impl FlashAnalyzer {
             let sample = regions.sample(i);
             general_flags[i] = self.general[i].step(sample.luminance, &GENERAL).1;
             self.overlay.flag(i, sample.luminance);
-            red_flags[i] = if iso {
-                self.chroma[i].step(&regions.chromaticity(i)).1
-            } else {
-                self.red[i].step(sample.red, &RED).1
-            };
+            red_flags[i] = (use_wcag && self.red[i].step(sample.red, &RED).1)
+                || (use_chroma
+                    && self.chroma[i]
+                        .step(&regions.chromaticity(i), black_counts)
+                        .1);
         }
-        let general_transition = self.is_transition(&general_flags);
-        let red_transition = self.is_transition(&red_flags);
+        let (general_transition, red_transition) = self.transitions(&general_flags, &red_flags);
         let overlay_transition = self.overlay.is_transition();
         let general_limit = 2.0 * self.config.max_flash_hz;
         let red_limit = 2.0 * self.config.max_red_flashes as f64;
@@ -795,10 +813,13 @@ impl FlashAnalyzer {
                 let sample = regions.sample(i);
                 self.general[i] = self.general[i].step(sample.luminance, &GENERAL).0;
                 self.overlay.commit(i, sample.luminance);
-                if iso {
-                    self.chroma[i] = self.chroma[i].step(&regions.chromaticity(i)).0;
-                } else {
+                if use_wcag {
                     self.red[i] = self.red[i].step(sample.red, &RED).0;
+                }
+                if use_chroma {
+                    self.chroma[i] = self.chroma[i]
+                        .step(&regions.chromaticity(i), black_counts)
+                        .0;
                 }
             }
             if general_transition {
@@ -863,7 +884,7 @@ impl FlashAnalyzer {
     }
 
     fn validate(&self, time_ms: f64, regions: Regions<'_>) -> Result<(), RegionError> {
-        if self.config.red_rule == RedRule::Iso9241_391 && matches!(regions, Regions::Samples(_)) {
+        if self.config.red_rule != RedRule::Wcag20 && matches!(regions, Regions::Samples(_)) {
             return Err(RegionError::ColorRequired);
         }
         if !time_ms.is_finite() {
@@ -882,25 +903,58 @@ impl FlashAnalyzer {
         Ok(())
     }
 
-    /// Whether some field window holds more than its area ceiling of flagged regions.
-    fn is_transition(&self, flags: &Flags) -> bool {
+    /// Whether some field window holds more than its area ceiling of combined (`general || red`)
+    /// flagged regions, returning `(general_transition, red_transition)` for any exceeding window.
+    fn transitions(&self, general_flags: &Flags, red_flags: &Flags) -> (bool, bool) {
         let columns = self.config.columns as usize;
         let rows = self.config.rows as usize;
         // sums[y][x]: flagged regions above and left of (x, y), exclusive.
-        let mut sums = [[0u16; MAX_GRID as usize + 1]; MAX_GRID as usize + 1];
+        let mut combined_sums = [[0u16; MAX_GRID as usize + 1]; MAX_GRID as usize + 1];
+        let mut general_sums = [[0u16; MAX_GRID as usize + 1]; MAX_GRID as usize + 1];
+        let mut red_sums = [[0u16; MAX_GRID as usize + 1]; MAX_GRID as usize + 1];
         for y in 0..rows {
             for x in 0..columns {
-                sums[y + 1][x + 1] = sums[y][x + 1] + sums[y + 1][x] - sums[y][x]
-                    + u16::from(flags[y * columns + x]);
+                let idx = y * columns + x;
+                let g = general_flags[idx];
+                let r = red_flags[idx];
+                combined_sums[y + 1][x + 1] = combined_sums[y][x + 1] + combined_sums[y + 1][x]
+                    - combined_sums[y][x]
+                    + u16::from(g || r);
+                general_sums[y + 1][x + 1] = general_sums[y][x + 1] + general_sums[y + 1][x]
+                    - general_sums[y][x]
+                    + u16::from(g);
+                red_sums[y + 1][x + 1] =
+                    red_sums[y][x + 1] + red_sums[y + 1][x] - red_sums[y][x] + u16::from(r);
             }
         }
         let (w, h) = (self.window_columns, self.window_rows);
-        (0..=rows - h).any(|y| {
-            (0..=columns - w).any(|x| {
-                let n = sums[y + h][x + w] + sums[y][x] - sums[y][x + w] - sums[y + h][x];
-                f64::from(n) > self.area_limit
-            })
-        })
+        let mut general = false;
+        let mut red = false;
+        for y in 0..=rows - h {
+            for x in 0..=columns - w {
+                let combined = combined_sums[y + h][x + w] + combined_sums[y][x]
+                    - combined_sums[y][x + w]
+                    - combined_sums[y + h][x];
+                if f64::from(combined) > self.area_limit {
+                    let g = general_sums[y + h][x + w] + general_sums[y][x]
+                        - general_sums[y][x + w]
+                        - general_sums[y + h][x];
+                    let r = red_sums[y + h][x + w] + red_sums[y][x]
+                        - red_sums[y][x + w]
+                        - red_sums[y + h][x];
+                    if g > 0 {
+                        general = true;
+                    }
+                    if r > 0 {
+                        red = true;
+                    }
+                    if general && red {
+                        return (true, true);
+                    }
+                }
+            }
+        }
+        (general, red)
     }
 }
 

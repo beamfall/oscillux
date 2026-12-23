@@ -201,7 +201,7 @@ pub struct OscilluxFlashConfig {
     pub max_field_area: f64,
     /// Mirrors [`FlashConfig::max_flash_hz`].
     pub max_flash_hz: f64,
-    /// [`RedRule`] as a number: 0 WCAG 2.0, 1 ISO 9241-391. Other values are refused.
+    /// [`RedRule`] as a number: 0 WCAG 2.0, 1 ISO 9241-391, 2 both. Other values are refused.
     pub red_rule: u32,
     /// Must be 0; keeps the next appended member at a distinct size.
     pub reserved: u32,
@@ -212,6 +212,9 @@ pub const OSCILLUX_FLASH_RED_RULE_WCAG20: u32 = RedRule::Wcag20 as u32;
 
 /// `red_rule` value for [`RedRule::Iso9241_391`].
 pub const OSCILLUX_FLASH_RED_RULE_ISO_9241_391: u32 = RedRule::Iso9241_391 as u32;
+
+/// `red_rule` value for [`RedRule::Both`].
+pub const OSCILLUX_FLASH_RED_RULE_BOTH: u32 = RedRule::Both as u32;
 
 /// The current released size of [`OscilluxFlashConfig`].
 pub const FLASH_CONFIG_SIZE: u32 = core::mem::size_of::<OscilluxFlashConfig>() as u32;

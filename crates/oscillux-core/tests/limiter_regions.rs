@@ -94,7 +94,7 @@ fn sequence_vectors_match_exactly() {
     let doc = vectors();
     assert_eq!(doc.get("tolerance").num(), 0.0);
     let cases = doc.get("cases").arr();
-    assert_eq!(cases.len(), 27);
+    assert_eq!(cases.len(), 30);
     for case in cases {
         let name = case.get("name").str();
         let config = config(case.get("config")).expect(name);
@@ -358,7 +358,8 @@ fn iso_rule_needs_colors_and_refuses_samples_unchanged() {
         Err(RegionError::RegionCount)
     );
     assert_eq!(format!("{analyzer:?}"), before);
-    assert_eq!(RedRule::from_u32(2), Err(FlashConfigError::RedRule));
+    assert_eq!(RedRule::from_u32(3), Err(FlashConfigError::RedRule));
+    assert_eq!(RedRule::from_u32(2), Ok(RedRule::Both));
     assert_eq!(RedRule::from_u32(1), Ok(RedRule::Iso9241_391));
     assert_eq!(FlashConfig::default().red_rule, RedRule::Wcag20);
 }

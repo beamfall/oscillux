@@ -56,6 +56,7 @@ const uint UV_MARKER = 2147483648u; // z bit 31: written at 32 bits
 const int RED_STEP = 15;     // 20 on WCAG's 320 max(0, R - G - B) scale (16 of 256, less 1.01)
 const int NO_DARK = 256;
 const int RED_MAX = 255;
+const int UV_LUMA_FLOOR = 10;
 const uint TOKEN = 65025u;
 const float COVERAGE_MS = 66.66666666666667; // 1000 / 15
 
@@ -318,7 +319,7 @@ int limiterUvStep(uvec4 t, ivec3 c, ivec3 h, out uvec4 halves, out uint known) {
     bool sbu = (t.z & UV_SBU) != 0u;
     bool fbu = (hv.w & UV_FBU) != 0u;
     int dir = 0;
-    if (c != ivec3(0)) {
+    if (limiterLuma(c) >= UV_LUMA_FLOOR) {
         ivec2 p = limiterUvCode(c);
         bool sat = limiterUvSat(c);
         if (c != h) {
