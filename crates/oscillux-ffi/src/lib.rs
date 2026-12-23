@@ -123,9 +123,9 @@ pub mod sweet_fade;
 pub mod transition;
 #[cfg(any(feature = "media", not(target_arch = "wasm32")))]
 pub mod waveform;
-#[cfg(all(
-    feature = "runtime",
-    not(all(target_arch = "wasm32", target_os = "unknown"))
+#[cfg(any(
+    not(target_arch = "wasm32"),
+    all(feature = "runtime", not(target_os = "unknown"))
 ))]
 pub mod window_governor;
 
