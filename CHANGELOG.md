@@ -10,6 +10,8 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+## [0.2.31] - 2026-12-23
+
 ### Added
 
 - Two calm visuals: `fireplace`, a log fire in a brick hearth that nearly fills the screen, and
