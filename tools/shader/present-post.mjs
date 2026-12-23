@@ -16,20 +16,41 @@ export const DEFAULT_VISUAL_POST = Object.freeze({ bloomStrength: 0, bloomThresh
  * the centre; grain the film-grain amplitude (multiplicative, display-linear); dither the
  * triangular dither amplitude in output codes (1 is the full TPDF); frame the integer frame
  * seed (wrapped to 24 bits); vignette the radial edge darkening strength in [0, 1] (`post1.y`).
- * Under reduced motion grain is 0 (the pass also zeroes it from the packed reducedMotion flag).
+ * headroom is the display's brightest value in SDR-white units (`post1.z`, read only by the pass
+ * compiled with { hdr: true }); 1 or less means no highlight.
+ * Under reduced motion grain is 0 (the pass also zeroes it from the packed reducedMotion flag) and
+ * so is headroom.
  */
 export function presentPost({
-  bloom = 0, aberration = 0, grain = 0, dither = 0, frame = 0, vignette = 0, reducedMotion = false,
+  bloom = 0, aberration = 0, grain = 0, dither = 0, frame = 0, vignette = 0, headroom = 0,
+  reducedMotion = false,
 } = {}) {
   const v = Number.isFinite(vignette) ? Math.min(Math.max(vignette, 0), 1) : 0;
-  return new Float32Array([bloom, aberration, reducedMotion ? 0 : grain, dither, frame % 16777216, v, 0, 0]);
+  const h = Number.isFinite(headroom) && !reducedMotion ? Math.min(Math.max(headroom, 0), HDR_MAX_HEADROOM) : 0;
+  return new Float32Array([bloom, aberration, reducedMotion ? 0 : grain, dither, frame % 16777216, v, h, 0]);
+}
+
+/** The largest headroom the HDR passes take, and the size of their cell target. */
+export const HDR_MAX_HEADROOM = 16;
+export const HDR_GRID = Object.freeze([32, 18]);
+
+/**
+ * The 16-byte HdrBlock (shaders/hdr/): headroom as given to presentPost, seconds since the last
+ * presented frame, and the output encoding: 'linear' (extended linear sRGB) or 'srgb' (extended
+ * sRGB).
+ */
+export function hdrBlock({ headroom, seconds, encoding = 'linear', reducedMotion = false }) {
+  if (encoding !== 'linear' && encoding !== 'srgb') throw new Error(`hdr: unknown encoding ${encoding}`);
+  return new Float32Array([
+    presentPost({ headroom, reducedMotion })[6], Number.isFinite(seconds) ? seconds : 0, encoding === 'srgb' ? 1 : 0, 0,
+  ]);
 }
 
 /**
  * Pack `PresentBlock` post words and per-visual bloom threshold from a visual's manifest/catalog
  * `post` object (`bloomStrength`, `bloomThreshold`, `chroma`, `vignette`, `grain`).
  */
-export function presentPostFromVisual(post, { dither = 1, frame = 0, reducedMotion = false } = {}) {
+export function presentPostFromVisual(post, { dither = 1, frame = 0, headroom = 0, reducedMotion = false } = {}) {
   const src = post && typeof post === 'object' ? post : DEFAULT_VISUAL_POST;
   const threshold = Number.isFinite(src.bloomThreshold)
     ? Math.min(Math.max(src.bloomThreshold, 0), 4)
@@ -42,6 +63,7 @@ export function presentPostFromVisual(post, { dither = 1, frame = 0, reducedMoti
       vignette: src.vignette ?? DEFAULT_VISUAL_POST.vignette,
       dither,
       frame,
+      headroom,
       reducedMotion,
     }),
     bloomThreshold: threshold,

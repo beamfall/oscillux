@@ -41,18 +41,18 @@ luminance the present pass wrote.
 
 ### Requirement: Highlight rise is bounded
 
-The mean highlight luminance of each cell of a 32 by 18 grid SHALL rise by at most 0.2 SDR white
-per second, at any frame rate, and MAY fall at any rate. No pixel SHALL use a larger scale than its
-own cell allows.
+The highlight SHALL be split into 32 by 18 overlapping parts whose weights sum to 1 at every pixel.
+The mean highlight luminance of each part SHALL rise by at most 0.2 SDR white per second, at any
+frame rate, and MAY fall at any rate.
 
 #### Scenario: A strobing highlight
 
 - **WHEN** a highlight switches between zero and full on alternate frames for one second
-- **THEN** no cell completes more than two pairs of opposing changes of 0.1 SDR white or more
+- **THEN** no part completes more than two pairs of opposing changes of 0.1 SDR white or more
 
 #### Scenario: First frame
 
-- **WHEN** there is no cell history
+- **WHEN** there is no history
 - **THEN** the highlight rises from zero
 
 ### Requirement: Average highlight is capped

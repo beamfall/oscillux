@@ -5061,6 +5061,164 @@
         "maxLuminanceDelta": 0.03,
         "textSafeZone": "upper"
       }
+    },
+    {
+      "id": "fireplace",
+      "body": "visuals/fireplace.glsl",
+      "targets": [
+        "web",
+        "vulkan",
+        "msl",
+        "hlsl"
+      ],
+      "imageInput": false,
+      "header": "// Fireplace: A log fire in a brick hearth, with embers and slow flame.",
+      "name": "Fireplace",
+      "blurb": "A log fire in a brick hearth, with embers and slow flame.",
+      "tier": "standard",
+      "input": "level",
+      "overlay": false,
+      "calm": true,
+      "palette": [
+        17,
+        0,
+        17,
+        0
+      ],
+      "params": [
+        {
+          "id": "fire",
+          "uniform": "param0",
+          "label": "Fire size",
+          "labelKey": "visual.fireplace.fire",
+          "min": 0,
+          "max": 1,
+          "default": 0.6,
+          "step": 0.01,
+          "curve": "linear",
+          "group": "shape"
+        },
+        {
+          "id": "lamp",
+          "uniform": "param1",
+          "label": "Room light",
+          "labelKey": "visual.fireplace.lamp",
+          "min": 0,
+          "max": 1,
+          "default": 0.4,
+          "step": 0.01,
+          "curve": "linear",
+          "group": "color"
+        },
+        {
+          "id": "decorations",
+          "uniform": "param2",
+          "label": "Decorations",
+          "labelKey": "visual.fireplace.decorations",
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "step": 0.01,
+          "curve": "linear",
+          "group": "detail"
+        }
+      ],
+      "tunables": [
+        "sensitivity"
+      ],
+      "trailDecay": 0,
+      "post": {
+        "bloomStrength": 0.3,
+        "bloomThreshold": 0.9,
+        "chroma": 0,
+        "vignette": 0.25,
+        "grain": 0.02
+      },
+      "safety": {
+        "maxFlashHz": 0,
+        "maxRedFlashHz": 0,
+        "maxLuminanceDelta": 0.01,
+        "textSafeZone": "upper"
+      }
+    },
+    {
+      "id": "fireplace-festive",
+      "body": "visuals/fireplace.glsl",
+      "targets": [
+        "web",
+        "vulkan",
+        "msl",
+        "hlsl"
+      ],
+      "imageInput": false,
+      "header": "// Festive Fireplace: A log fire under a mantel hung with fir, fairy lights and stockings.",
+      "name": "Festive Fireplace",
+      "blurb": "A log fire under a mantel hung with fir, fairy lights and stockings.",
+      "tier": "standard",
+      "input": "level",
+      "overlay": false,
+      "calm": true,
+      "palette": [
+        17,
+        0,
+        17,
+        0
+      ],
+      "params": [
+        {
+          "id": "fire",
+          "uniform": "param0",
+          "label": "Fire size",
+          "labelKey": "visual.fireplace-festive.fire",
+          "min": 0,
+          "max": 1,
+          "default": 0.6,
+          "step": 0.01,
+          "curve": "linear",
+          "group": "shape"
+        },
+        {
+          "id": "lamp",
+          "uniform": "param1",
+          "label": "Room light",
+          "labelKey": "visual.fireplace-festive.lamp",
+          "min": 0,
+          "max": 1,
+          "default": 0.4,
+          "step": 0.01,
+          "curve": "linear",
+          "group": "color"
+        },
+        {
+          "id": "decorations",
+          "uniform": "param2",
+          "label": "Decorations",
+          "labelKey": "visual.fireplace-festive.decorations",
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "step": 0.01,
+          "curve": "linear",
+          "group": "detail"
+        }
+      ],
+      "tunables": [
+        "sensitivity"
+      ],
+      "trailDecay": 0,
+      "post": {
+        "bloomStrength": 0.3,
+        "bloomThreshold": 0.9,
+        "chroma": 0,
+        "vignette": 0.25,
+        "grain": 0.02
+      },
+      "safety": {
+        "maxFlashHz": 0,
+        "maxRedFlashHz": 0,
+        "maxLuminanceDelta": 0.01,
+        "textSafeZone": "upper"
+      }
     }
   ],
   "catalogOrder": [
@@ -5126,6 +5284,8 @@
     "prism-room",
     "lumen-field",
     "laser-tunnel",
-    "disco-floor"
+    "disco-floor",
+    "fireplace",
+    "fireplace-festive"
   ]
 }

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Emits one platform leg of a pinned checkout into OUT with a sha256 index:
-//   msl          every manifest visual (.metal), present, bloom stages, limiter passes, switch,
+//   msl          every manifest visual (.metal), present and its HDR option, the HDR passes, bloom
+//                stages, limiter passes, switch,
 //                slideshow and catalog.json
-//   glsl300      every manifest visual (.web.frag) plus vertex.web.vert, present, bloom stages,
+//   glsl300      every manifest visual (.web.frag) plus vertex.web.vert, present and its HDR
+//                option, the HDR passes, bloom stages,
 //                limiter passes, switch and slideshow, as GLSL ES 3.00 (WebGL2 and GLES 3), and
 //                catalog.json
 //   hlsl         every manifest visual (.hlsl), present, bloom stages, switch (both samplings) and
@@ -14,7 +16,7 @@
 // visual drawn by its rebuilt original (shaders/originals).
 // usage: node bundle-legs.mjs <msl|glsl300|hlsl|android-gles> <oscillux-checkout> <out-dir> <tag> <rev>
 import { createHash } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -36,6 +38,8 @@ export async function buildLegFiles(
   const { emitManifest } = await T('emit.mjs');
   const P = await T('present.mjs');
   const L = await T('limiter.mjs');
+  // A checkout from before the HDR passes has none to bundle.
+  const D = existsSync(join(root, 'tools/shader/hdr.mjs')) ? await T('hdr.mjs') : null;
   const S = await T('switch.mjs');
   const SL = await T('slideshow.mjs');
   const { catalogDocument } = await T('catalog.mjs');
@@ -50,6 +54,10 @@ export async function buildLegFiles(
       if (name.endsWith('.metal')) files.set(`visuals/${name}`, text);
     }
     files.set('post/present.metal', P.presentMSL());
+    if (D) {
+      files.set('post/present-hdr.metal', P.presentMSL({ hdr: true }));
+      for (const p of D.HDR_PASSES) files.set(`hdr/${p.name}.metal`, D.hdrMSL(p));
+    }
     for (const s of P.BLOOM_STAGES) files.set(`post/bloom-${s}.metal`, P.bloomMSL(s));
     for (const p of L.LIMITER_PASSES) files.set(`limiter/${p.name}.metal`, L.limiterMSL(p));
     files.set('switch/switch.metal', S.switchMSL());
@@ -77,6 +85,10 @@ export async function buildLegFiles(
       if (name.endsWith('.web.frag') || name === 'vertex.web.vert') files.set(`visuals/${name}`, text);
     }
     files.set('post/present.frag', P.presentGLSL300());
+    if (D) {
+      files.set('post/present-hdr.frag', P.presentGLSL300({ hdr: true }));
+      for (const p of D.HDR_PASSES) files.set(`hdr/${p.name}.frag`, D.hdrGLSL300(p));
+    }
     for (const s of P.BLOOM_STAGES) files.set(`post/bloom-${s}.frag`, P.bloomGLSL300(s));
     for (const p of L.LIMITER_PASSES) files.set(`limiter/${p.name}.frag`, L.limiterGLSL300(p));
     files.set('switch/switch.frag', S.switchGLSL300());

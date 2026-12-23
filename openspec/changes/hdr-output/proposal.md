@@ -16,8 +16,8 @@ picture, and light added after it needs a bound of its own.
 - The present pass gains an opt-in third output: the highlight, the light above SDR white that the
   tone map compressed. It is compiled in only with the wrapper option `{ hdr: true }`. Without the
   option the compiled pass does not change.
-- A new stage after the limiter, `shaders/hdr/`, in two passes. `cells` measures the highlight on a
-  32 by 18 grid and bounds how fast each cell may rise. `compose` adds the bounded highlight to the
+- A new stage after the limiter, `shaders/hdr/`, in two passes. `cells` splits the highlight into
+  32 by 18 overlapping parts and bounds how fast each part may rise. `compose` adds the bounded highlight to the
   limiter's output and writes float values where 1.0 is SDR white.
 - `post1.z` carries the display headroom. 1 or less turns the highlight off, as does reduced motion.
 - The Apple reference host presents extended linear sRGB when the display has headroom. The web
@@ -29,13 +29,14 @@ picture, and light added after it needs a bound of its own.
 
 - The highlight takes the limiter's result as its colour, so limiter dimming dims it as well.
 - A flash is a pair of opposing changes. Falls are free and rises are limited to 0.2 SDR white per
-  second in each cell, so a cell cannot rise by 0.1 more than twice a second.
+  second in each part, so a part cannot rise by 0.1 more than twice a second.
 - The mean highlight over the frame is capped at 0.1 SDR white, so the average picture level stays
   near SDR.
 - Text regions, their feather and the lyric layer get no highlight. Neither do saturated reds.
 - **Limit:** the limiter does not see the sum. A change just under the limiter's threshold plus a
-  highlight change just under this one can together pass 0.1. Judging the sum is OSC-0018's
-  reference-white measurement.
+  highlight change just under this one can together pass 0.1. Light that moves around inside
+  one part is not limited either; a part covers about 1/144 of the screen. Judging the sum is
+  OSC-0018's reference-white measurement.
 
 ## Non-goals
 
@@ -48,4 +49,4 @@ picture, and light added after it needs a bound of its own.
 - No float target, WebGPU or headroom: the host stays on the SDR path.
 - Headroom that changes while running, as with display brightness: the new value applies on the
   next frame and the rise bound smooths it.
-- First frame, resize or a restart: the cell history is empty, so the highlight rises from zero.
+- First frame, resize or a restart: the history is empty, so the highlight rises from zero.

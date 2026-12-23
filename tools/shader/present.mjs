@@ -7,7 +7,7 @@
 //
 // Present pass v2 (CORE-0108) appends post0 and post1 (PRESENT_POST_OFFSET, 32 bytes) after the
 // OverlayUniforms: post0 = (bloom strength, chromatic aberration, grain, dither amplitude in output
-// codes), post1 = (frame seed, 0, 0, 0). presentPost() packs them. All zero turns every v2 stage
+// codes), post1 = (frame seed, vignette, headroom, 0). presentPost() packs them. All zero turns every v2 stage
 // off except the hue-preserving tone map.
 //
 // Bindings: the block is buffer 0 (WebGL2: uniform block binding 0); textures 0, 1 and 2 are
@@ -25,6 +25,10 @@
 // 128 bytes) at buffer 1 (WebGL2: uniform block binding 1), the layer texture uL at texture 3
 // and its sampler at sampler 1 (WebGL2: the sampler uniform uL). Without a layer the pass and
 // its bindings are unchanged.
+//
+// Optional highlight output: pass { hdr: true } for a third output at colour 2, a single float
+// channel (R16F, r16Float) with the light above SDR white, for the passes in shaders/hdr/
+// (tools/shader/hdr.mjs). post1.z is the display headroom.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,9 +88,13 @@ function body(layer, source) {
 
 const LAYER_MEMBERS = `    vec4 layer[${PRESENT_LAYER_BLOCK_SIZE / 16}];`;
 
+const HDR_DECL = `#define OSCILLUX_PRESENT_HDR 1
+layout(location = 2) out vec4 oHdr;
+`;
+
 /** The GLSL ES 3.00 fragment shader; uniforms uA, uB, uH, uBloom and block PresentBlock (and
  * uL and PresentLayerBlock with a layer). */
-export function presentGLSL300({ layer, source } = {}) {
+export function presentGLSL300({ layer, source, hdr = false } = {}) {
   const { members } = blockMembers();
   const decl = layer === undefined ? '' : `#define OSCILLUX_PRESENT_LAYER 1
 layout(std140) uniform PresentLayerBlock {
@@ -111,11 +119,11 @@ layout(location = 1) out vec4 oHist;
 #define PRESENT_B(uv) textureLod(uB, uv, 0.0)
 #define PRESENT_HIST(px) texelFetch(uH, px, 0)
 #define PRESENT_BLOOM(uv) textureLod(uBloom, uv, 0.0)
-${decl}${body(layer, source)}`;
+${decl}${hdr ? HDR_DECL : ''}${body(layer, source)}`;
 }
 
 /** The GLSL 450 fragment shader that the Metal leg compiles. */
-export function presentGLSL450({ layer, source } = {}) {
+export function presentGLSL450({ layer, source, hdr = false } = {}) {
   const { members } = blockMembers();
   const b = PRESENT_LAYER_BINDINGS;
   const decl = layer === undefined ? '' : `#define OSCILLUX_PRESENT_LAYER 1
@@ -143,21 +151,21 @@ layout(location = 1) out vec4 oHist;
 #define PRESENT_B(uv) textureLod(sampler2D(uB, uSamp), uv, 0.0)
 #define PRESENT_HIST(px) texelFetch(sampler2D(uH, uSamp), px, 0)
 #define PRESENT_BLOOM(uv) textureLod(sampler2D(uBloom, uSamp), uv, 0.0)
-${decl}${body(layer, source)}`;
+${decl}${hdr ? HDR_DECL : ''}${body(layer, source)}`;
 }
 
 /** Metal source with entry point PRESENT_FUNCTION; checks the reflected bindings. source
  * replaces the pass body (an earlier present.glsl, for A/B checks); the ABI check then applies
  * only to the v2 body. */
-export function presentMSL({ layer, source } = {}) {
+export function presentMSL({ layer, source, hdr = false } = {}) {
   return withTempDir('present', dir => {
-    const spv = compileGLSLToSPV(presentGLSL450({ layer, source }), dir);
+    const spv = compileGLSLToSPV(presentGLSL450({ layer, source, hdr }), dir);
     const reflection = JSON.parse(run('spirv-cross', [spv, '--reflect']));
     const msl = run('spirv-cross', [
       spv, '--msl', '--msl-decoration-binding', '--msl-force-native-arrays',
       '--rename-entry-point', 'main', PRESENT_FUNCTION, 'frag',
     ]);
-    if (source === undefined) checkPresentABI(msl, reflection, layer !== undefined);
+    if (source === undefined) checkPresentABI(msl, reflection, layer !== undefined, hdr);
     return `// SPDX-License-Identifier: AGPL-3.0-only
 // GENERATED from shaders/present/present.glsl by glslangValidator ${PINNED_GLSLANG} + SPIRV-Cross ${PINNED_SPIRV_CROSS_STAMP}.
 
@@ -165,7 +173,7 @@ ${msl}`;
   });
 }
 
-function checkPresentABI(msl, reflection, layer) {
+function checkPresentABI(msl, reflection, layer, hdr) {
   const b = PRESENT_LAYER_BINDINGS;
   const need = [
     [reflection.ubos, 'PresentBlock', 0],
@@ -196,6 +204,7 @@ function checkPresentABI(msl, reflection, layer) {
     ...(layer ? [/\[\[buffer\(1\)\]\]/, /\[\[texture\(3\)\]\]/, /\[\[sampler\(1\)\]\]/] : []),
   ];
   for (const re of checks) if (!re.test(msl)) throw new Error(`present: MSL has no ${re.source}`);
+  if (/\[\[color\(2\)\]\]/.test(msl) !== hdr) throw new Error('present: colour 2 is written with the HDR option only');
 }
 
 export const presentBlockSize = () => blockMembers().size;
