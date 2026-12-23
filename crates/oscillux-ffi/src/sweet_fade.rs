@@ -197,13 +197,13 @@ pub unsafe extern "C" fn oscillux_sweet_fade_config_default(
     out: *mut OscilluxSweetFadeConfig,
 ) -> i32 {
     guard(|| {
-        let Some(out) = out.as_mut() else {
+        if out.is_null() {
             return OSCILLUX_ERR_NULL;
-        };
-        if out.struct_size != SWEET_FADE_CONFIG_SIZE {
+        }
+        if core::ptr::addr_of!((*out).struct_size).read() != SWEET_FADE_CONFIG_SIZE {
             return OSCILLUX_ERR_INVALID_ARGUMENT;
         }
-        *out = OscilluxSweetFadeConfig::default();
+        out.write(OscilluxSweetFadeConfig::default());
         OSCILLUX_OK
     })
 }
@@ -225,18 +225,16 @@ pub unsafe extern "C" fn oscillux_sweet_fade_plan(
     out_plan: *mut OscilluxSweetFadePlan,
 ) -> i32 {
     guard(|| {
-        let Some(config) = config.as_ref() else {
+        if config.is_null() || outgoing.is_null() || incoming.is_null() || out_plan.is_null() {
             return OSCILLUX_ERR_NULL;
-        };
-        let Some(outgoing) = outgoing.as_ref() else {
-            return OSCILLUX_ERR_NULL;
-        };
-        let Some(incoming) = incoming.as_ref() else {
-            return OSCILLUX_ERR_NULL;
-        };
-        let Some(out_plan) = out_plan.as_mut() else {
-            return OSCILLUX_ERR_NULL;
-        };
+        }
+        if core::ptr::addr_of!((*config).struct_size).read() != SWEET_FADE_CONFIG_SIZE {
+            return OSCILLUX_ERR_INVALID_ARGUMENT;
+        }
+        let config = &*config;
+        let outgoing = &*outgoing;
+        let incoming = &*incoming;
+        let out_plan = &mut *out_plan;
         let cfg = match config.to_core() {
             Ok(c) => c,
             Err(code) => return code,

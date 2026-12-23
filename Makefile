@@ -103,7 +103,7 @@ ARTIFACT_TARGETS ?= apple,android,windows,wasm
 # into $(RELEASE_OUT) from a clean checkout. Locates Android NDK and JDK automatically, or fails
 # naming ANDROID_NDK_HOME or JAVA_HOME. Nothing is tagged or published.
 RELEASE_TARGETS ?= apple,android,wasm
-RELEASE_LEGS ?= glsl300,msl,android-gles
+RELEASE_LEGS ?= glsl300,msl,android-gles,hlsl
 RELEASE_OUT ?= dist/release
 .PHONY: artifacts release-assets packaging-test
 artifacts:

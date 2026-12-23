@@ -123,7 +123,10 @@ pub mod sweet_fade;
 pub mod transition;
 #[cfg(any(feature = "media", not(target_arch = "wasm32")))]
 pub mod waveform;
-#[cfg(any(feature = "runtime", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "runtime",
+    not(all(target_arch = "wasm32", target_os = "unknown"))
+))]
 pub mod window_governor;
 
 // CD+G lyric graphics (OSC-CDG).

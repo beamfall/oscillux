@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Fail unless every source file declares the project licence in its header.
 
-Checked: *.rs, *.h, *.sh, *.py, *.toml, *.mjs, *.swift, *.glsl and Makefile, tracked or
-untracked (ignored files and target/ are skipped). The identifier must appear within the first
-HEADER_LINES lines.
+Checked: *.rs, *.h, *.c, *.sh, *.py, *.toml, *.mjs, *.js, *.java, *.swift, *.glsl, *.yml, *.yaml
+and Makefile, tracked or untracked (ignored files and target/ are skipped). The identifier must
+appear within the first HEADER_LINES lines.
 
 A member crate manifest (a Cargo.toml below the root) may instead declare the licence through
 cargo's own SPDX field, `license.workspace = true` or `license = "<identifier>"`.
@@ -17,7 +17,7 @@ import sys
 IDENTIFIER = "AGPL-3.0-only"
 MARKER = "SPDX-License-Identifier:"
 HEADER_LINES = 5
-SUFFIXES = (".rs", ".h", ".sh", ".py", ".toml", ".mjs", ".swift", ".glsl")
+SUFFIXES = (".rs", ".h", ".c", ".sh", ".py", ".toml", ".mjs", ".js", ".java", ".swift", ".glsl", ".yml", ".yaml")
 NAMES = ("Makefile",)
 SKIP_PREFIXES = ("target/",)
 MANIFEST_FIELDS = ("license.workspace = true", 'license = "' + IDENTIFIER + '"')

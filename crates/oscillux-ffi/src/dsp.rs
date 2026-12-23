@@ -64,6 +64,7 @@ unsafe fn slice_or_empty_mut<'a, T>(ptr: *mut T, len: usize) -> Option<&'a mut [
 ///
 /// # Safety
 /// `out` must be null or valid for one write.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[no_mangle]
 pub unsafe extern "C" fn oscillux_dsp_config_default(out: *mut DspConfig) -> i32 {
     guard(|| match out.as_mut() {
@@ -118,6 +119,7 @@ fn blamed_field(error: DspError) -> &'static CStr {
 /// # Safety
 /// `config` must be null or valid for one read; `out_field` must be null or valid for one
 /// write.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[no_mangle]
 pub unsafe extern "C" fn oscillux_dsp_config_validate(
     config: *const DspConfig,
@@ -141,6 +143,7 @@ pub unsafe extern "C" fn oscillux_dsp_config_validate(
 ///
 /// # Safety
 /// `config` must be null or valid for one read; `out_dsp` must be null or valid for one write.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[no_mangle]
 pub unsafe extern "C" fn oscillux_dsp_create(
     config: *const DspConfig,

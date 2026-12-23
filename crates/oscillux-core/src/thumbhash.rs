@@ -340,7 +340,7 @@ pub fn thumbhash_to_rgba_with_size(
 /// Extracts the approximate width-to-height aspect ratio encoded in a ThumbHash.
 pub fn thumbhash_to_approximate_aspect_ratio(hash: &[u8]) -> Result<f32, ThumbHashError> {
     let header = parse_hash_header(hash)?;
-    Ok((header.lx as f32) / (header.ly as f32))
+    Ok((header.aspect_lx as f32) / (header.aspect_ly as f32))
 }
 
 /// Extracts the average straight RGBA8 color from a ThumbHash's DC components.
@@ -371,6 +371,8 @@ struct HashHeader {
     has_alpha: bool,
     lx: usize,
     ly: usize,
+    aspect_lx: usize,
+    aspect_ly: usize,
 }
 
 fn parse_hash_header(hash: &[u8]) -> Result<HashHeader, ThumbHashError> {
@@ -392,8 +394,10 @@ fn parse_hash_header(hash: &[u8]) -> Result<HashHeader, ThumbHashError> {
         return Err(ThumbHashError::InvalidHashHeader);
     }
 
-    let lx = if is_landscape { l_max } else { l_min };
-    let ly = if is_landscape { l_min } else { l_max };
+    let aspect_lx = if is_landscape { l_max } else { l_min };
+    let aspect_ly = if is_landscape { l_min } else { l_max };
+    let lx = aspect_lx.max(3);
+    let ly = aspect_ly.max(3);
 
     let ac_count = ac_coeff_count(lx, ly)
         + ac_coeff_count(3, 3) * 2
@@ -409,8 +413,8 @@ fn parse_hash_header(hash: &[u8]) -> Result<HashHeader, ThumbHashError> {
     let q_dc = ((header24 >> 12) & 63) as f32 / 31.5 - 1.0;
     let l_scale = ((header24 >> 18) & 31) as f32 / 31.0;
 
-    let p_scale = ((header16 >> 3) & 63) as f32 / 63.0;
-    let q_scale = ((header16 >> 9) & 63) as f32 / 63.0;
+    let p_scale = ((header16 >> 3) & 63) as f32 / 63.0 * 1.25;
+    let q_scale = ((header16 >> 9) & 63) as f32 / 63.0 * 1.25;
 
     let (a_dc, a_scale) = if has_alpha {
         (
@@ -433,6 +437,8 @@ fn parse_hash_header(hash: &[u8]) -> Result<HashHeader, ThumbHashError> {
         has_alpha,
         lx,
         ly,
+        aspect_lx,
+        aspect_ly,
     })
 }
 
@@ -459,8 +465,10 @@ fn encode_small_rgba(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
     let has_alpha = avg_a < (pixel_count as f32);
     let l_limit = if has_alpha { 5usize } else { 7usize };
     let max_dim = w.max(h) as f32;
-    let lx = (libm::roundf((l_limit * w) as f32 / max_dim) as usize).max(1);
-    let ly = (libm::roundf((l_limit * h) as f32 / max_dim) as usize).max(1);
+    let lx_raw = (libm::roundf((l_limit * w) as f32 / max_dim) as usize).max(1);
+    let ly_raw = (libm::roundf((l_limit * h) as f32 / max_dim) as usize).max(1);
+    let lx = lx_raw.max(3);
+    let ly = ly_raw.max(3);
 
     let mut l = vec![0.0_f32; pixel_count];
     let mut p = vec![0.0_f32; pixel_count];
@@ -490,15 +498,15 @@ fn encode_small_rgba(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
     };
 
     let is_landscape = w > h;
-    let l_min = if is_landscape { ly } else { lx } as u16;
+    let l_min = if is_landscape { ly_raw } else { lx_raw } as u16;
     let header24 = (libm::roundf(63.0 * l_dc.clamp(0.0, 1.0)) as u32)
         | ((libm::roundf(31.5 + 31.5 * p_dc.clamp(-1.0, 1.0)) as u32) << 6)
         | ((libm::roundf(31.5 + 31.5 * q_dc.clamp(-1.0, 1.0)) as u32) << 12)
         | ((libm::roundf(31.0 * l_scale.clamp(0.0, 1.0)) as u32) << 18)
         | (u32::from(has_alpha) << 23);
     let header16 = l_min
-        | ((libm::roundf(63.0 * p_scale.clamp(0.0, 1.0)) as u16) << 3)
-        | ((libm::roundf(63.0 * q_scale.clamp(0.0, 1.0)) as u16) << 9)
+        | ((libm::roundf(63.0 * (p_scale / 1.25).clamp(0.0, 1.0)) as u16) << 3)
+        | ((libm::roundf(63.0 * (q_scale / 1.25).clamp(0.0, 1.0)) as u16) << 9)
         | (u16::from(is_landscape) << 15);
 
     let mut hash = Vec::with_capacity(26);
@@ -839,5 +847,29 @@ mod tests {
             thumbhash_to_rgba(&[0, 0, 0, 0, 0]),
             Err(ThumbHashError::InvalidHashHeader)
         );
+    }
+
+    #[test]
+    fn thumbhash_wide_banner_and_tall_portrait_use_min_3_luminance_dct_grid() {
+        // 100x20 opaque banner: l_min == 1, but DCT grid is 7x3 -> 14 L-AC + 8 P/Q-AC = 22 AC = 16 bytes.
+        let banner: Vec<u8> = [128u8, 128, 128, 255].repeat(100 * 20);
+        let banner_hash = rgba_to_thumbhash(100, 20, &banner).unwrap();
+        let expected_banner_len = 5 + (ac_coeff_count(7, 3) + 2 * ac_coeff_count(3, 3)).div_ceil(2);
+        assert_eq!(banner_hash.len(), expected_banner_len);
+        assert!((thumbhash_to_approximate_aspect_ratio(&banner_hash).unwrap() - 7.0).abs() < 1e-4);
+        let decoded_banner = thumbhash_to_rgba(&banner_hash).unwrap();
+        assert!(decoded_banner.width > decoded_banner.height);
+
+        // 20x100 transparent portrait: l_min == 1, DCT grid 3x5.
+        let portrait: Vec<u8> = [128u8, 128, 128, 128].repeat(20 * 100);
+        let portrait_hash = rgba_to_thumbhash(20, 100, &portrait).unwrap();
+        let expected_len = 6
+            + (ac_coeff_count(3, 5) + 2 * ac_coeff_count(3, 3) + ac_coeff_count(5, 5)).div_ceil(2);
+        assert_eq!(portrait_hash.len(), expected_len);
+        assert!(
+            (thumbhash_to_approximate_aspect_ratio(&portrait_hash).unwrap() - 0.2).abs() < 1e-4
+        );
+        let decoded_portrait = thumbhash_to_rgba(&portrait_hash).unwrap();
+        assert!(decoded_portrait.height > decoded_portrait.width);
     }
 }

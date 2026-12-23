@@ -167,4 +167,37 @@ fn sweet_fade_ffi_plans_crossfade_evaluates_gains_and_rejects_bad_inputs() {
         unsafe { oscillux_sweet_fade_eval_gains(&plan, f64::NAN, &mut gains) },
         OSCILLUX_ERR_INVALID_ARGUMENT
     );
+
+    // Uninitialized output config with valid struct_size must succeed without UB,
+    // and mismatched struct_size must be rejected before dereferencing the full struct.
+    let mut uninit_cfg = std::mem::MaybeUninit::<OscilluxSweetFadeConfig>::uninit();
+    unsafe {
+        std::ptr::addr_of_mut!((*uninit_cfg.as_mut_ptr()).struct_size)
+            .write(std::mem::size_of::<OscilluxSweetFadeConfig>() as u32);
+        assert_eq!(
+            oscillux_sweet_fade_config_default(uninit_cfg.as_mut_ptr()),
+            OSCILLUX_OK
+        );
+        let initialized = uninit_cfg.assume_init();
+        assert_eq!(initialized.struct_size, cfg.struct_size);
+
+        let mut small_buf = [0u8; 4];
+        assert_eq!(
+            oscillux_sweet_fade_config_default(small_buf.as_mut_ptr().cast()),
+            OSCILLUX_ERR_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            oscillux_sweet_fade_plan(
+                small_buf.as_ptr().cast(),
+                &outgoing,
+                out_buckets.as_ptr(),
+                out_buckets.len(),
+                &incoming,
+                in_buckets.as_ptr(),
+                in_buckets.len(),
+                &mut plan,
+            ),
+            OSCILLUX_ERR_INVALID_ARGUMENT
+        );
+    }
 }

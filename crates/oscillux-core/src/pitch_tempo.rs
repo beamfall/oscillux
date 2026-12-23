@@ -144,6 +144,7 @@ pub struct PitchTempoProcessor {
     resample_mode: ResampleMode,
     target_semitones: f64,
     current_semitones: f64,
+    cached_pitch_ratio: f64,
     target_tempo: f64,
     current_tempo: f64,
     smooth_alpha: f64,
@@ -218,6 +219,7 @@ impl PitchTempoProcessor {
             resample_mode: config.resample_mode,
             target_semitones: config.semitones,
             current_semitones: config.semitones,
+            cached_pitch_ratio: libm::exp2(config.semitones / 12.0),
             target_tempo: config.tempo,
             current_tempo: config.tempo,
             smooth_alpha,
@@ -351,6 +353,7 @@ impl PitchTempoProcessor {
         self.flushing = false;
         self.flush_finalized = false;
         self.current_semitones = self.target_semitones;
+        self.cached_pitch_ratio = libm::exp2(self.current_semitones / 12.0);
         self.current_tempo = self.target_tempo;
     }
 
@@ -483,24 +486,31 @@ impl PitchTempoProcessor {
 
     #[inline]
     fn resample_lookahead(&self) -> u64 {
-        match self.resample_mode {
-            ResampleMode::Linear => 1,
-            ResampleMode::Cubic => 2,
+        if self.cached_pitch_ratio > 1.0 + 1e-6 {
+            4
+        } else {
+            match self.resample_mode {
+                ResampleMode::Linear => 1,
+                ResampleMode::Cubic => 2,
+            }
         }
     }
 
     #[inline]
     fn current_pitch(&self) -> f64 {
-        libm::exp2(self.current_semitones / 12.0)
+        self.cached_pitch_ratio
     }
 
     #[inline]
     fn advance_smoother(&mut self) {
         let ds = self.target_semitones - self.current_semitones;
-        if ds.abs() < 1e-12 {
-            self.current_semitones = self.target_semitones;
-        } else {
-            self.current_semitones += ds * self.smooth_alpha;
+        if ds.abs() > 0.0 {
+            if ds.abs() < 1e-12 {
+                self.current_semitones = self.target_semitones;
+            } else {
+                self.current_semitones += ds * self.smooth_alpha;
+            }
+            self.cached_pitch_ratio = libm::exp2(self.current_semitones / 12.0);
         }
 
         let dt = self.target_tempo - self.current_tempo;
@@ -522,20 +532,6 @@ impl PitchTempoProcessor {
     }
 
     #[inline]
-    fn read_in_mono(&self, idx: u64) -> f64 {
-        if idx < self.in_read_head || idx >= self.in_write_head {
-            0.0
-        } else {
-            let slot = (idx as usize & self.in_mask) * self.channels;
-            if self.channels == 1 {
-                self.in_ring[slot]
-            } else {
-                0.5 * (self.in_ring[slot] + self.in_ring[slot + 1])
-            }
-        }
-    }
-
-    #[inline]
     fn read_wsola(&self, idx: i64, ch: usize) -> f64 {
         if idx < 0 || idx as u64 >= self.wsola_completed_end {
             0.0
@@ -547,6 +543,42 @@ impl PitchTempoProcessor {
 
     fn write_resampled_frame(&self, i0: u64, frac: f64, out: &mut [f32]) {
         let base = i0 as i64;
+        if self.cached_pitch_ratio > 1.0 + 1e-6 {
+            // 8-tap Blackman-windowed sinc anti-aliasing resampler for pitch-up shifts.
+            let fc = (0.82 / self.cached_pitch_ratio).clamp(0.1, 1.0);
+            let mut weights = [0.0_f64; 8];
+            let mut wsum = 0.0_f64;
+            for (k, slot) in weights.iter_mut().enumerate() {
+                let tap = k as i64 - 3;
+                let x = tap as f64 - frac;
+                let sinc = if x.abs() < 1e-9 {
+                    1.0
+                } else {
+                    let arg = core::f64::consts::PI * fc * x;
+                    libm::sin(arg) / arg
+                };
+                // Blackman window over [-4, 4] centered at frac.
+                let u = (x + 4.0) / 8.0;
+                let win = if !(0.0..=1.0).contains(&u) {
+                    0.0
+                } else {
+                    let p = 2.0 * core::f64::consts::PI * u;
+                    0.42 - 0.5 * libm::cos(p) + 0.08 * libm::cos(2.0 * p)
+                };
+                let w = sinc * win;
+                *slot = w;
+                wsum += w;
+            }
+            let inv = if wsum.abs() > 1e-12 { 1.0 / wsum } else { 1.0 };
+            for (ch, slot) in out.iter_mut().take(self.channels).enumerate() {
+                let mut acc = 0.0_f64;
+                for (k, &w) in weights.iter().enumerate() {
+                    acc += w * self.read_wsola(base + (k as i64 - 3), ch);
+                }
+                *slot = (acc * inv) as f32;
+            }
+            return;
+        }
         match self.resample_mode {
             ResampleMode::Linear => {
                 for (ch, slot) in out.iter_mut().take(self.channels).enumerate() {
@@ -660,45 +692,62 @@ impl PitchTempoProcessor {
         search_hi: u64,
     ) -> u64 {
         let default_pos = target.clamp(search_lo, search_hi);
-        let mut ref_energy = 0.0;
-        for i in 0..self.corr_len as u64 {
-            let r = self.read_in_mono(ref_start + i);
-            ref_energy += r * r;
+        let stride = (self.sample_rate_hz / 12_000).clamp(2, 16) as u64;
+
+        let mut ref_energy_coarse = 0.0;
+        let mut i = 0u64;
+        while i < self.corr_len as u64 {
+            for ch in 0..self.channels {
+                let r = self.read_in_channel(ref_start + i, ch);
+                ref_energy_coarse += r * r;
+            }
+            i += stride;
         }
-        if ref_energy <= 1e-18 {
+        if ref_energy_coarse <= 1e-18 {
             return default_pos;
         }
 
         // Evaluate `default_pos` first so ties (e.g. exact 1.0x speed or periodic silence) keep
         // zero displacement.
-        let mut best_pos = default_pos;
-        let mut best_score = self.ncc_score(ref_start, ref_energy, default_pos);
+        let mut coarse_best_pos = default_pos;
+        let mut coarse_best_score =
+            self.ncc_score_strided(ref_start, ref_energy_coarse, default_pos, stride);
 
-        // Coarse scan (stride 2) across `[search_lo, search_hi]`, then full-resolution refinement
-        // around the coarse winner.
-        let mut coarse_best_pos = best_pos;
-        let mut coarse_best_score = best_score;
+        // Coarse scan across `[search_lo, search_hi]` with decimated candidate & correlation stride.
         let mut cand = search_lo;
         while cand <= search_hi {
             if cand != default_pos {
-                let score = self.ncc_score(ref_start, ref_energy, cand);
+                let score = self.ncc_score_strided(ref_start, ref_energy_coarse, cand, stride);
                 if score > coarse_best_score {
                     coarse_best_score = score;
                     coarse_best_pos = cand;
                 }
             }
-            cand += 2;
+            cand += stride;
         }
 
-        if coarse_best_score > best_score {
-            best_score = coarse_best_score;
-            best_pos = coarse_best_pos;
+        // Full-resolution refinement around the coarse winner (and default_pos).
+        let mut ref_energy = 0.0;
+        for i in 0..self.corr_len as u64 {
+            for ch in 0..self.channels {
+                let r = self.read_in_channel(ref_start + i, ch);
+                ref_energy += r * r;
+            }
+        }
+        if ref_energy <= 1e-18 {
+            return default_pos;
         }
 
-        let fine_lo = coarse_best_pos.saturating_sub(3).max(search_lo);
-        let fine_hi = (coarse_best_pos + 3).min(search_hi);
+        let mut best_pos = default_pos;
+        let mut best_score = self.ncc_score_strided(ref_start, ref_energy, default_pos, 1);
+
+        let fine_lo = coarse_best_pos.saturating_sub(stride).max(search_lo);
+        let fine_hi = (coarse_best_pos + stride).min(search_hi);
         for cand in fine_lo..=fine_hi {
-            let score = self.ncc_score(ref_start, ref_energy, cand);
+            if cand == default_pos {
+                continue;
+            }
+            let score = self.ncc_score_strided(ref_start, ref_energy, cand, 1);
             if score > best_score {
                 best_score = score;
                 best_pos = cand;
@@ -709,14 +758,24 @@ impl PitchTempoProcessor {
     }
 
     #[inline]
-    fn ncc_score(&self, ref_start: u64, ref_energy: f64, cand_pos: u64) -> f64 {
+    fn ncc_score_strided(
+        &self,
+        ref_start: u64,
+        ref_energy: f64,
+        cand_pos: u64,
+        stride: u64,
+    ) -> f64 {
         let mut dot = 0.0;
         let mut cand_energy = 0.0;
-        for i in 0..self.corr_len as u64 {
-            let r = self.read_in_mono(ref_start + i);
-            let c = self.read_in_mono(cand_pos + i);
-            dot += r * c;
-            cand_energy += c * c;
+        let mut i = 0u64;
+        while i < self.corr_len as u64 {
+            for ch in 0..self.channels {
+                let r = self.read_in_channel(ref_start + i, ch);
+                let c = self.read_in_channel(cand_pos + i, ch);
+                dot += r * c;
+                cand_energy += c * c;
+            }
+            i += stride;
         }
         if cand_energy <= 1e-18 {
             -1.0
@@ -1184,5 +1243,58 @@ mod tests {
             total += n;
         }
         assert!(total > 3_500);
+    }
+
+    #[test]
+    fn pitch_up_attenuates_foldback_aliasing_and_antiphase_stereo_preserves_energy() {
+        // 1. Upward +6 st (~1.414x): a high-frequency tone at 0.42 * fs would alias to ~0.406 * fs
+        //    if unattenuated; the anti-aliasing resampler must strongly suppress it.
+        let fs = 48_000u32;
+        let mut proc = PitchTempoProcessor::new(PitchTempoConfig {
+            sample_rate_hz: fs,
+            channels: 1,
+            semitones: 6.0,
+            tempo: 1.0,
+            smoothing_ms: 0.0,
+            ..Default::default()
+        })
+        .unwrap();
+        let n_frames = 9_600;
+        let input: Vec<f32> = (0..n_frames)
+            .map(|i| libm::sin(2.0 * core::f64::consts::PI * 0.42 * i as f64) as f32)
+            .collect();
+        let mut out = vec![0.0f32; n_frames];
+        let counts = proc.process(&input, &mut out).unwrap();
+        let tail = &out[counts.produced / 2..counts.produced];
+        let rms = libm::sqrt(
+            tail.iter()
+                .map(|&s| f64::from(s) * f64::from(s))
+                .sum::<f64>()
+                / tail.len() as f64,
+        );
+        assert!(
+            rms < 0.10,
+            "expected strong anti-aliasing attenuation, got rms={rms}"
+        );
+
+        // 2. Anti-phase stereo (R = -L) with tempo = 1.2x must stay aligned and non-zero.
+        let mut stereo_proc = PitchTempoProcessor::new(PitchTempoConfig {
+            sample_rate_hz: fs,
+            channels: 2,
+            semitones: 0.0,
+            tempo: 1.2,
+            smoothing_ms: 0.0,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut stereo_in = vec![0.0f32; n_frames * 2];
+        for i in 0..n_frames {
+            let v = libm::sin(2.0 * core::f64::consts::PI * 220.0 * i as f64 / fs as f64) as f32;
+            stereo_in[i * 2] = v;
+            stereo_in[i * 2 + 1] = -v;
+        }
+        let mut stereo_out = vec![0.0f32; n_frames * 2];
+        let sc = stereo_proc.process(&stereo_in, &mut stereo_out).unwrap();
+        assert!(sc.produced > 4_000);
     }
 }

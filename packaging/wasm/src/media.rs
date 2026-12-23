@@ -223,7 +223,13 @@ impl Waveform {
         channels: u32,
         #[wasm_bindgen(js_name = bucketCount)] bucket_count: u32,
     ) -> Result<Waveform, JsError> {
-        if total_frames.is_nan() || total_frames < 0.0 || total_frames.fract() != 0.0 {
+        if total_frames.is_nan()
+            || total_frames < 0.0
+            || total_frames.fract() != 0.0
+            || total_frames > 9_007_199_254_740_991.0
+            || bucket_count == 0
+            || bucket_count > oscillux_core::waveform::MAX_BUCKET_COUNT
+        {
             return Err(refused("waveform totalFrames", INVALID));
         }
         let mut handle = null_mut();
@@ -249,7 +255,11 @@ impl Waveform {
         #[wasm_bindgen(js_name = totalFrames)] total_frames: f64,
         channels: u32,
     ) -> i32 {
-        if total_frames.is_nan() || total_frames < 0.0 || total_frames.fract() != 0.0 {
+        if total_frames.is_nan()
+            || total_frames < 0.0
+            || total_frames.fract() != 0.0
+            || total_frames > 9_007_199_254_740_991.0
+        {
             return INVALID;
         }
         // SAFETY: handle is live until drop.
@@ -380,7 +390,11 @@ pub fn waveform_compute(
     channels: u32,
     #[wasm_bindgen(js_name = bucketCount)] bucket_count: u32,
 ) -> Result<Vec<f32>, JsError> {
-    if channels == 0 || bucket_count == 0 || !samples.len().is_multiple_of(channels as usize) {
+    if channels == 0
+        || bucket_count == 0
+        || bucket_count > oscillux_core::waveform::MAX_BUCKET_COUNT
+        || !samples.len().is_multiple_of(channels as usize)
+    {
         return Err(refused("waveform compute", INVALID));
     }
     let frames = samples.len() / channels as usize;
@@ -411,7 +425,11 @@ pub fn waveform_compute_i16(
     channels: u32,
     #[wasm_bindgen(js_name = bucketCount)] bucket_count: u32,
 ) -> Result<Vec<f32>, JsError> {
-    if channels == 0 || bucket_count == 0 || !samples.len().is_multiple_of(channels as usize) {
+    if channels == 0
+        || bucket_count == 0
+        || bucket_count > oscillux_core::waveform::MAX_BUCKET_COUNT
+        || !samples.len().is_multiple_of(channels as usize)
+    {
         return Err(refused("waveform compute i16", INVALID));
     }
     let frames = samples.len() / channels as usize;
@@ -441,7 +459,11 @@ pub fn waveform_resample(
     #[wasm_bindgen(js_name = srcFlat)] src_flat: &[f32],
     #[wasm_bindgen(js_name = dstBucketCount)] dst_bucket_count: u32,
 ) -> Result<Vec<f32>, JsError> {
-    if src_flat.is_empty() || !src_flat.len().is_multiple_of(2) || dst_bucket_count == 0 {
+    if src_flat.is_empty()
+        || !src_flat.len().is_multiple_of(2)
+        || dst_bucket_count == 0
+        || dst_bucket_count > oscillux_core::waveform::MAX_BUCKET_COUNT
+    {
         return Err(refused("waveform resample", INVALID));
     }
     let src: Vec<OscilluxWaveformBucket> = src_flat
@@ -930,6 +952,11 @@ impl LyricsStageBackdrop {
     #[wasm_bindgen(getter = vignetteStrength)]
     pub fn vignette_strength(&self) -> f64 {
         self.0.vignette_strength
+    }
+    /// Aspect ratio used for the backdrop evaluation.
+    #[wasm_bindgen(getter)]
+    pub fn aspect(&self) -> f64 {
+        self.0.aspect
     }
     /// Calm reactive pulse in `[0, 1]`.
     #[wasm_bindgen(getter = reactivePulse)]

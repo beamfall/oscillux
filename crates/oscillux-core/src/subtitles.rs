@@ -148,6 +148,7 @@ pub struct SubtitleTrack {
     pub metadata: SubtitleMetadata,
     /// Cues sorted monotonically by `(start_ms, end_ms)`.
     pub cues: Vec<SubtitleCue>,
+    prefix_max_end_ms: Vec<u64>,
 }
 
 impl SubtitleTrack {
@@ -159,10 +160,16 @@ impl SubtitleTrack {
 
     /// Iterates over all active cues at `time_ms` (`start_ms <= time_ms < end_ms`) in track order.
     ///
-    /// Uses binary search to skip cues starting after `time_ms`, and performs no allocation.
+    /// Uses binary search on both `start_ms` and prefix `max_end_ms` to skip finished cues in
+    /// `O(log N + k)`, performing no allocation.
     pub fn active_cues(&self, time_ms: u64) -> impl Iterator<Item = &SubtitleCue> {
         let upper = self.cues.partition_point(|cue| cue.start_ms <= time_ms);
-        self.cues[..upper]
+        let lower = if self.prefix_max_end_ms.len() == self.cues.len() {
+            self.prefix_max_end_ms[..upper].partition_point(|&max_end| max_end <= time_ms)
+        } else {
+            0
+        };
+        self.cues[lower..upper]
             .iter()
             .filter(move |cue| time_ms < cue.end_ms)
     }
@@ -288,6 +295,15 @@ fn normalize_and_sort_track(track: &mut SubtitleTrack) {
     track
         .cues
         .sort_by(|a, b| a.start_ms.cmp(&b.start_ms).then(a.end_ms.cmp(&b.end_ms)));
+    track.prefix_max_end_ms.clear();
+    track.prefix_max_end_ms.reserve(track.cues.len());
+    let mut running_max = 0u64;
+    for cue in &track.cues {
+        if cue.end_ms > running_max {
+            running_max = cue.end_ms;
+        }
+        track.prefix_max_end_ms.push(running_max);
+    }
 }
 
 /// Trims only ASCII spaces, tabs, and newlines, preserving all Unicode bidi controls and
@@ -361,6 +377,7 @@ fn parse_srt(text: &str) -> SubtitleTrack {
         format: SubtitleFormat::Srt,
         metadata: SubtitleMetadata::default(),
         cues,
+        prefix_max_end_ms: Vec::new(),
     }
 }
 
@@ -388,18 +405,34 @@ fn strip_ass_override_blocks(s: &str) -> String {
     out
 }
 
+fn is_angle_markup_tag(inner: &str) -> bool {
+    let trimmed = inner.trim_start_matches([' ', '\t']);
+    let Some(first) = trimmed.as_bytes().first().copied() else {
+        return false;
+    };
+    if first == b'/' {
+        return trimmed
+            .as_bytes()
+            .get(1)
+            .is_some_and(u8::is_ascii_alphabetic);
+    }
+    first.is_ascii_alphabetic() || first == b'!'
+}
+
 fn strip_angle_tags(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(open) = rest.find('<') {
         out.push_str(&rest[..open]);
         if let Some(close_rel) = rest[open..].find('>') {
-            rest = &rest[open + close_rel + 1..];
-        } else {
-            out.push_str(&rest[open..]);
-            rest = "";
-            break;
+            let inner = &rest[open + 1..open + close_rel];
+            if is_angle_markup_tag(inner) {
+                rest = &rest[open + close_rel + 1..];
+                continue;
+            }
         }
+        out.push('<');
+        rest = &rest[open + 1..];
     }
     out.push_str(rest);
     out
@@ -447,6 +480,7 @@ fn parse_webvtt(text: &str) -> SubtitleTrack {
         format: SubtitleFormat::WebVtt,
         metadata,
         cues,
+        prefix_max_end_ms: Vec::new(),
     }
 }
 
@@ -510,78 +544,96 @@ fn parse_webvtt_payload(
     let mut current_word_start: Option<u64> = None;
     let mut current_word_buf = String::new();
     let mut saw_timestamp = false;
+    let mut ruby_skip_depth: usize = 0;
 
     let mut rest = raw;
     while let Some(open) = rest.find('<') {
-        let plain = decode_html_entities(&rest[..open]);
-        full_text.push_str(&plain);
-        if saw_timestamp {
-            current_word_buf.push_str(&plain);
-        } else if !plain.is_empty() {
-            // Prefix before the first inline <timestamp> gets cue_start_ms once a timestamp appears.
-            current_word_buf.push_str(&plain);
+        if ruby_skip_depth == 0 {
+            let plain = decode_html_entities(&rest[..open]);
+            full_text.push_str(&plain);
+            if saw_timestamp || !plain.is_empty() {
+                current_word_buf.push_str(&plain);
+            }
         }
 
         if let Some(close_rel) = rest[open..].find('>') {
             let tag = &rest[open + 1..open + close_rel];
-            if let Some(ts_ms) = parse_clock_timestamp(trim_ascii_ws(tag)) {
-                let ts = ts_ms.clamp(cue_start_ms, cue_end_ms);
-                if !saw_timestamp {
-                    saw_timestamp = true;
-                    // Flush any non-empty prefix before the first timestamp as [cue_start_ms, ts],
-                    // keeping trailing whitespace attached so words join back to cue.text.
-                    let prefix_trimmed_start =
-                        current_word_buf.trim_start_matches([' ', '\t', '\n', '\r']);
-                    if !prefix_trimmed_start
-                        .trim_end_matches([' ', '\t', '\n', '\r'])
-                        .is_empty()
-                    {
-                        words.push(SubtitleWord {
-                            start_ms: cue_start_ms,
-                            end_ms: ts.max(cue_start_ms),
-                            text: prefix_trimmed_start.to_string(),
-                            kind: KaraokeKind::Sweep,
-                        });
+            let tag_trimmed = trim_ascii_ws(tag);
+            if let Some(ts_ms) = parse_clock_timestamp(tag_trimmed) {
+                if ruby_skip_depth == 0 {
+                    let ts = ts_ms.clamp(cue_start_ms, cue_end_ms);
+                    if !saw_timestamp {
+                        saw_timestamp = true;
+                        let prefix_trimmed_start =
+                            current_word_buf.trim_start_matches([' ', '\t', '\n', '\r']);
+                        if !prefix_trimmed_start
+                            .trim_end_matches([' ', '\t', '\n', '\r'])
+                            .is_empty()
+                        {
+                            words.push(SubtitleWord {
+                                start_ms: cue_start_ms,
+                                end_ms: ts.max(cue_start_ms),
+                                text: prefix_trimmed_start.to_string(),
+                                kind: KaraokeKind::Sweep,
+                            });
+                        }
+                        current_word_buf.clear();
+                        current_word_start = Some(ts);
+                    } else if let Some(prev_start) = current_word_start {
+                        flush_word_segment(
+                            &mut words,
+                            &mut current_word_buf,
+                            prev_start,
+                            ts,
+                            KaraokeKind::Sweep,
+                        );
+                        current_word_start = Some(ts);
                     }
-                    current_word_buf.clear();
-                    current_word_start = Some(ts);
-                } else if let Some(prev_start) = current_word_start {
-                    flush_word_segment(
-                        &mut words,
-                        &mut current_word_buf,
-                        prev_start,
-                        ts,
-                        KaraokeKind::Sweep,
-                    );
-                    current_word_start = Some(ts);
                 }
-            } else if speaker.is_none() {
-                if let Some(voice) = parse_webvtt_voice_tag(tag) {
-                    speaker = Some(voice);
+            } else if is_angle_markup_tag(tag) {
+                let tag_name = tag_trimmed.split([' ', '\t', '.']).next().unwrap_or("");
+                if eq_ascii_ci(tag_name, "rt") || eq_ascii_ci(tag_name, "rp") {
+                    ruby_skip_depth += 1;
+                } else if eq_ascii_ci(tag_name, "/rt") || eq_ascii_ci(tag_name, "/rp") {
+                    ruby_skip_depth = ruby_skip_depth.saturating_sub(1);
+                } else if speaker.is_none() {
+                    if let Some(voice) = parse_webvtt_voice_tag(tag) {
+                        speaker = Some(voice);
+                    }
                 }
+            } else if ruby_skip_depth == 0 {
+                // Literal '<' not forming a WebVTT tag or timestamp (e.g. "x < 5").
+                full_text.push('<');
+                current_word_buf.push('<');
+                rest = &rest[open + 1..];
+                continue;
             }
             rest = &rest[open + close_rel + 1..];
         } else {
-            let tail = decode_html_entities(&rest[open..]);
-            full_text.push_str(&tail);
-            current_word_buf.push_str(&tail);
+            if ruby_skip_depth == 0 {
+                let tail = decode_html_entities(&rest[open..]);
+                full_text.push_str(&tail);
+                current_word_buf.push_str(&tail);
+            }
             rest = "";
             break;
         }
     }
 
-    let tail = decode_html_entities(rest);
-    full_text.push_str(&tail);
-    if saw_timestamp {
-        current_word_buf.push_str(&tail);
-        if let Some(prev_start) = current_word_start {
-            flush_word_segment(
-                &mut words,
-                &mut current_word_buf,
-                prev_start,
-                cue_end_ms.max(prev_start),
-                KaraokeKind::Sweep,
-            );
+    if ruby_skip_depth == 0 {
+        let tail = decode_html_entities(rest);
+        full_text.push_str(&tail);
+        if saw_timestamp {
+            current_word_buf.push_str(&tail);
+            if let Some(prev_start) = current_word_start {
+                flush_word_segment(
+                    &mut words,
+                    &mut current_word_buf,
+                    prev_start,
+                    cue_end_ms.max(prev_start),
+                    KaraokeKind::Sweep,
+                );
+            }
         }
     }
 
@@ -703,6 +755,7 @@ fn parse_ass(text: &str) -> SubtitleTrack {
         format: SubtitleFormat::Ass,
         metadata,
         cues,
+        prefix_max_end_ms: Vec::new(),
     }
 }
 
@@ -806,8 +859,16 @@ fn parse_ass_text_and_karaoke(
                                     cue_start_ms,
                                     cue_end_ms,
                                 );
-                            } else {
-                                segment_buf.clear();
+                            } else if !segment_buf.is_empty() {
+                                flush_ass_karaoke_segment(
+                                    &mut words,
+                                    &mut segment_buf,
+                                    &mut cursor_ms,
+                                    Some(0),
+                                    KaraokeKind::Sweep,
+                                    cue_start_ms,
+                                    cue_end_ms,
+                                );
                             }
                             saw_karaoke = true;
                             active_dur_ms = None;
@@ -824,9 +885,17 @@ fn parse_ass_text_and_karaoke(
                                     cue_start_ms,
                                     cue_end_ms,
                                 );
+                            } else if !saw_karaoke && !segment_buf.is_empty() {
+                                flush_ass_karaoke_segment(
+                                    &mut words,
+                                    &mut segment_buf,
+                                    &mut cursor_ms,
+                                    Some(0),
+                                    kind,
+                                    cue_start_ms,
+                                    cue_end_ms,
+                                );
                             } else {
-                                // Untimed text preceding the first karaoke tag, or a tag immediately
-                                // following \kt in the same block, starts cleanly at cursor_ms.
                                 segment_buf.clear();
                             }
                             saw_karaoke = true;
@@ -850,25 +919,19 @@ fn parse_ass_text_and_karaoke(
             match bytes[i + 1] {
                 b'N' => {
                     clean_text.push('\n');
-                    if saw_karaoke {
-                        segment_buf.push('\n');
-                    }
+                    segment_buf.push('\n');
                     i += 2;
                     continue;
                 }
                 b'n' => {
                     clean_text.push(' ');
-                    if saw_karaoke {
-                        segment_buf.push(' ');
-                    }
+                    segment_buf.push(' ');
                     i += 2;
                     continue;
                 }
                 b'h' => {
                     clean_text.push('\u{00A0}');
-                    if saw_karaoke {
-                        segment_buf.push('\u{00A0}');
-                    }
+                    segment_buf.push('\u{00A0}');
                     i += 2;
                     continue;
                 }
@@ -878,9 +941,7 @@ fn parse_ass_text_and_karaoke(
 
         let ch = raw[i..].chars().next().unwrap_or('\0');
         clean_text.push(ch);
-        if saw_karaoke {
-            segment_buf.push(ch);
-        }
+        segment_buf.push(ch);
         i += ch.len_utf8();
     }
 
@@ -941,9 +1002,16 @@ fn parse_ass_override_block(block: &str, mut in_drawing: bool) -> (bool, Vec<Ass
             }
         }
 
-        if bytes[i] == b'p' && (i + 1 >= bytes.len() || bytes[i + 1].is_ascii_digit()) {
+        if bytes[i] == b'p' {
             let (digits, next_i) = read_ascii_digits(block, i + 1);
-            if let Ok(level) = digits.parse::<u32>() {
+            if digits.is_empty() {
+                // Bare `\p` (without digits) resets ASS drawing mode to 0.
+                if next_i == block.len() || matches!(bytes[next_i], b'\\' | b'}') {
+                    in_drawing = false;
+                    i = next_i;
+                    continue;
+                }
+            } else if let Ok(level) = digits.parse::<u32>() {
                 in_drawing = level > 0;
                 i = next_i;
                 continue;
@@ -1157,6 +1225,7 @@ fn parse_lrc(text: &str) -> SubtitleTrack {
         format: SubtitleFormat::Lrc,
         metadata,
         cues,
+        prefix_max_end_ms: Vec::new(),
     }
 }
 
@@ -1531,10 +1600,20 @@ fn decode_single_entity(entity: &str) -> Option<char> {
 
 fn is_strong_rtl_char(ch: char) -> bool {
     let cp = ch as u32;
+    if matches!(
+        cp,
+        0x0591..=0x05C7 // Hebrew niqqud & cantillation (NSM)
+            | 0x064B..=0x065F // Arabic harakat / combining marks (NSM)
+            | 0x0660..=0x0669 // Arabic-Indic digits (AN)
+            | 0x0670 // Arabic superscript alef (NSM)
+            | 0xFEFF
+    ) {
+        return false;
+    }
     matches!(
         cp,
         0x0590..=0x05FF // Hebrew
-            | 0x0600..=0x06FF // Arabic (strong letters + marks; ALM handled above)
+            | 0x0600..=0x06FF // Arabic
             | 0x0700..=0x074F // Syriac
             | 0x0750..=0x077F // Arabic Supplement
             | 0x0780..=0x07BF // Thaana
@@ -1544,10 +1623,10 @@ fn is_strong_rtl_char(ch: char) -> bool {
             | 0x08A0..=0x08FF // Arabic Extended-A
             | 0xFB1D..=0xFB4F // Hebrew Presentation Forms
             | 0xFB50..=0xFDFF // Arabic Presentation Forms-A
-            | 0xFE70..=0xFEFF // Arabic Presentation Forms-B (excluding U+FEFF BOM, handled in caller)
+            | 0xFE70..=0xFEFF // Arabic Presentation Forms-B
             | 0x10800..=0x10FFF // Cypriot/Phoenician/Kharoshthi/etc. RTL blocks
             | 0x1E800..=0x1EFFF // Mende Kikakui / Adlam
-    ) && cp != 0xFEFF
+    )
 }
 
 fn is_strong_ltr_char(ch: char) -> bool {
@@ -1559,9 +1638,14 @@ fn is_strong_ltr_char(ch: char) -> bool {
                 | 0x0370..=0x052F // Greek, Coptic, Cyrillic
                 | 0x0530..=0x058F // Armenian
                 | 0x0900..=0x17FF // Indic, Thai, Lao, Tibetan, Myanmar, Georgian, Hangul Jamo, Ethiopic, Cherokee, etc.
+                | 0x1E00..=0x1EFF // Latin Extended Additional (Vietnamese)
                 | 0x3040..=0x30FF // Hiragana, Katakana
                 | 0x3400..=0x9FFF // CJK Unified Ideographs
                 | 0xAC00..=0xD7AF // Hangul Syllables
+                | 0xFF21..=0xFF3A // Fullwidth Latin Uppercase
+                | 0xFF41..=0xFF5A // Fullwidth Latin Lowercase
+                | 0xFF66..=0xFF9F // Halfwidth Katakana
+                | 0x20000..=0x2FA1F // CJK Extension B+
         )
 }
 
@@ -1750,5 +1834,25 @@ mod tests {
         let at_5000: Vec<&str> = track.active_cues(5_000).map(|c| c.text.as_str()).collect();
         assert_eq!(at_5000, vec!["Next"]);
         assert!(track.cue_at(7_000).is_none());
+    }
+
+    #[test]
+    fn preserves_angle_math_skips_ruby_furigana_exits_ass_drawing_and_detects_vietnamese_ltr() {
+        let srt = "1\n00:00:01,000 --> 00:00:03,000\nx < 5 and y > 2\n";
+        let srt_track = parse_subtitles(srt);
+        assert_eq!(srt_track.cues[0].text, "x < 5 and y > 2");
+
+        let vtt =
+            "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<ruby>漢字<rt>かんじ</rt></ruby> x < 5\n";
+        let vtt_track = parse_subtitles(vtt);
+        assert_eq!(vtt_track.cues[0].text, "漢字 x < 5");
+
+        let ass =
+            "[Events]\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\p1}m 0 0{\\p}ok\n";
+        let ass_track = parse_subtitles(ass);
+        assert_eq!(ass_track.cues[0].text, "ok");
+
+        assert_eq!(detect_text_direction("Tiếng Việt"), TextDirection::Ltr);
+        assert_eq!(detect_text_direction("٠١٢٣"), TextDirection::Neutral);
     }
 }

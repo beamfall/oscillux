@@ -327,6 +327,8 @@ pub struct LoudnessAnalyzer {
     gate_len: usize,
     /// Pre-allocated fixed-size histogram for exact bounded-memory integrated loudness.
     histogram: Vec<HistBin>,
+    min_populated_bin: usize,
+    max_populated_bin: usize,
     abs_count: u64,
     abs_energy_sum: f64,
     overflow_count: u64,
@@ -372,6 +374,8 @@ impl LoudnessAnalyzer {
             gate_head: 0,
             gate_len: 0,
             histogram: vec![HistBin::default(); HIST_BINS],
+            min_populated_bin: HIST_BINS,
+            max_populated_bin: 0,
             abs_count: 0,
             abs_energy_sum: 0.0,
             overflow_count: 0,
@@ -413,6 +417,8 @@ impl LoudnessAnalyzer {
         self.gate_head = 0;
         self.gate_len = 0;
         self.histogram.fill(HistBin::default());
+        self.min_populated_bin = HIST_BINS;
+        self.max_populated_bin = 0;
         self.abs_count = 0;
         self.abs_energy_sum = 0.0;
         self.overflow_count = 0;
@@ -598,6 +604,12 @@ impl LoudnessAnalyzer {
                 (((block_lufs - HIST_MIN_LUFS) / HIST_BIN_WIDTH_LU) as usize).min(HIST_BINS - 1);
             self.histogram[bin].count += 1;
             self.histogram[bin].energy_sum += block_energy;
+            if bin < self.min_populated_bin {
+                self.min_populated_bin = bin;
+            }
+            if bin > self.max_populated_bin {
+                self.max_populated_bin = bin;
+            }
         }
 
         self.cached_integrated_lufs = self.compute_integrated_lufs();
@@ -613,7 +625,7 @@ impl LoudnessAnalyzer {
         let mut count = self.overflow_count;
         let mut energy_sum = self.overflow_energy_sum;
 
-        if rel_threshold < HIST_MAX_LUFS {
+        if rel_threshold < HIST_MAX_LUFS && self.min_populated_bin <= self.max_populated_bin {
             let start_bin = if rel_threshold <= HIST_MIN_LUFS {
                 0
             } else {
@@ -626,10 +638,13 @@ impl LoudnessAnalyzer {
                     idx + 1
                 }
             };
-            for bin in self.histogram.iter().skip(start_bin) {
-                if bin.count > 0 {
-                    count += bin.count;
-                    energy_sum += bin.energy_sum;
+            let lo = start_bin.max(self.min_populated_bin);
+            if lo <= self.max_populated_bin {
+                for bin in &self.histogram[lo..=self.max_populated_bin] {
+                    if bin.count > 0 {
+                        count += bin.count;
+                        energy_sum += bin.energy_sum;
+                    }
                 }
             }
         }

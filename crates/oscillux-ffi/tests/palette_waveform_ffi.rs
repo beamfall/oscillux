@@ -274,5 +274,19 @@ fn waveform_c_abi_streaming_parity_and_zero_alloc() {
         assert_eq!(spans[0].end_bucket, 2);
         assert_eq!(spans[1].start_bucket, 8);
         assert_eq!(spans[1].end_bucket, 8);
+
+        // Mismatched struct_size on palette config must be rejected before reading the full struct.
+        let small_cfg = [0u8; 4];
+        let rgba = [255u8; 16];
+        let mut pal = OscilluxExtractedPalette::default();
+        assert_eq!(
+            oscillux_palette_extract(
+                rgba.as_ptr(),
+                rgba.len(),
+                small_cfg.as_ptr().cast(),
+                &mut pal
+            ),
+            OSCILLUX_ERR_INVALID_ARGUMENT
+        );
     }
 }

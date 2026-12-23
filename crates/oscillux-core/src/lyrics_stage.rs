@@ -230,7 +230,7 @@ pub fn evaluate_line_words(
     Ok(n)
 }
 
-/// Finds the active word index at `now_ms` (or the last sung word if between words inside a line).
+/// Finds the active word index containing `now_ms`, if any.
 pub fn find_active_word(now_ms: i64, words: &[WordTiming]) -> Option<usize> {
     if words.is_empty() {
         return None;
@@ -282,12 +282,12 @@ pub struct LineLookup {
 /// Evaluates whether `now_ms` sits in an instrumental interlude between `prev_end_ms` and
 /// `next_start_ms`, returning `(in_interlude, progress, remaining_ms)`.
 pub fn evaluate_interlude(now_ms: i64, prev_end_ms: i64, next_start_ms: i64) -> (bool, f64, i64) {
-    let gap = next_start_ms - prev_end_ms;
+    let gap = next_start_ms.saturating_sub(prev_end_ms);
     if gap < INTERLUDE_MIN_GAP_MS || now_ms < prev_end_ms || now_ms >= next_start_ms {
         return (false, 0.0, 0);
     }
-    let progress = ((now_ms - prev_end_ms) as f64 / gap as f64).clamp(0.0, 1.0);
-    (true, progress, next_start_ms - now_ms)
+    let progress = ((now_ms.saturating_sub(prev_end_ms)) as f64 / gap as f64).clamp(0.0, 1.0);
+    (true, progress, next_start_ms.saturating_sub(now_ms))
 }
 
 /// Finds the active and next lyric lines and interlude state at `now_ms` in `O(log N)`.
@@ -301,8 +301,11 @@ pub fn find_active_line(now_ms: i64, lines: &[LineTiming]) -> LineLookup {
     let idx = lines.partition_point(|l| l.start_ms <= now_ms);
     if idx == 0 {
         let first = lines[0];
-        let (in_interlude, interlude_progress, interlude_remaining_ms) =
-            evaluate_interlude(now_ms.max(0), 0, first.start_ms);
+        let (in_interlude, interlude_progress, interlude_remaining_ms) = if now_ms < 0 {
+            (false, 0.0, 0)
+        } else {
+            evaluate_interlude(now_ms, 0, first.start_ms)
+        };
         return LineLookup {
             active_index: None,
             next_index: Some(0),
@@ -312,30 +315,36 @@ pub fn find_active_line(now_ms: i64, lines: &[LineTiming]) -> LineLookup {
         };
     }
 
-    let cur = idx - 1;
-    let cur_line = lines[cur];
     let next_index = if idx < lines.len() { Some(idx) } else { None };
-    let effective_end = if cur_line.end_ms > cur_line.start_ms {
-        cur_line.end_ms
-    } else if let Some(n) = next_index {
-        lines[n].start_ms
-    } else {
-        i64::MAX
-    };
-
-    if now_ms < effective_end {
-        return LineLookup {
-            active_index: Some(cur),
-            next_index,
-            in_interlude: false,
-            interlude_progress: 0.0,
-            interlude_remaining_ms: 0,
+    // Scan backwards from idx - 1 so an overlapping shorter/nested cue ending earlier
+    // does not hide an enclosing active line.
+    let mut latest_end = i64::MIN;
+    for c in (0..idx).rev() {
+        let line = lines[c];
+        let effective_end = if line.end_ms > line.start_ms {
+            line.end_ms
+        } else if c + 1 < lines.len() {
+            lines[c + 1].start_ms
+        } else {
+            i64::MAX
         };
+        if effective_end > latest_end {
+            latest_end = effective_end;
+        }
+        if now_ms < effective_end {
+            return LineLookup {
+                active_index: Some(c),
+                next_index,
+                in_interlude: false,
+                interlude_progress: 0.0,
+                interlude_remaining_ms: 0,
+            };
+        }
     }
 
     if let Some(n) = next_index {
         let (in_interlude, interlude_progress, interlude_remaining_ms) =
-            evaluate_interlude(now_ms, effective_end, lines[n].start_ms);
+            evaluate_interlude(now_ms, latest_end, lines[n].start_ms);
         return LineLookup {
             active_index: None,
             next_index: Some(n),
@@ -363,7 +372,9 @@ pub fn evaluate_line_focus(
     reduce_motion: bool,
 ) -> LineFocusState {
     let line_progress = if line.end_ms > line.start_ms {
-        ((now_ms - line.start_ms) as f64 / (line.end_ms - line.start_ms) as f64).clamp(0.0, 1.0)
+        (now_ms.saturating_sub(line.start_ms) as f64
+            / line.end_ms.saturating_sub(line.start_ms) as f64)
+            .clamp(0.0, 1.0)
     } else if now_ms >= line.start_ms {
         1.0
     } else {
@@ -373,14 +384,14 @@ pub fn evaluate_line_focus(
     let temporal_focus = if now_ms >= line.start_ms && now_ms < line.end_ms {
         1.0
     } else if now_ms < line.start_ms {
-        let dist = line.start_ms - now_ms;
+        let dist = line.start_ms.saturating_sub(now_ms);
         if dist >= LINE_ANTICIPATION_MS {
             0.0
         } else {
             smoothstep(1.0 - dist as f64 / LINE_ANTICIPATION_MS as f64)
         }
     } else {
-        let dist = now_ms - line.end_ms;
+        let dist = now_ms.saturating_sub(line.end_ms);
         if dist >= LINE_RELEASE_MS {
             0.0
         } else {
@@ -395,7 +406,9 @@ pub fn evaluate_line_focus(
             0.0
         })
     } else {
+        let in_active_window = now_ms >= line.start_ms && now_ms < line.end_ms;
         let dist_weight = match line_offset.unsigned_abs() {
+            1 if !in_active_window => 1.0,
             1 => 0.25,
             _ => 0.0,
         };
@@ -837,6 +850,11 @@ impl LyricsStageController {
         } else {
             clean_audio.amplitude
         };
+        let target_bass = if reduce_motion || !clean_audio.is_playing {
+            0.0
+        } else {
+            clean_audio.bass
+        };
         if snap {
             self.smoothed_energy = target_energy;
         } else if dt_ms > 0 {
@@ -849,9 +867,15 @@ impl LyricsStageController {
             let alpha = 1.0 - exp(-dt_s / tau);
             self.smoothed_energy += (target_energy - self.smoothed_energy) * alpha;
         }
+        let smoothed_bass = if clean_audio.amplitude > 1e-6 {
+            (target_bass * (self.smoothed_energy / clean_audio.amplitude)).clamp(0.0, 1.0)
+        } else {
+            target_bass.min(self.smoothed_energy)
+        };
 
         let smoothed_audio = StageAudioState {
             amplitude: self.smoothed_energy,
+            bass: smoothed_bass,
             ..clean_audio
         };
         evaluate_backdrop(
@@ -1092,5 +1116,49 @@ mod tests {
             .step([0.1, 0.2, 0.3], 500, 16.0 / 9.0, &audio, false)
             .unwrap();
         assert_eq!(ctrl.current_stage_rgb(), [0.1, 0.2, 0.3]);
+    }
+
+    #[test]
+    fn line_focus_is_continuous_across_boundaries_and_nested_lines_stay_active() {
+        let line = LineTiming {
+            start_ms: 2_000,
+            end_ms: 4_000,
+        };
+        let pre = evaluate_line_focus(1_999, line, 1, false);
+        let at_start = evaluate_line_focus(2_000, line, 0, false);
+        let at_end = evaluate_line_focus(4_000, line, -1, false);
+        assert!(
+            (pre.focus - at_start.focus).abs() < 0.02,
+            "pre={} start={}",
+            pre.focus,
+            at_start.focus
+        );
+        assert!(
+            (at_start.focus - at_end.focus).abs() < 0.02,
+            "start={} end={}",
+            at_start.focus,
+            at_end.focus
+        );
+
+        let nested = [
+            LineTiming {
+                start_ms: 1_000,
+                end_ms: 8_000,
+            },
+            LineTiming {
+                start_ms: 3_000,
+                end_ms: 5_000,
+            },
+            LineTiming {
+                start_ms: 15_000,
+                end_ms: 17_000,
+            },
+        ];
+        let during_outer = find_active_line(6_000, &nested);
+        assert_eq!(during_outer.active_index, Some(0));
+        assert!(!during_outer.in_interlude);
+
+        let negative_time = find_active_line(-500, &nested);
+        assert!(!negative_time.in_interlude);
     }
 }

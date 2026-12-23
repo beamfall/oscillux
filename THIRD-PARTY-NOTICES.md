@@ -33,3 +33,12 @@ source is under `AGPL-3.0-only` (see [LICENSING.md](LICENSING.md)).
   notice text to reproduce.
 - Used in: `shaders/library.glsl` (`cosinePalette`) and `examples/shader/visuals/spectrum-rings.glsl`
   (inline form).
+
+### ThumbHash wire format & DCT algorithm
+
+- What: compact image placeholder encoding/decoding specification (header bit layout, LPQA color
+  space, and triangular DCT AC packing).
+- Author: Evan Wallace.
+- Source: <https://evanw.github.io/thumbhash/> / <https://github.com/evanw/thumbhash>.
+- Licence as published: MIT License (clean-room implementation in Rust in
+  `crates/oscillux-core/src/thumbhash.rs`).

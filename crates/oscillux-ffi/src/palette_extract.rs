@@ -141,13 +141,14 @@ pub unsafe extern "C" fn oscillux_palette_extract(
     out: *mut OscilluxExtractedPalette,
 ) -> i32 {
     guard(|| {
-        let Some(config) = config.as_ref() else {
-            return OSCILLUX_ERR_NULL;
-        };
-        if out.is_null() {
+        if config.is_null() || out.is_null() {
             return OSCILLUX_ERR_NULL;
         }
-        if config.struct_size != CONFIG_SIZE || config.reserved != 0 {
+        if core::ptr::addr_of!((*config).struct_size).read() != CONFIG_SIZE {
+            return OSCILLUX_ERR_INVALID_ARGUMENT;
+        }
+        let config = &*config;
+        if config.reserved != 0 {
             return OSCILLUX_ERR_INVALID_ARGUMENT;
         }
         if core::ptr::addr_of!((*out).struct_size).read() != PALETTE_SIZE {

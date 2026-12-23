@@ -397,7 +397,35 @@ def wasm(stage, dist):
     size = wasm_sizes(package)
     legal(package)
     shutil.copyfile(ROOT / "ffi/include/oscillux.h", package / "oscillux.h")
-    write_json(package / "package.json", {"name": "@oscillux/core", "version": crate_version(), "type": "module", "main": "oscillux.js", "types": "oscillux.d.ts", "license": SPDX, "sideEffects": False})
+    write_json(
+        package / "package.json",
+        {
+            "name": "@oscillux/core",
+            "version": crate_version(),
+            "type": "module",
+            "main": "oscillux.js",
+            "types": "oscillux.d.ts",
+            "exports": {
+                ".": {
+                    "types": "./oscillux.d.ts",
+                    "import": "./oscillux.js",
+                    "default": "./oscillux.js",
+                },
+                "./media": {
+                    "types": "./media.d.ts",
+                    "import": "./media.js",
+                    "default": "./media.js",
+                },
+                "./media.js": {
+                    "types": "./media.d.ts",
+                    "import": "./media.js",
+                    "default": "./media.js",
+                },
+            },
+            "license": SPDX,
+            "sideEffects": False,
+        },
+    )
     npm_tar(package, dist / "oscillux-wasm.tgz")
     # The CD+G renderer is a WASI command that servers run (conformance/cdg-present/README.md).
     # Built with wasm SIMD, as test-wasi.py tests it: integer only, so the vectors still hold.

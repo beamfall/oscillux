@@ -583,7 +583,16 @@ pub fn evaluate_window(
         [1.0_f64.min(r), 1.0_f64.min(1.0 / r)]
     };
     let h0 = [0.5 * full[0], 0.5 * full[1]];
-    let (s0, s1) = config.salient_rect.framed_bounds();
+    let (raw_s0, raw_s1) = config.salient_rect.framed_bounds();
+    // When saliency is unknown on extreme portrait/panorama Cover frames, shrink the virtual
+    // framing box inside `h0` so Ken Burns still has headroom to zoom and pan instead of freezing.
+    let (s0, s1) = if !config.salient_rect.has_positive_area() && !contain {
+        let half_x = (0.5 * (raw_s1[0] - raw_s0[0])).min(h0[0] * 0.85).max(1e-4);
+        let half_y = (0.5 * (raw_s1[1] - raw_s0[1])).min(h0[1] * 0.85).max(1e-4);
+        ([0.5 - half_x, 0.5 - half_y], [0.5 + half_x, 0.5 + half_y])
+    } else {
+        (raw_s0, raw_s1)
+    };
     let half_s = [
         (0.5 * (s1[0] - s0[0])).max(1e-4),
         (0.5 * (s1[1] - s0[1])).max(1e-4),
@@ -1127,5 +1136,26 @@ mod tests {
         };
         let sweep_mid = evaluate_transition(&sweep, 0.5).unwrap();
         assert!(sweep_mid.sweep_glow > 0.0 && sweep_mid.sweep_glow <= MAX_LIGHT_SWEEP_ADDED_LUMA);
+    }
+
+    #[test]
+    fn extreme_portrait_and_panorama_in_cover_mode_still_have_ken_burns_motion() {
+        for (pw, ph) in [(750u32, 1000u32), (2000u32, 500u32)] {
+            let cfg = SlideConfig {
+                photo_width: pw,
+                photo_height: ph,
+                frame_aspect: 16.0 / 9.0,
+                fit: FitMode::Cover,
+                direction: KenBurnsDirection::PanForward,
+                motion: 1.0,
+                ..SlideConfig::default()
+            };
+            let start = evaluate_window(&cfg, 0.0, 0.0).unwrap();
+            let end = evaluate_window(&cfg, 1.0, 0.0).unwrap();
+            let moved = (start.center_x - end.center_x).abs() > 1e-3
+                || (start.center_y - end.center_y).abs() > 1e-3
+                || (start.half_w - end.half_w).abs() > 1e-3;
+            assert!(moved, "{pw}x{ph} froze: start={start:?} end={end:?}");
+        }
     }
 }

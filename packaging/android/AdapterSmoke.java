@@ -604,6 +604,58 @@ public final class AdapterSmoke {
         int flashCases=regionFlash(Path.of(args[0]));
         overlay();
         int cdgLines=cdg();
-        System.out.println("JNI adapter DSP pinned sine fixture (behaviour versions 1 and 2), float64 PCM, pushExt descriptors, beat and levels (a 120 BPM click train) through the reaction sampler, Mapper.processExt and the relative level source, DSP-mapping-packing pipeline, curve, governor, transition scheduler, the offline beat grid (a 120 BPM click train), limiter clamp, "+flashCases+" region flash cases, "+cdgLines+" CD+G oracle lines, overlay packing, reduced motion and the analyzer overlay and invalid buffers passed");
+        paletteAndWaveform();
+        System.out.println("JNI adapter DSP pinned sine fixture (behaviour versions 1 and 2), float64 PCM, pushExt descriptors, beat and levels (a 120 BPM click train) through the reaction sampler, Mapper.processExt and the relative level source, DSP-mapping-packing pipeline, curve, governor, transition scheduler, the offline beat grid (a 120 BPM click train), limiter clamp, "+flashCases+" region flash cases, "+cdgLines+" CD+G oracle lines, overlay packing, reduced motion, palette/waveform and invalid buffers passed");
+    }
+
+    private static void paletteAndWaveform() {
+        int cfgSize = Oscillux.paletteExtractConfigSize();
+        int palSize = Oscillux.extractedPaletteSize();
+        ByteBuffer palCfg = Oscillux.buffer(cfgSize);
+        palCfg.putInt(0, cfgSize);
+        require(Oscillux.paletteExtractConfigDefault(palCfg) == 0);
+        ByteBuffer rgba = Oscillux.buffer(16);
+        for (int i = 0; i < 4; i++) {
+            rgba.put(i * 4, (byte) 0x22);
+            rgba.put(i * 4 + 1, (byte) 0x66);
+            rgba.put(i * 4 + 2, (byte) 0xcc);
+            rgba.put(i * 4 + 3, (byte) 0xff);
+        }
+        ByteBuffer palOut = Oscillux.buffer(palSize);
+        palOut.putInt(0, palSize);
+        require(Oscillux.paletteExtract(rgba, 16, palCfg, palOut) == 0);
+        require(palOut.getInt(4) >= 1);
+        ByteBuffer ratio = Oscillux.buffer(8);
+        require(Oscillux.paletteContrastRatio(0x000000, 0xffffff, ratio) == 0);
+        require(Math.abs(ratio.getDouble(0) - 21.0) <= 1e-6);
+
+        int bSize = Oscillux.waveformBucketSize();
+        int sSize = Oscillux.waveformSummarySize();
+        int mSize = Oscillux.waveformMarkerSize();
+        int spSize = Oscillux.waveformMarkerSpanSize();
+        ByteBuffer pcm = Oscillux.buffer(32 * 4);
+        for (int i = 0; i < 32; i++) pcm.putFloat(i * 4, i % 2 == 0 ? 0.5f : -0.25f);
+        ByteBuffer buckets = Oscillux.buffer(bSize * 4);
+        ByteBuffer summary = Oscillux.buffer(sSize);
+        require(Oscillux.waveformCompute(pcm, 32, 1, buckets, 4, summary) == 0);
+        require(summary.getLong(0) == 32);
+        // Overlapping output buffers must be rejected.
+        ByteBuffer overlapSummary = buckets.duplicate().order(ByteOrder.nativeOrder());
+        require(Oscillux.waveformCompute(pcm, 32, 1, buckets, 4, overlapSummary) < 0);
+        ByteBuffer resampled = Oscillux.buffer(bSize * 2);
+        require(Oscillux.waveformResample(buckets, 4, resampled, 2, summary) == 0);
+        ByteBuffer scale = Oscillux.buffer(4);
+        require(Oscillux.waveformNormalize(resampled, 2, scale) == 0);
+        require(scale.getFloat(0) > 1.0f);
+        ByteBuffer marker = Oscillux.buffer(mSize);
+        marker.putDouble(0, 0.0);
+        marker.putDouble(8, 10.0);
+        marker.putInt(16, 1);
+        ByteBuffer span = Oscillux.buffer(spSize);
+        require(Oscillux.waveformMapMarkers(marker, 1, 10.0, 4, span) == 0);
+        try (Oscillux.Waveform wf = new Oscillux.Waveform(32, 1, 4)) {
+            require(wf.push(pcm, 32, 1) == 0);
+            require(wf.finish(buckets, 4, summary) == 0);
+        }
     }
 }

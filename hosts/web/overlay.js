@@ -71,8 +71,9 @@ export function packOverlay(config, regions, out = new Uint8Array(OVERLAY_UNIFOR
   const frames = Math.min(config.frame_interval_ms / REFERENCE_FRAME_MS, 1);
   const keep = k => 1 - (1 - k) * frames;
   const rm = config.reduced_motion;
-  put(0, [regions.length, 1.05 / config.contrast_ratio - 0.05 - CONTRAST_MARGIN,
-    0.05 * config.contrast_ratio - 0.05 + CONTRAST_MARGIN, config.output_levels]);
+  const cap = Math.max(0, Math.min(1, 1.05 / config.contrast_ratio - 0.05 - CONTRAST_MARGIN));
+  const flo = Math.max(0, Math.min(1, 0.05 * config.contrast_ratio - 0.05 + CONTRAST_MARGIN));
+  put(0, [regions.length, cap, flo, config.output_levels]);
   put(16, [rm ? config.intensity * REDUCED_MOTION_INTENSITY : config.intensity,
     rm ? keep(REDUCED_MOTION_TEMPORAL_KEEP) : 0, rm ? REDUCED_MOTION_MAX_LUMINANCE_STEP * frames : 1,
     config.premultiplied_alpha ? 1 : 0]);

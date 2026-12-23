@@ -2527,7 +2527,11 @@ impl Cdg {
     /// reads the state; returns a status. A negative or non-integer count is refused.
     #[wasm_bindgen(js_name = advanceToPack)]
     pub fn advance_to_pack(&mut self, applied: f64) -> i32 {
-        if applied.is_nan() || applied < 0.0 || applied.fract() != 0.0 {
+        if applied.is_nan()
+            || applied < 0.0
+            || applied.fract() != 0.0
+            || applied > 9_007_199_254_740_991.0
+        {
             return INVALID;
         }
         // SAFETY: the handle is live until drop.

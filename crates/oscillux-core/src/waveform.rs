@@ -8,6 +8,9 @@
 
 use libm::{ceil, fabs, floor, sqrt};
 
+/// Maximum number of waveform buckets accepted by one-shot or streaming APIs (~8 MiB).
+pub const MAX_BUCKET_COUNT: u32 = 1_000_000;
+
 /// Chapter boundary or spanned chapter marker.
 pub const MARKER_CHAPTER: u32 = 0;
 /// Intro skip segment.
@@ -104,6 +107,8 @@ pub enum WaveformError {
     NonFiniteSample,
     /// Streaming push exceeded `total_frames`.
     TooManyFrames,
+    /// `bucket_count` exceeded [`MAX_BUCKET_COUNT`].
+    TooManyBuckets,
     /// `duration_seconds` was non-finite or negative.
     InvalidDuration,
     /// A [`WaveformMarker`] had non-finite timestamps, `end < start`, or non-zero `reserved`.
@@ -120,6 +125,9 @@ fn validate_pcm_args(
     }
     if bucket_count == 0 {
         return Err(WaveformError::EmptyBuckets);
+    }
+    if bucket_count > MAX_BUCKET_COUNT as usize {
+        return Err(WaveformError::TooManyBuckets);
     }
     if sample_len % channels != 0 {
         return Err(WaveformError::UnalignedSamples);
@@ -201,6 +209,9 @@ impl WaveformAccumulator {
         }
         if bucket_count == 0 {
             return Err(WaveformError::EmptyBuckets);
+        }
+        if bucket_count > MAX_BUCKET_COUNT {
+            return Err(WaveformError::TooManyBuckets);
         }
         let next_end_frame = bucket_end_frame(0, total_frames, bucket_count as usize);
         Ok(Self {
@@ -443,6 +454,14 @@ pub fn resample(
     if src.is_empty() || dst.is_empty() {
         return Err(WaveformError::EmptyBuckets);
     }
+    if dst.len() > MAX_BUCKET_COUNT as usize {
+        return Err(WaveformError::TooManyBuckets);
+    }
+    for b in src {
+        if !b.peak.is_finite() || !b.rms.is_finite() {
+            return Err(WaveformError::NonFiniteSample);
+        }
+    }
     let s_len = src.len();
     let d_len = dst.len();
     let mut global_peak = 0.0_f32;
@@ -483,7 +502,7 @@ pub fn resample(
 
     let global_rms = (sqrt(global_rms_sq / d_len as f64) as f32).min(global_peak);
     Ok(WaveformSummary {
-        frame_count: s_len as u64,
+        frame_count: 0,
         bucket_count: d_len as u32,
         active_buckets: active,
         peak: global_peak,
@@ -492,7 +511,7 @@ pub fn resample(
 }
 
 /// Normalizes `buckets` in place so the highest `peak` becomes `1.0` while preserving peak/RMS
-/// ratios. Returns the applied gain factor (`0.0` if every bucket is silent).
+/// ratios. Returns the applied gain factor (`0.0` if every bucket is silent or unscalable).
 pub fn normalize(buckets: &mut [WaveformBucket]) -> f32 {
     let mut max_peak = 0.0_f32;
     for b in buckets.iter() {
@@ -503,10 +522,24 @@ pub fn normalize(buckets: &mut [WaveformBucket]) -> f32 {
     if max_peak <= 0.0 {
         return 0.0;
     }
-    let scale = (1.0_f64 / f64::from(max_peak)) as f32;
+    let scale_f64 = 1.0_f64 / f64::from(max_peak);
+    if !scale_f64.is_finite() || scale_f64 > f64::from(f32::MAX) {
+        return 0.0;
+    }
+    let scale = scale_f64 as f32;
     for b in buckets.iter_mut() {
-        b.peak = (b.peak * scale).min(1.0);
-        b.rms = (b.rms * scale).min(b.peak);
+        if !b.peak.is_finite() || b.peak <= 0.0 {
+            b.peak = 0.0;
+            b.rms = 0.0;
+        } else {
+            b.peak = ((f64::from(b.peak) * scale_f64).min(1.0)) as f32;
+            let rms = if b.rms.is_finite() && b.rms > 0.0 {
+                (f64::from(b.rms) * scale_f64) as f32
+            } else {
+                0.0
+            };
+            b.rms = rms.min(b.peak);
+        }
     }
     scale
 }
@@ -522,6 +555,9 @@ pub fn map_marker(
     }
     if bucket_count == 0 {
         return Err(WaveformError::EmptyBuckets);
+    }
+    if bucket_count > MAX_BUCKET_COUNT {
+        return Err(WaveformError::TooManyBuckets);
     }
     if !marker.start_seconds.is_finite()
         || !marker.end_seconds.is_finite()
@@ -551,7 +587,7 @@ pub fn map_marker(
     let start_norm = (s / duration_seconds).clamp(0.0, 1.0);
     let end_norm = (e / duration_seconds).clamp(start_norm, 1.0);
     let bc = f64::from(bucket_count);
-    let start_bucket = (floor(start_norm * bc) as u32).min(bucket_count);
+    let start_bucket = (floor(start_norm * bc) as u32).min(bucket_count - 1);
     let end_bucket = if e == s {
         start_bucket
     } else {
@@ -867,5 +903,50 @@ mod tests {
         );
         assert_eq!(active_chapter_index(&markers, 10.0), Some(0));
         assert_eq!(active_chapter_index(&markers, 60.0), Some(2));
+    }
+
+    #[test]
+    fn guards_subnormal_normalize_nan_resample_max_buckets_and_end_point_marker() {
+        assert_eq!(
+            WaveformAccumulator::new(100, 1, MAX_BUCKET_COUNT + 1).unwrap_err(),
+            WaveformError::TooManyBuckets
+        );
+
+        // Subnormal max_peak must not blow up silent buckets to 1.0.
+        let mut subnormal = [
+            WaveformBucket {
+                peak: 0.0,
+                rms: 0.0,
+            },
+            WaveformBucket {
+                peak: 1e-40,
+                rms: 1e-40,
+            },
+        ];
+        assert_eq!(normalize(&mut subnormal), 0.0);
+        assert_eq!(subnormal[0].peak, 0.0);
+
+        // Non-finite buckets must be rejected in resample and sanitized in normalize.
+        let bad = [WaveformBucket {
+            peak: f32::NAN,
+            rms: 0.0,
+        }];
+        let mut dst = [WaveformBucket::default(); 1];
+        assert_eq!(
+            resample(&bad, &mut dst).unwrap_err(),
+            WaveformError::NonFiniteSample
+        );
+
+        // Point marker at exact duration_seconds must stay in-bounds (< bucket_count).
+        let end_point = WaveformMarker {
+            start_seconds: 120.0,
+            end_seconds: 120.0,
+            kind: MARKER_CHAPTER,
+            reserved: 0,
+        };
+        let span = map_marker(end_point, 120.0, 16).unwrap();
+        assert_eq!(span.valid, 1);
+        assert_eq!(span.start_bucket, 15);
+        assert_eq!(span.end_bucket, 15);
     }
 }

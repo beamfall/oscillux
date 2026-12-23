@@ -15,15 +15,21 @@ llvm = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(llvm)
 
 
-# Integration tests that embed their fixtures and need no host process or repository files.
-# Header tests spawn a host C compiler/read repository files and remain in make gate.
+# Integration tests that embed their fixtures and need no host process, threads or repository files.
+# Header tests spawn a host C compiler/read repository files, and dsp_beat_v4/dsp_music spawn
+# threads (`std::thread::spawn`, unsupported on wasm32-wasip1), so they remain in make gate.
 # tools/platform-gate.py runs the same list on the Apple simulators and the Android emulator.
 PORTABLE = ('core2_early', 'core2_boundaries', 'core2_vectors', 'dsp_streaming',
-            'dsp_conformance', 'dsp_beat', 'dsp_agc', 'limiter_vectors', 'limiter_safety',
-            'limiter_properties', 'limiter_regions', 'core2_ffi', 'limiter_ffi', 'realtime_paths',
-            'ffi_robustness', 'dsp_descriptors', 'reaction_vectors', 'beatgrid_vectors',
-            'beatgrid_ffi', 'cdg_vectors', 'cdg_present', 'cdg_realtime', 'cdg_ffi',
-            'window_governor_vectors', 'window_governor_ffi')
+            'dsp_conformance', 'dsp_beat', 'dsp_agc',
+            'dsp_integrated_loudness', 'dsp_key', 'dsp_log_mel', 'dsp_loudness_range',
+            'dsp_sonic_profile', 'dsp_spectral', 'dsp_tempo', 'limiter_vectors', 'limiter_safety',
+            'limiter_properties', 'limiter_regions', 'limiter_overlay', 'core2_ffi', 'limiter_ffi',
+            'realtime_paths', 'ffi_robustness', 'dsp_descriptors', 'reaction_vectors',
+            'beatgrid_vectors', 'beatgrid_ffi', 'cdg_vectors', 'cdg_present', 'cdg_realtime',
+            'cdg_ffi', 'overlay_uniforms', 'overlay_ffi', 'transition_vectors', 'transition_ffi',
+            'uniforms_goldens', 'header_constants', 'palette_ffi', 'palette_waveform_ffi',
+            'photo_ambient_lyrics_ffi', 'sweet_fade_ffi', 'window_governor_vectors',
+            'window_governor_ffi')
 
 
 def environment(cargo, environ, system):

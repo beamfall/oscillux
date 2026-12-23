@@ -9,7 +9,10 @@ import java.nio.ByteOrder;
  * Methods return oscillux.h status codes (0 ok, negative refused) unless stated otherwise.
  */
 public final class Oscillux {
-    static { System.loadLibrary("oscillux_jni"); }
+    static {
+        System.loadLibrary("oscillux");
+        System.loadLibrary("oscillux_jni");
+    }
     private Oscillux() {}
     public static native int abiVersion();
     /** Release version of the linked library, packed as {@code major << 16 | minor << 8 | patch}. */

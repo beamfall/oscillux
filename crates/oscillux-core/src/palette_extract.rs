@@ -368,9 +368,15 @@ fn scale_linear_to_luminance_range(rgb: Rgb8, min_l: f64, max_l: f64) -> Rgb8 {
         out.b = out.b.saturating_sub(1);
     }
     while relative_luminance(out) < min_l && (out.r < 255 || out.g < 255 || out.b < 255) {
-        out.r = out.r.saturating_add(1);
-        out.g = out.g.saturating_add(1);
-        out.b = out.b.saturating_add(1);
+        let next = Rgb8::new(
+            out.r.saturating_add(1),
+            out.g.saturating_add(1),
+            out.b.saturating_add(1),
+        );
+        if relative_luminance(next) > max_l {
+            break;
+        }
+        out = next;
     }
     out
 }
@@ -658,7 +664,10 @@ pub fn extract_palette(
         let px = if total_pixels <= MAX_SAMPLES {
             i
         } else {
-            ((i as u64 * total_pixels as u64) / sample_count as u64) as usize
+            // 1D golden-ratio Weyl sequence avoids power-of-2 column aliasing (e.g. 512x512..4096x4096).
+            let frac = ((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 11) as f64
+                * (1.0 / ((1u64 << 53) as f64));
+            ((frac * total_pixels as f64) as usize).min(total_pixels - 1)
         };
         let off = px * 4;
         let r = rgba[off];
@@ -1055,5 +1064,40 @@ mod tests {
         for w in a.swatches[..a.swatch_count as usize].windows(2) {
             assert!(w[0].weight >= w[1].weight);
         }
+    }
+
+    #[test]
+    fn power_of_two_image_does_not_alias_onto_left_column_and_high_contrast_holds() {
+        // 512x512 image where only column x = 0 is bright red and all other 511 columns are blue.
+        let mut rgba = vec![0u8; 512 * 512 * 4];
+        for y in 0..512 {
+            for x in 0..512 {
+                let off = (y * 512 + x) * 4;
+                if x == 0 {
+                    rgba[off] = 240;
+                    rgba[off + 1] = 20;
+                    rgba[off + 2] = 20;
+                } else {
+                    rgba[off] = 24;
+                    rgba[off + 1] = 72;
+                    rgba[off + 2] = 220;
+                }
+                rgba[off + 3] = 255;
+            }
+        }
+        let pal = extract_palette(&rgba, PaletteExtractConfig::default()).unwrap();
+        assert!(
+            pal.dominant.b > pal.dominant.r,
+            "dominant should be blue, got {:?}",
+            pal.dominant
+        );
+
+        let cfg = PaletteExtractConfig {
+            backdrop_mode: BACKDROP_DARK,
+            max_swatches: 4,
+            min_contrast: 20.9,
+        };
+        let high = extract_palette(&rgba, cfg).unwrap();
+        assert_wcag_safe(&high, 20.9);
     }
 }
