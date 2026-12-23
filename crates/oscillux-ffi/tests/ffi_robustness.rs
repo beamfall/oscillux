@@ -700,5 +700,32 @@ fn reaction_refuses_null_bad_config_and_bad_input_without_changing_state() {
             OSCILLUX_OK
         );
         oscillux_reaction_destroy(sampler);
+
+        // A v1 caller passing a 96-byte OscilluxReactionConfig buffer (without beat_latency_ms)
+        // must work without reading or writing past 96 bytes.
+        let mut v1_buf = [0xffu8; 96];
+        let v1_ptr = v1_buf.as_mut_ptr().cast::<OscilluxReactionConfig>();
+        core::ptr::addr_of_mut!((*v1_ptr).struct_size).write(96);
+        assert_eq!(
+            oscillux_reaction_config_default(OSCILLUX_DSP_BEHAVIOR_V4, 48_000, v1_ptr),
+            OSCILLUX_OK
+        );
+        assert_eq!(core::ptr::addr_of!((*v1_ptr).struct_size).read(), 96);
+        let mut v1_sampler = null_mut();
+        assert_eq!(
+            oscillux_reaction_create(v1_ptr, &mut v1_sampler),
+            OSCILLUX_OK
+        );
+        assert!(!v1_sampler.is_null());
+        // Over-1000 BPM is refused at the FFI boundary.
+        let too_fast = OscilluxBeatClock {
+            tempo_bpm: 1001.0,
+            ..clock
+        };
+        assert_eq!(
+            oscillux_reaction_set_beat_clock(v1_sampler, &too_fast),
+            OSCILLUX_ERR_INVALID_ARGUMENT
+        );
+        oscillux_reaction_destroy(v1_sampler);
     }
 }

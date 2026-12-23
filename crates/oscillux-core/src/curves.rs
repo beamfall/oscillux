@@ -169,7 +169,11 @@ impl Curve {
                     && (self.to - self.from).is_finite()
             }
             KIND_ENVELOPE => {
-                self.attack >= 0.0 && self.release > 0.0 && self.unit != UNIT_UNSPECIFIED
+                self.attack >= 0.0
+                    && self.release > 0.0
+                    && self.release_at >= 0.0
+                    && (self.release_at == 0.0 || self.release_at >= self.attack)
+                    && self.unit != UNIT_UNSPECIFIED
             }
             KIND_LFO => {
                 self.period > 0.0
@@ -246,20 +250,10 @@ impl Curve {
             return Err(CurveError);
         }
         let mut value = raw;
+        let wrapping = self.flags & (MIN | MAX | WRAP) == MIN | MAX | WRAP && self.max > self.min;
         if self.flags & (MIN | MAX) == MIN | MAX {
-            if self.flags & WRAP != 0 && self.max > self.min {
-                let span = self.max - self.min;
-                value = libm::fmod(value - self.min, span);
-                if value < 0.0 {
-                    value += span;
-                }
-                if value >= span {
-                    value = 0.0;
-                }
-                value += self.min;
-                if value >= self.max {
-                    value = self.min;
-                }
+            if wrapping {
+                value = wrap_range(value, self.min, self.max);
             } else {
                 // Not `f64::clamp`: validation already ordered the bounds, and its
                 // panic would link float formatting into the wasm build.
@@ -272,9 +266,38 @@ impl Curve {
         }
         if self.smoothing_seconds > 0.0 && input.has_previous == 1 && input.delta_seconds > 0.0 {
             let alpha = 1.0 - libm::exp(-input.delta_seconds / self.smoothing_seconds);
-            value = input.previous_value + alpha * (value - input.previous_value);
+            if wrapping {
+                let span = self.max - self.min;
+                let prev = wrap_range(input.previous_value, self.min, self.max);
+                let mut delta = value - prev;
+                if delta > 0.5 * span {
+                    delta -= span;
+                } else if delta < -0.5 * span {
+                    delta += span;
+                }
+                value = wrap_range(prev + alpha * delta, self.min, self.max);
+            } else {
+                value = input.previous_value + alpha * (value - input.previous_value);
+            }
         }
         js_round6(value)
+    }
+}
+
+fn wrap_range(value: f64, min: f64, max: f64) -> f64 {
+    let span = max - min;
+    let mut wrapped = libm::fmod(value - min, span);
+    if wrapped < 0.0 {
+        wrapped += span;
+    }
+    if wrapped >= span {
+        wrapped = 0.0;
+    }
+    wrapped += min;
+    if wrapped >= max {
+        min
+    } else {
+        wrapped
     }
 }
 
@@ -351,5 +374,75 @@ mod tests {
         };
         let ev = env_curve.evaluate(&input).unwrap();
         assert!((ev - 0.5e200).abs() <= 1e186, "got {ev}");
+    }
+
+    #[test]
+    fn envelope_release_at_validation_and_circular_wrap_smoothing() {
+        let base_env = Curve {
+            kind: KIND_ENVELOPE,
+            unit: UNIT_SECONDS,
+            attack: 0.5,
+            release: 0.5,
+            release_at: 0.0,
+            ..Curve::default()
+        };
+        assert_eq!(base_env.validate(), Ok(()));
+        assert_eq!(
+            Curve {
+                release_at: 0.5,
+                ..base_env
+            }
+            .validate(),
+            Ok(())
+        );
+        assert_eq!(
+            Curve {
+                release_at: -0.1,
+                ..base_env
+            }
+            .validate(),
+            Err(CurveError)
+        );
+        assert_eq!(
+            Curve {
+                release_at: 0.25,
+                ..base_env
+            }
+            .validate(),
+            Err(CurveError)
+        );
+
+        let wrap_smooth = Curve {
+            kind: KIND_CONSTANT,
+            flags: VALUE | MIN | MAX | WRAP,
+            value: 10.0,
+            min: 0.0,
+            max: 360.0,
+            smoothing_seconds: 1.0,
+            ..Curve::default()
+        };
+        let dt = -libm::log(0.5); // alpha == 0.5
+        let forward = wrap_smooth
+            .evaluate(&CurveInput {
+                delta_seconds: dt,
+                previous_value: 350.0,
+                has_previous: 1,
+                ..CurveInput::default()
+            })
+            .unwrap();
+        assert!((forward - 0.0).abs() < 1e-6, "got {forward}");
+
+        let backward = Curve {
+            value: 350.0,
+            ..wrap_smooth
+        }
+        .evaluate(&CurveInput {
+            delta_seconds: dt,
+            previous_value: 10.0,
+            has_previous: 1,
+            ..CurveInput::default()
+        })
+        .unwrap();
+        assert!((backward - 0.0).abs() < 1e-6, "got {backward}");
     }
 }

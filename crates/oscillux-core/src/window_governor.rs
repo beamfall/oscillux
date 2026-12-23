@@ -80,6 +80,10 @@ pub struct WindowResult {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowGovernorError;
 
+/// Allows 5% p99 headroom above `interval_ms` for display vsync jitter before
+/// classifying p99 as over budget.
+pub const P99_JITTER_FACTOR: f64 = 1.05;
+
 /// Allocation-free frame-window state.
 #[derive(Debug)]
 pub struct WindowGovernor {
@@ -132,20 +136,17 @@ impl WindowGovernor {
         }
         self.last_sample_s = sample.now_s;
 
-        let (over_budget, promotion_eligible) = match (sample.p95_ms, sample.p99_ms) {
-            (Some(p95), Some(p99)) => {
-                let over_budget = p95 > self.config.demote_budget_fraction * sample.interval_ms
-                    || p99 > sample.interval_ms
-                    || sample.starved
-                    || sample.dropping;
-                (
-                    over_budget,
-                    !over_budget
-                        && p95 < self.config.promote_budget_fraction * sample.promotion_budget_ms,
-                )
-            }
-            _ => (false, false),
-        };
+        let p95_over = sample
+            .p95_ms
+            .is_some_and(|p95| p95 > self.config.demote_budget_fraction * sample.interval_ms);
+        let p99_over = sample
+            .p99_ms
+            .is_some_and(|p99| p99 > sample.interval_ms * P99_JITTER_FACTOR);
+        let over_budget = p95_over || p99_over || sample.starved || sample.dropping;
+        let promotion_eligible = !over_budget
+            && sample.p95_ms.zip(sample.p99_ms).is_some_and(|(p95, _)| {
+                p95 < self.config.promote_budget_fraction * sample.promotion_budget_ms
+            });
         self.over_budget_streak = if over_budget {
             self.over_budget_streak.saturating_add(1)
         } else {
@@ -168,7 +169,7 @@ impl WindowGovernor {
         };
 
         match decision {
-            WindowDecision::Hold if !demotion_threshold_reached => {
+            WindowDecision::Hold if !over_budget => {
                 self.stable_streak = self.stable_streak.saturating_add(1);
             }
             WindowDecision::Hold => {}

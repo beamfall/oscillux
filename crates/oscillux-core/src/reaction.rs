@@ -45,8 +45,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dsp::{
-    Beat, DspConfig, DspSettings, DSP_BEHAVIOR_V1, DSP_BEHAVIOR_V2, DSP_BEHAVIOR_V3,
-    DSP_BEHAVIOR_V4, MAX_BEATS_PER_BAR,
+    Beat, DspConfig, DspSettings, BEAT_LATENCY_V4_MS, DSP_BEHAVIOR_V1, DSP_BEHAVIOR_V2,
+    DSP_BEHAVIOR_V3, DSP_BEHAVIOR_V4, MAX_BEATS_PER_BAR,
 };
 use crate::mapping::{
     Mapped, AMPLITUDE, BASS, BASS_IMPACT, CENTROID, FLUX, LEVEL, MID, ONSET, SPECTRUM_BINS, TREBLE,
@@ -79,9 +79,13 @@ pub const LOCK_WINDOW: f64 = 0.15;
 pub const REFERENCE_RATE_HZ: f64 = 48_000.0;
 /// Most hops a sampler queues.
 pub const MAX_CAPACITY: u32 = 1 << 16;
-/// [`ReactionConfig::struct_size`] of the only released layout, 96 bytes.
+/// Highest tempo accepted for tracker beats and host beat clocks, in beats per minute.
+pub const MAX_TEMPO_BPM: f64 = 1000.0;
+/// [`ReactionConfig::struct_size`] of the initial v1 layout, 96 bytes (without `beat_latency_ms`).
+pub const CONFIG_SIZE_V1: u32 = 96;
+/// [`ReactionConfig::struct_size`] of the current layout, 104 bytes.
 pub const CONFIG_SIZE: u32 = core::mem::size_of::<ReactionConfig>() as u32;
-const _: () = assert!(CONFIG_SIZE == 96);
+const _: () = assert!(CONFIG_SIZE == 104);
 
 /// Transient slots, peak-held between samples.
 const TRANSIENTS: [usize; 3] = [ONSET, BASS_IMPACT, FLUX];
@@ -123,6 +127,9 @@ pub struct ReactionConfig {
     /// `[0, 1]`: how far each phase-lock onset moves the tracker phase towards itself. 0 uses
     /// the tracker phase as it is. A host beat clock is never corrected.
     pub phase_lock_gain: f64,
+    /// How much later than the audio it describes a hop's window-end media time is, for the
+    /// beat tracker; `>= 0`.
+    pub beat_latency_ms: f64,
 }
 
 /// Measured intrinsic lateness of one DSP behaviour version on 10 ms clicks
@@ -135,6 +142,8 @@ pub struct AnalysisLatency {
     pub analysis_ms: f64,
     /// [`ReactionConfig::onset_latency_ms`].
     pub onset_ms: f64,
+    /// [`ReactionConfig::beat_latency_ms`].
+    pub beat_ms: f64,
 }
 
 /// Analysis latencies of every DSP version this core runs, at the reference DSP configuration
@@ -145,21 +154,25 @@ pub const ANALYSIS_LATENCY: [AnalysisLatency; 4] = [
         behavior_version: DSP_BEHAVIOR_V1,
         analysis_ms: 10.6,
         onset_ms: 16.0,
+        beat_ms: 10.6,
     },
     AnalysisLatency {
         behavior_version: DSP_BEHAVIOR_V2,
         analysis_ms: 7.7,
         onset_ms: 13.3,
+        beat_ms: 7.7,
     },
     AnalysisLatency {
         behavior_version: DSP_BEHAVIOR_V3,
         analysis_ms: 7.7,
         onset_ms: 13.3,
+        beat_ms: 7.7,
     },
     AnalysisLatency {
         behavior_version: DSP_BEHAVIOR_V4,
         analysis_ms: 7.7,
         onset_ms: 13.3,
+        beat_ms: BEAT_LATENCY_V4_MS as f64,
     },
 ];
 
@@ -197,6 +210,7 @@ impl ReactionConfig {
             return Some(Self {
                 analysis_latency_ms: row.analysis_ms * rate_scale,
                 onset_latency_ms: row.onset_ms * rate_scale,
+                beat_latency_ms: row.beat_ms * rate_scale,
                 ..Self::default()
             });
         }
@@ -206,10 +220,17 @@ impl ReactionConfig {
         let hop_scale = (hop_samples as f64 / defaults.hop_samples as f64) * rate_scale;
         let analysis_hop = 0.5 * ref_hop_ms;
         let onset_hop = ref_hop_ms;
+        let analysis_latency_ms =
+            (row.analysis_ms - analysis_hop) * window_scale + analysis_hop * hop_scale;
+        let beat_latency_ms = if row.beat_ms == row.analysis_ms {
+            analysis_latency_ms
+        } else {
+            row.beat_ms * hop_scale
+        };
         Some(Self {
-            analysis_latency_ms: (row.analysis_ms - analysis_hop) * window_scale
-                + analysis_hop * hop_scale,
+            analysis_latency_ms,
             onset_latency_ms: (row.onset_ms - onset_hop) * window_scale + onset_hop * hop_scale,
+            beat_latency_ms,
             ..Self::default()
         })
     }
@@ -232,6 +253,7 @@ impl ReactionConfig {
             self.render_ahead_ms,
             self.analysis_latency_ms,
             self.onset_latency_ms,
+            self.beat_latency_ms,
         ];
         let rates = [
             self.onset_release_ms,
@@ -270,6 +292,7 @@ impl Default for ReactionConfig {
             pulse_decay_ms: 1000.0 / 9.0,
             pulse_rise_ms: 30.0,
             phase_lock_gain: 0.1,
+            beat_latency_ms: ANALYSIS_LATENCY[2].beat_ms,
         }
     }
 }
@@ -484,7 +507,8 @@ fn valid_beat(b: &Beat) -> bool {
     [b.tempo_bpm, b.beat_phase, b.bar_phase, b.confidence]
         .iter()
         .all(|v| v.is_finite())
-        && (b.tempo_bpm == 0.0 || (b.tempo_bpm > 0.0 && b.tempo_bpm / 60_000.0 > 0.0))
+        && (b.tempo_bpm == 0.0
+            || (b.tempo_bpm > 0.0 && b.tempo_bpm <= MAX_TEMPO_BPM && b.tempo_bpm / 60_000.0 > 0.0))
         && (0.0..1.0).contains(&b.beat_phase)
         && (0.0..1.0).contains(&b.bar_phase)
         && b.beat_in_bar < MAX_BEATS_PER_BAR
@@ -593,6 +617,7 @@ impl ReactionSampler {
                 .iter()
                 .all(|v| v.is_finite())
                 && c.tempo_bpm > 0.0
+                && c.tempo_bpm <= MAX_TEMPO_BPM
                 && c.tempo_bpm / 60_000.0 > 0.0
                 && (0.0..1.0).contains(&c.beat_phase)
                 && (0.0..1.0).contains(&c.bar_phase)
@@ -626,6 +651,7 @@ impl ReactionSampler {
         let transient_t = match self.last_sample_t {
             Some(prev) if prev - t > HOLD_BACK_MS => {
                 self.peaks = [Peak::ZERO; 3];
+                self.transient_done = 0;
                 self.last_sample_t = Some(t);
                 t
             }
@@ -704,7 +730,8 @@ impl ReactionSampler {
 
     /// Takes a hop as the current one: updates the tracker reference and the phase lock.
     fn accept(&mut self, hop: &Hop) {
-        let event = hop.media_ms - self.config.analysis_latency_ms;
+        let beat_event = hop.media_ms - self.config.beat_latency_ms;
+        let continuous_event = hop.media_ms - self.config.analysis_latency_ms;
         if let Some(b) = hop.beat {
             if b.tempo_bpm > 0.0 {
                 let fallback = self.tracker.map_or(4, |r| r.beats_per_bar);
@@ -715,7 +742,7 @@ impl ReactionSampler {
                     }
                 }
                 self.tracker = Some(Reference {
-                    origin_ms: event,
+                    origin_ms: beat_event,
                     tempo_bpm: b.tempo_bpm,
                     beats: b.beat_phase,
                     bar_beats: b.beat_in_bar as f64 + b.beat_phase,
@@ -732,7 +759,7 @@ impl ReactionSampler {
         if let Some(r) = self.tracker {
             let gain = self.config.phase_lock_gain;
             if gain > 0.0 && r.active && onset >= LOCK_ONSET && self.previous_onset < LOCK_ONSET {
-                let err = wrap(r.beats_at(event) + self.lock_offset);
+                let err = wrap(r.beats_at(continuous_event) + self.lock_offset);
                 if libm::fabs(err) < LOCK_WINDOW {
                     self.lock_offset = wrap(self.lock_offset - gain * err);
                 }
@@ -957,6 +984,7 @@ mod tests {
         ReactionConfig {
             analysis_latency_ms: 0.0,
             onset_latency_ms: 0.0,
+            beat_latency_ms: 0.0,
             ..ReactionConfig::default()
         }
     }
@@ -1371,5 +1399,42 @@ mod tests {
         // Backward seek (> 100 ms) clears the stale peak instead of pinning at 1.0.
         let sought = s.sample(10.0).unwrap().mapped.values[ONSET];
         assert_eq!(sought, 0.0);
+    }
+
+    #[test]
+    fn beat_latency_is_separate_from_analysis_and_tempo_is_capped() {
+        let v4 = ReactionConfig::for_dsp(DSP_BEHAVIOR_V4, 48_000).unwrap();
+        assert_eq!(v4.analysis_latency_ms, 7.7);
+        assert_eq!(v4.beat_latency_ms, 3.0);
+
+        let mut s = sampler(ReactionConfig {
+            analysis_latency_ms: 10.0,
+            onset_latency_ms: 15.0,
+            beat_latency_ms: 3.0,
+            ..ReactionConfig::default()
+        });
+        let too_fast = Beat {
+            tempo_bpm: MAX_TEMPO_BPM + 0.1,
+            ..Beat::ZERO
+        };
+        assert_eq!(
+            s.push(10.0, &Mapped::ZERO, Some(&too_fast)),
+            Err(ReactionError::InvalidInput)
+        );
+        assert_eq!(
+            s.set_beat_clock(Some(&clock(MAX_TEMPO_BPM + 0.1))),
+            Err(ReactionError::InvalidInput)
+        );
+        assert_eq!(s.set_beat_clock(Some(&clock(MAX_TEMPO_BPM))), Ok(()));
+        s.set_beat_clock(None).unwrap();
+
+        // Queued transient hop consumed by onset_latency (at 200 ms -> 185 ms), not yet
+        // continuous (190 ms). After a backward seek > 100 ms, transient_done resets to 0.
+        s.push(200.0, &mapped(ONSET, 0.9), None).unwrap();
+        s.push(300.0, &Mapped::ZERO, None).unwrap();
+        assert_eq!(s.sample(186.0).unwrap().mapped.values[ONSET], 0.9);
+        assert_eq!(s.sample(50.0).unwrap().mapped.values[ONSET], 0.0);
+        // Re-seeking forward to 186 ms re-consumes the queued transient at 200 ms.
+        assert_eq!(s.sample(186.0).unwrap().mapped.values[ONSET], 0.9);
     }
 }

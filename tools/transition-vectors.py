@@ -30,6 +30,7 @@ LINEAR, SMOOTHSTEP = 0, 1
 MIN_DURATION, MAX_DURATION = 0.8, 2.5
 MIN_TEMPO, MAX_TEMPO = 30.0, 300.0
 FALLBACK_TEMPO = 120.0
+UNCONFIDENT_WAIT_GRACE = 0.5
 
 DEFAULT = {
     "easing": LINEAR,
@@ -82,12 +83,22 @@ class Model:
         if not valid_config(config):
             raise Refused()
         self.c = config
-        self.schedule = None  # (request, earliest, start, end, quantise)
+        self.schedule = None  # [request, earliest, start, end, quantise]
         self.anchor = None
+        self.last_time = None
+        self.active_bar = None
+        self.carried_bars = 0.0
+        self.last_confident_bar = None
+        self.waiting_unconfident_since = None
 
     def reset(self):
         self.schedule = None
         self.anchor = None
+        self.last_time = None
+        self.active_bar = None
+        self.carried_bars = 0.0
+        self.last_confident_bar = None
+        self.waiting_unconfident_since = None
 
     def request(self, clock, quantise, max_wait):
         t = clock[0]
@@ -109,8 +120,12 @@ class Model:
                 if at - earliest <= max_wait:
                     start, applied = at, BEAT
             duration = min(max(c["duration_beats"] * beat, MIN_DURATION), MAX_DURATION)
-        self.schedule = (t, earliest, start, start + duration, applied)
+        self.schedule = [t, earliest, start, start + duration, applied]
         self.anchor = None
+        self.active_bar = None
+        self.carried_bars = 0.0
+        self.waiting_unconfident_since = None
+        self.last_time = t
         return self.status(t, 0)
 
     def progress(self, t):
@@ -128,15 +143,63 @@ class Model:
         t = clock[0]
         if not math.isfinite(t):
             raise Refused()
+        if self.last_time is not None and t < self.last_time:
+            delta = t - self.last_time
+            if self.schedule is not None:
+                self.schedule[0] += delta
+                self.schedule[1] += delta
+                self.schedule[2] += delta
+                self.schedule[3] += delta
+            if self.anchor is not None:
+                self.anchor += delta
+            if self.waiting_unconfident_since is not None:
+                self.waiting_unconfident_since += delta
+        self.last_time = t
         c = self.c
+        beat = beat_seconds(c, clock)
+        if beat is not None:
+            self.last_confident_bar = beat * float(c["beats_per_bar"])
+        if self.schedule is not None:
+            _, earliest, start, end, applied = self.schedule
+            if t >= earliest and t < start and applied != NONE:
+                if beat is not None:
+                    self.waiting_unconfident_since = None
+                else:
+                    if self.waiting_unconfident_since is None:
+                        self.waiting_unconfident_since = t
+                    if t - self.waiting_unconfident_since >= UNCONFIDENT_WAIT_GRACE:
+                        duration = end - start
+                        self.schedule[2] = t
+                        self.schedule[3] = t + duration
+                        self.schedule[4] = NONE
+                        self.waiting_unconfident_since = None
+            else:
+                self.waiting_unconfident_since = None
+        else:
+            self.waiting_unconfident_since = None
         if c["auto_advance_bars"] > 0:
             settled = self.schedule is None or t >= self.schedule[3]
             if settled:
                 if self.anchor is None:
                     self.anchor = t if self.schedule is None else self.schedule[3]
-                beat = beat_seconds(c, clock)
-                bar = (60.0 / FALLBACK_TEMPO if beat is None else beat) * float(c["beats_per_bar"])
-                if t - self.anchor >= float(c["auto_advance_bars"]) * bar:
+                if beat is not None:
+                    bar = beat * float(c["beats_per_bar"])
+                elif self.last_confident_bar is not None:
+                    bar = self.last_confident_bar
+                else:
+                    bar = (60.0 / FALLBACK_TEMPO) * float(c["beats_per_bar"])
+                if self.active_bar is not None:
+                    if bar != self.active_bar:
+                        self.carried_bars += (t - self.anchor) / self.active_bar
+                        self.anchor = t
+                        self.active_bar = bar
+                else:
+                    self.active_bar = bar
+                if self.carried_bars == 0.0:
+                    ready = t - self.anchor >= float(c["auto_advance_bars"]) * bar
+                else:
+                    ready = self.carried_bars + (t - self.anchor) / bar >= float(c["auto_advance_bars"])
+                if ready:
                     self.request(clock, BAR, bar)
                     return self.status(t, 1)
         return self.status(t, 0)
@@ -309,6 +372,38 @@ def cases():
     ops = [("update", nobeat(0.0)), ("request", nobeat(2.0), NONE, 0.0)]
     ops += [("update", nobeat(t)) for t in (2.0, 4.0, 4.1, 8.0, 8.09, 8.1, 8.2)]
     out.append(run("auto-advance-after-manual", cfg(auto_advance_bars=2), ops))
+
+    # Backward seek shifts an active schedule and re-anchors auto-advance.
+    ops = [
+        ("update", nobeat(0.0)),
+        ("update", nobeat(2.0)),
+        ("update", nobeat(0.5)),  # delta = -1.5 -> anchor becomes -1.5
+        ("update", nobeat(2.5)),  # 2.5 - (-1.5) = 4.0 == 2 bars -> auto-advance!
+        ("update", nobeat(3.5)),  # blending
+        ("update", nobeat(2.0)),  # backward seek during blend -> shifts by -1.5
+        ("update", nobeat(3.5)),
+    ]
+    out.append(run("backward-seek-active-and-auto-advance", cfg(auto_advance_bars=2), ops))
+
+    # Brief confidence dip retains last_confident_bar (100 BPM: bar = 2.4 s, 2 bars = 4.8 s).
+    ops = [
+        ("update", live_clock(0.0, 100.0)),
+        ("update", live_clock(1.0, 100.0)),
+        ("update", nobeat(2.0)),
+        ("update", nobeat(4.0)),
+        ("update", live_clock(4.8, 100.0)),
+    ]
+    out.append(run("auto-advance-confidence-dip", cfg(auto_advance_bars=2), ops))
+
+    # STATE_WAITING releases to QUANTISE_NONE after 0.5 s without a confident beat.
+    ops = [
+        ("request", (0.0, 0.0, 0.1, 60.0, 1.0), BAR, 10.0),
+        ("update", nobeat(0.5)),
+        ("update", nobeat(0.75)),
+        ("update", nobeat(1.0)),
+        ("update", nobeat(1.5)),
+    ]
+    out.append(run("waiting-silence-fallback", DEFAULT, ops))
 
     # Refused inputs leave the schedule unchanged.
     ops = [

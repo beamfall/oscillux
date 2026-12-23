@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "conformance/window-governor/reference.json"
+P99_JITTER_FACTOR = 1.05
 DEFAULTS = {
     "demote_budget_fraction": 0.85,
     "promote_budget_fraction": 0.60,
@@ -42,16 +43,16 @@ def case(name, samples, *, start=0, config=None):
             continue
         p95, p99, interval, budget, starved, dropping, now, at_floor = entry
         classification = "neutral"
-        if p95 is not None and p99 is not None:
-            if (
-                p95 > rules["demote_budget_fraction"] * interval
-                or p99 > interval
-                or starved
-                or dropping
-            ):
-                classification = "over"
-            elif p95 < rules["promote_budget_fraction"] * budget:
-                classification = "eligible"
+        p95_over = p95 is not None and p95 > rules["demote_budget_fraction"] * interval
+        p99_over = p99 is not None and p99 > interval * P99_JITTER_FACTOR
+        if p95_over or p99_over or starved or dropping:
+            classification = "over"
+        elif (
+            p95 is not None
+            and p99 is not None
+            and p95 < rules["promote_budget_fraction"] * budget
+        ):
+            classification = "eligible"
         since_change.append(classification)
         trailing = sum(
             1 for _ in itertools.takewhile(lambda item: item == classification, reversed(since_change))
@@ -68,7 +69,7 @@ def case(name, samples, *, start=0, config=None):
             change_at = now
             since_change.clear()
             over = eligible = stable = 0
-        elif over < rules["demote_windows"]:
+        elif classification != "over":
             stable += 1
         steps.append({
             "sample": entry,
@@ -88,7 +89,8 @@ def vectors():
     floor = {"interval": 1000 / 30, "budget": 1000 / 60, "at_floor": True}
     return [
         case("healthy-60hz-toward-120hz", series(301)),
-        case("p99-only-overload", series(31, p99=17.0)),
+        case("p99-only-overload", series(31, p99=18.0)),
+        case("p99-within-vsync-jitter-holds", series(31, p99=17.2)),
         case("starved-delivery", series(30, starved=True)),
         case("dropping-delivery", series(30, dropping=True)),
         case("settled-at-floor-preserves-stability-and-cooldown",
@@ -100,9 +102,14 @@ def vectors():
             sample(14.99), sample(15),
         ], start=10),
         case("missing-percentiles-hold-and-break-streaks", [
-            sample(1, p99=20.0), sample(2, p95=None, p99=20.0, starved=True),
-            sample(3, p99=20.0), sample(4), sample(5, p99=None, dropping=True),
-            sample(6), sample(7),
+            sample(1, budget=10), sample(2, p95=None, budget=10),
+            sample(3, budget=10), sample(4, p99=None, budget=10),
+            sample(5, budget=10), sample(6, budget=10),
+        ], config=fast),
+        case("delivery-flags-without-percentiles-demote", [
+            sample(1, p95=None, p99=20.0),
+            sample(2, p95=None, p99=None, starved=True),
+            sample(3, p95=None, p99=None, dropping=True),
         ], config=fast),
         case("reset-and-step-start-new-cooldowns", [
             sample(3, p99=12, budget=10), {"reset_s": 4},

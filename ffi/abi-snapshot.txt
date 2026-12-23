@@ -628,7 +628,7 @@ member OscilluxReaction.confidence offset 368 size 8 type double
 member OscilluxReaction.beat_count offset 376 size 8 type int64_t
 member OscilluxReaction.beat_in_bar offset 384 size 4 type uint32_t
 member OscilluxReaction.locked offset 388 size 4 type uint32_t
-struct OscilluxReactionConfig size 96 align 8
+struct OscilluxReactionConfig size 104 align 8
 member OscilluxReactionConfig.struct_size offset 0 size 4 type uint32_t
 member OscilluxReactionConfig.capacity offset 4 size 4 type uint32_t
 member OscilluxReactionConfig.output_latency_ms offset 8 size 8 type double
@@ -642,6 +642,7 @@ member OscilluxReactionConfig.flux_release_ms offset 64 size 8 type double
 member OscilluxReactionConfig.pulse_decay_ms offset 72 size 8 type double
 member OscilluxReactionConfig.pulse_rise_ms offset 80 size 8 type double
 member OscilluxReactionConfig.phase_lock_gain offset 88 size 8 type double
+member OscilluxReactionConfig.beat_latency_ms offset 96 size 8 type double
 struct OscilluxRgb8 size 4 align 1
 member OscilluxRgb8.r offset 0 size 1 type uint8_t
 member OscilluxRgb8.g offset 1 size 1 type uint8_t

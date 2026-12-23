@@ -61,6 +61,7 @@ fn config(v: &Value) -> ReactionConfig {
         pulse_decay_ms: f("pulse_decay_ms"),
         pulse_rise_ms: f("pulse_rise_ms"),
         phase_lock_gain: f("phase_lock_gain"),
+        beat_latency_ms: f("beat_latency_ms"),
     }
 }
 
@@ -94,11 +95,13 @@ fn for_dsp_rows() {
                 // Exact: both sides multiply the table by 48000 / rate.
                 assert_eq!(got.analysis_latency_ms, num(l.get("analysis_latency_ms")));
                 assert_eq!(got.onset_latency_ms, num(l.get("onset_latency_ms")));
+                assert_eq!(got.beat_latency_ms, num(l.get("beat_latency_ms")));
                 assert_eq!(
                     got,
                     ReactionConfig {
                         analysis_latency_ms: got.analysis_latency_ms,
                         onset_latency_ms: got.onset_latency_ms,
+                        beat_latency_ms: got.beat_latency_ms,
                         ..ReactionConfig::default()
                     }
                 );

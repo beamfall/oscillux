@@ -240,8 +240,35 @@ fn refused_samples_preserve_clock_streak_and_output() {
             out,
             OscilluxWindowGovernorResult {
                 decision: WindowDecision::Hold as u32,
+                over_budget: 1,
+                over_budget_streak: 1,
+                promotion_streak: 0,
+                stable_streak: 0,
+            }
+        );
+        let mut absent_ok = MaybeUninit::new(OscilluxWindowGovernorSample {
+            has_p95: 0,
+            has_p99: 0,
+            ..sample
+        });
+        ptr::addr_of_mut!((*absent_ok.as_mut_ptr()).p95_ms)
+            .cast::<MaybeUninit<f64>>()
+            .write(MaybeUninit::uninit());
+        ptr::addr_of_mut!((*absent_ok.as_mut_ptr()).p99_ms)
+            .cast::<MaybeUninit<f64>>()
+            .write(MaybeUninit::uninit());
+        assert_eq!(
+            oscillux_window_governor_record(handle, absent_ok.as_ptr(), &mut out),
+            OSCILLUX_OK
+        );
+        assert_eq!(
+            out,
+            OscilluxWindowGovernorResult {
+                decision: WindowDecision::Hold as u32,
+                over_budget: 0,
+                over_budget_streak: 0,
+                promotion_streak: 0,
                 stable_streak: 1,
-                ..OscilluxWindowGovernorResult::default()
             }
         );
         oscillux_window_governor_destroy(handle);

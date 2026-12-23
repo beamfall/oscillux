@@ -1732,6 +1732,8 @@ fields!(ReactionConfig {
     pulse_rise_ms, set_pulse_rise_ms, pulseRiseMs: f64;
     /// Share of an onset's phase error taken, 0 ..= 1.
     phase_lock_gain, set_phase_lock_gain, phaseLockGain: f64;
+    /// Hop time to the audio its beat tracker describes.
+    beat_latency_ms, set_beat_latency_ms, beatLatencyMs: f64;
 });
 
 /// A host beat clock (`OscilluxBeatClock`): the beat position at one media time and its tempo.

@@ -70,6 +70,12 @@ pub struct GovernorStats {
 /// A configuration was out of range or had no hysteresis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GovernorError;
+/// Multiplier on `pause_gap_ms` above which a frame is always treated as a pause.
+pub const STALL_CEILING_FACTOR: f64 = 4.0;
+
+/// Maximum exponential backoff shift applied to `promote_frames` after promotion bounce.
+const MAX_PROMOTE_BACKOFF_SHIFT: u32 = 4;
+
 /// Steps an integer quality level from frame durations.
 #[derive(Clone, Debug)]
 pub struct Governor {
@@ -78,6 +84,9 @@ pub struct Governor {
     demote: u32,
     promote: u32,
     settle: u32,
+    stall_streak: u32,
+    probation: u32,
+    promote_backoff_shift: u32,
 }
 impl GovernorConfig {
     /// Also requires a nonempty hysteresis band: each promote threshold product with
@@ -133,6 +142,9 @@ impl Governor {
             demote: 0,
             promote: 0,
             settle: 0,
+            stall_streak: 0,
+            probation: 0,
+            promote_backoff_shift: 0,
         })
     }
     /// The current state.
@@ -150,12 +162,30 @@ impl Governor {
         self.demote = 0;
         self.promote = 0;
         self.settle = 0;
+        self.stall_streak = 0;
+        self.probation = 0;
+        self.promote_backoff_shift = 0;
     }
     /// Invalid, nonpositive and pause samples are ignored, as in the reference.
+    /// Consecutive frames in `[pause_gap_ms, pause_gap_ms * STALL_CEILING_FACTOR)` count
+    /// as slow samples once `stall_streak >= 2`, while isolated hitches and true pauses
+    /// (`>= pause_gap_ms * STALL_CEILING_FACTOR`) remain ignored.
     pub fn record(&mut self, frame_ms: f64) -> GovernorStats {
         let c = self.config;
-        if !frame_ms.is_finite() || frame_ms <= 0.0 || frame_ms >= c.pause_gap_ms {
+        if !frame_ms.is_finite() || frame_ms <= 0.0 {
             return self.stats;
+        }
+        if frame_ms >= c.pause_gap_ms * STALL_CEILING_FACTOR {
+            self.stall_streak = 0;
+            return self.stats;
+        }
+        if frame_ms >= c.pause_gap_ms {
+            self.stall_streak = self.stall_streak.saturating_add(1);
+            if self.stall_streak < 2 {
+                return self.stats;
+            }
+        } else {
+            self.stall_streak = 0;
         }
         let sample = frame_ms.min(c.target_ms * c.sample_cap_factor);
         let drifted = (self.stats.refresh_ms * c.refresh_drift).min(c.target_ms);
@@ -178,18 +208,35 @@ impl Governor {
             self.promote = 0;
             if self.demote >= c.demote_frames && self.stats.level > 0 {
                 self.stats.level -= 1;
+                if self.probation > 0 {
+                    self.promote_backoff_shift =
+                        (self.promote_backoff_shift + 1).min(MAX_PROMOTE_BACKOFF_SHIFT);
+                    self.probation = 0;
+                }
                 self.after_step();
+                return self.stats;
             }
         } else if self.stats.ema_ms < up {
             self.promote = self.promote.saturating_add(1);
             self.demote = 0;
-            if self.promote >= c.promote_frames && self.stats.level < c.max_level {
+            let promote_threshold = c
+                .promote_frames
+                .saturating_mul(1u32 << self.promote_backoff_shift);
+            if self.promote >= promote_threshold && self.stats.level < c.max_level {
                 self.stats.level += 1;
+                self.probation = c.promote_frames;
                 self.after_step();
+                return self.stats;
             }
         } else {
             self.demote = 0;
             self.promote = 0;
+        }
+        if self.probation > 0 {
+            self.probation -= 1;
+            if self.probation == 0 {
+                self.promote_backoff_shift = self.promote_backoff_shift.saturating_sub(1);
+            }
         }
         self.stats
     }
@@ -197,5 +244,90 @@ impl Governor {
         self.demote = 0;
         self.promote = 0;
         self.settle = self.config.settle_frames;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sustained_stalls_demote_while_isolated_hitch_and_long_pause_ignored() {
+        let cfg = GovernorConfig {
+            demote_frames: 3,
+            settle_frames: 0,
+            ..GovernorConfig::default()
+        };
+        let mut g = Governor::new(cfg).unwrap();
+        // Isolated 300 ms hitch is ignored.
+        let s = g.record(300.0);
+        assert_eq!(s.has_ema, 0);
+        assert_eq!(s.level, 3);
+        // Normal frame resets stall_streak; next 300 ms hitch is still isolated.
+        g.record(10.0);
+        let before = g.record(300.0);
+        assert_eq!(before.ema_ms, 10.0);
+        // A >= 1000 ms pause is ignored and resets stall_streak.
+        let paused = g.record(1000.0);
+        assert_eq!(paused.ema_ms, 10.0);
+        // Consecutive 300 ms stalls count once stall_streak >= 2 and demote.
+        g.record(300.0); // streak 1 (ignored)
+        for _ in 0..6 {
+            g.record(300.0);
+        }
+        assert_eq!(g.stats().level, 2);
+    }
+
+    #[test]
+    fn promote_backoff_doubles_on_bounce_and_decays_after_probation() {
+        let cfg = GovernorConfig {
+            demote_frames: 2,
+            promote_frames: 6,
+            settle_frames: 0,
+            initial_level: 1,
+            max_level: 2,
+            ..GovernorConfig::default()
+        };
+        let mut g = Governor::new(cfg).unwrap();
+        // Promote at 6 fast frames -> enters 6-frame probation.
+        for _ in 0..6 {
+            g.record(5.0);
+        }
+        assert_eq!(g.stats().level, 2);
+        // Demote during probation -> backoff shift becomes 1 (threshold 12).
+        for _ in 0..6 {
+            if g.stats().level == 1 {
+                break;
+            }
+            g.record(60.0);
+        }
+        assert_eq!(g.stats().level, 1);
+        assert_eq!(g.promote_backoff_shift, 1);
+        // Bring EMA back below promote threshold, then 11 fast frames are not enough; need 12.
+        g.reset(1);
+        g.promote_backoff_shift = 1;
+        for _ in 0..11 {
+            g.record(5.0);
+        }
+        assert_eq!(g.stats().level, 1);
+        g.record(5.0);
+        assert_eq!(g.stats().level, 2);
+        // Survive probation (6 frames without demoting) -> backoff shift decays to 0.
+        for _ in 0..6 {
+            g.record(16.0);
+        }
+        assert_eq!(g.promote_backoff_shift, 0);
+        // Verify cap at shift 4.
+        for _ in 0..6 {
+            g.probation = 10;
+            g.stats.level = 2;
+            for _ in 0..10 {
+                if g.stats().level == 1 {
+                    break;
+                }
+                g.record(60.0);
+            }
+        }
+        assert_eq!(g.promote_backoff_shift, 4);
     }
 }

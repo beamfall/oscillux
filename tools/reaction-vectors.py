@@ -27,7 +27,13 @@ CONTINUOUS = (AMPLITUDE, LEVEL, BASS, MID, TREBLE, CENTROID)
 BINS = 64
 MAX_CAPACITY = 1 << 16
 MAX_BPB = 16
-LATENCY = {1: (10.6, 16.0), 2: (7.7, 13.3), 3: (7.7, 13.3), 4: (7.7, 13.3)}
+MAX_TEMPO_BPM = 1000.0
+LATENCY = {
+    1: (10.6, 16.0, 10.6),
+    2: (7.7, 13.3, 7.7),
+    3: (7.7, 13.3, 7.7),
+    4: (7.7, 13.3, 3.0),
+}
 TOLERANCE = 1e-12
 HOP_MS = 512 / 48
 
@@ -44,11 +50,12 @@ def model_exp(x):
 
 def default_config():
     return {
-        "struct_size": 96, "capacity": 256, "output_latency_ms": 0.0,
+        "struct_size": 104, "capacity": 256, "output_latency_ms": 0.0,
         "display_latency_ms": 0.0, "render_ahead_ms": 0.0,
         "analysis_latency_ms": LATENCY[3][0], "onset_latency_ms": LATENCY[3][1],
         "onset_release_ms": 60.0, "bass_impact_release_ms": 150.0, "flux_release_ms": 60.0,
         "pulse_decay_ms": 1000.0 / 9.0, "pulse_rise_ms": 30.0, "phase_lock_gain": 0.1,
+        "beat_latency_ms": LATENCY[3][2],
     }
 
 
@@ -56,7 +63,7 @@ def for_dsp(version, rate):
     if version not in LATENCY or rate == 0:
         return None
     scale = 48000.0 / rate
-    return LATENCY[version][0] * scale, LATENCY[version][1] * scale
+    return LATENCY[version][0] * scale, LATENCY[version][1] * scale, LATENCY[version][2] * scale
 
 
 def finite(x):
@@ -65,10 +72,10 @@ def finite(x):
 
 def valid_config(c):
     times = [c[k] for k in ("output_latency_ms", "display_latency_ms", "render_ahead_ms",
-                            "analysis_latency_ms", "onset_latency_ms")]
+                            "analysis_latency_ms", "onset_latency_ms", "beat_latency_ms")]
     rates = [c[k] for k in ("onset_release_ms", "bass_impact_release_ms", "flux_release_ms",
                             "pulse_decay_ms", "pulse_rise_ms")]
-    return (c["struct_size"] == 96 and 1 <= c["capacity"] <= MAX_CAPACITY
+    return (c["struct_size"] == 104 and 1 <= c["capacity"] <= MAX_CAPACITY
             and all(finite(v) and v >= 0 for v in times)
             and all(finite(v) and v > 0 for v in rates)
             and 0 <= c["phase_lock_gain"] <= 1)
@@ -129,7 +136,8 @@ class Model:
         bad_beat = beat is not None and not (
             all(finite(beat[k]) for k in ("tempo_bpm", "beat_phase", "bar_phase", "confidence"))
             and (beat["tempo_bpm"] == 0
-                 or (beat["tempo_bpm"] > 0 and beat["tempo_bpm"] / 60000.0 > 0))
+                 or (0 < beat["tempo_bpm"] <= MAX_TEMPO_BPM
+                     and beat["tempo_bpm"] / 60000.0 > 0))
             and 0 <= beat["beat_phase"] < 1
             and 0 <= beat["bar_phase"] < 1 and beat["beat_in_bar"] < MAX_BPB)
         if (not finite(m) or m < self.last_pushed or not all(finite(v) for v in values)
@@ -145,7 +153,8 @@ class Model:
         if clock is not None:
             ok = (all(finite(clock[k]) for k in ("media_time_ms", "tempo_bpm", "beat_phase",
                                                  "bar_phase"))
-                  and clock["tempo_bpm"] > 0 and clock["tempo_bpm"] / 60000.0 > 0
+                  and 0 < clock["tempo_bpm"] <= MAX_TEMPO_BPM
+                  and clock["tempo_bpm"] / 60000.0 > 0
                   and 0 <= clock["beat_phase"] < 1
                   and 0 <= clock["bar_phase"] < 1 and 1 <= clock["beats_per_bar"] <= MAX_BPB
                   and clock["reserved"] == 0)
@@ -171,7 +180,8 @@ class Model:
 
     def accept(self, hop):
         m, values, _, beat, _ = hop
-        event = m - self.c["analysis_latency_ms"]
+        beat_event = m - self.c["beat_latency_ms"]
+        continuous_event = m - self.c["analysis_latency_ms"]
         if beat is not None:
             if beat["tempo_bpm"] > 0:
                 fallback = self.tracker.bpb if self.tracker else 4
@@ -186,7 +196,7 @@ class Model:
                 if self.tracker and abs(beat["tempo_bpm"] - self.tracker.tempo) > \
                         0.06 * self.tracker.tempo:
                     self.lock_offset = 0.0
-                self.tracker = Ref(event, beat["tempo_bpm"], beat["beat_phase"],
+                self.tracker = Ref(beat_event, beat["tempo_bpm"], beat["beat_phase"],
                                    beat["beat_in_bar"] + beat["beat_phase"], bpb,
                                    beat["confidence"], beat["confidence"] > 0)
             else:
@@ -195,7 +205,7 @@ class Model:
         onset = values[ONSET]
         r, gain = self.tracker, self.c["phase_lock_gain"]
         if r and gain > 0 and r.active and onset >= 0.5 and self.previous_onset < 0.5:
-            err = wrap(r.beats_at(event) + self.lock_offset)
+            err = wrap(r.beats_at(continuous_event) + self.lock_offset)
             if abs(err) < 0.15:
                 self.lock_offset = wrap(self.lock_offset - gain * err)
         self.previous_onset = onset
@@ -222,6 +232,8 @@ class Model:
             return None
         if self.last_sample_t is not None and self.last_sample_t - t > 100.0:
             self.peaks = [[0.0, -math.inf, None] for _ in TRANSIENTS]
+            for hop in self.queue:
+                hop[4] = False
             self.last_sample_t = t
             transient_t = t
         elif self.last_sample_t is not None and t < self.last_sample_t:
@@ -605,6 +617,7 @@ def refusals():
     s.push(60.0, good, beat=dict(beat, beat_phase=1.0))
     s.push(60.0, good, beat=dict(beat, bar_phase=-0.25))
     s.push(60.0, good, beat=dict(beat, tempo_bpm=-1.0))
+    s.push(60.0, good, beat=dict(beat, tempo_bpm=1001.0))
     s.push(60.0, good, beat=dict(beat, tempo_bpm=1e-320))
     s.push(60.0, good, beat=dict(beat, confidence=math.nan))
     s.push(60.0, good, beat=dict(beat, beat_in_bar=16))
@@ -625,13 +638,14 @@ def refusals():
 def config_cases():
     base = default_config()
     cases = [("default", {})]
-    for key, values in (("struct_size", [104, 0]), ("capacity", [0, MAX_CAPACITY + 1,
+    for key, values in (("struct_size", [112, 96, 0]), ("capacity", [0, MAX_CAPACITY + 1,
                                                                    MAX_CAPACITY, 1]),
                         ("output_latency_ms", [-0.001, math.inf, 0.0]),
                         ("display_latency_ms", [-1.0, math.nan]),
                         ("render_ahead_ms", [-1.0, 100.0]),
                         ("analysis_latency_ms", [-1.0, math.inf]),
                         ("onset_latency_ms", [-1.0, 0.0]),
+                        ("beat_latency_ms", [-1.0, math.inf, 3.0]),
                         ("onset_release_ms", [0.0, -1.0, math.inf]),
                         ("bass_impact_release_ms", [0.0]), ("flux_release_ms", [math.nan]),
                         ("pulse_decay_ms", [0.0]), ("pulse_rise_ms", [-0.5]),
@@ -653,7 +667,8 @@ def dsp_rows():
             row = for_dsp(version, rate)
             rows.append({"behavior_version": version, "sample_rate_hz": rate,
                          "latency": None if row is None else
-                         {"analysis_latency_ms": row[0], "onset_latency_ms": row[1]}})
+                         {"analysis_latency_ms": row[0], "onset_latency_ms": row[1],
+                          "beat_latency_ms": row[2]}})
     return rows
 
 
@@ -664,7 +679,8 @@ def build():
                 display_latency_ms=11.0, render_ahead_ms=33.333),
         tracked("tracked-120hz-v1-44k", 120, 1.0, 185.0, skew=-0.05, phase_lock_gain=0.2,
                 output_latency_ms=4.0, display_latency_ms=8.333,
-                analysis_latency_ms=for_dsp(1, 44100)[0], onset_latency_ms=for_dsp(1, 44100)[1]),
+                analysis_latency_ms=for_dsp(1, 44100)[0], onset_latency_ms=for_dsp(1, 44100)[1],
+                beat_latency_ms=for_dsp(1, 44100)[2]),
         tracked("tracked-60hz-no-lock-7-8", 60, 1.2, 172.0, skew=0.08, beats_per_bar=7,
                 phase_lock_gain=0.0, capacity=4096),
         host_clock(),

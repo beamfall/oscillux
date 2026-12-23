@@ -12,6 +12,7 @@ struct TransitionScheduler {
     static let easingLinear = 0, easingSmoothstep = 1
     static let minDurationSeconds = 0.8, maxDurationSeconds = 2.5
     static let minTempoBpm = 30.0, maxTempoBpm = 300.0, fallbackTempoBpm = 120.0
+    static let unconfidentWaitGraceSeconds = 0.5
 
     struct Config {
         var easing = TransitionScheduler.easingLinear
@@ -47,6 +48,11 @@ struct TransitionScheduler {
     private var scheduled = false
     private var request = 0.0, earliest = 0.0, start = 0.0, end = 0.0, quantise = 0
     private var anchor: Double?
+    private var lastTime: Double?
+    private var activeBar: Double?
+    private var carriedBars = 0.0
+    private var lastConfidentBar: Double?
+    private var waitingUnconfidentSince: Double?
 
     /// nil when the configuration is out of range.
     init?(_ config: Config = Config()) {
@@ -54,7 +60,11 @@ struct TransitionScheduler {
         self.config = config
     }
 
-    mutating func reset() { scheduled = false; anchor = nil }
+    mutating func reset() {
+        scheduled = false; anchor = nil
+        lastTime = nil; activeBar = nil; carriedBars = 0
+        lastConfidentBar = nil; waitingUnconfidentSince = nil
+    }
 
     private static func inUnit(_ v: Double) -> Bool { v >= 0 && v <= 1 }
     private static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double { v < lo ? lo : v > hi ? hi : v }
@@ -96,6 +106,10 @@ struct TransitionScheduler {
         self.request = request; self.earliest = earliest; self.start = start; self.end = end
         self.quantise = applied
         anchor = nil
+        activeBar = nil
+        carriedBars = 0
+        waitingUnconfidentSince = nil
+        lastTime = request
         statusAt(request, 0, &out)
         return true
     }
@@ -110,10 +124,52 @@ struct TransitionScheduler {
     mutating func update(_ clock: Clock, _ out: inout Status) -> Bool {
         let t = clock.timeSeconds
         guard t.isFinite else { return false }
+        if let prev = lastTime, t < prev {
+            let delta = t - prev
+            if scheduled {
+                request += delta; earliest += delta; start += delta; end += delta
+            }
+            if let a = anchor { anchor = a + delta }
+            if let since = waitingUnconfidentSince { waitingUnconfidentSince = since + delta }
+        }
+        lastTime = t
+        let beat = beatPeriod(clock)
+        if let beat { lastConfidentBar = beat * Double(config.beatsPerBar) }
+        if scheduled && t >= earliest && t < start && quantise != Self.quantiseNone {
+            if beat != nil {
+                waitingUnconfidentSince = nil
+            } else {
+                let since = waitingUnconfidentSince ?? t
+                waitingUnconfidentSince = since
+                if t - since >= Self.unconfidentWaitGraceSeconds {
+                    let duration = end - start
+                    start = t
+                    end = t + duration
+                    quantise = Self.quantiseNone
+                    waitingUnconfidentSince = nil
+                }
+            }
+        } else {
+            waitingUnconfidentSince = nil
+        }
         if config.autoAdvanceBars > 0 && (!scheduled || t >= end) {
             if anchor == nil { anchor = scheduled ? end : t }
-            let bar = (beatPeriod(clock) ?? 60 / Self.fallbackTempoBpm) * Double(config.beatsPerBar)
-            if t - anchor! >= Double(config.autoAdvanceBars) * bar {
+            let bar = beat.map { $0 * Double(config.beatsPerBar) }
+                ?? lastConfidentBar
+                ?? (60 / Self.fallbackTempoBpm) * Double(config.beatsPerBar)
+            if let prevBar = activeBar {
+                if bar != prevBar {
+                    carriedBars += (t - anchor!) / prevBar
+                    anchor = t
+                    activeBar = bar
+                }
+            } else {
+                activeBar = bar
+            }
+            let ready = carriedBars == 0
+                ? t - anchor! >= Double(config.autoAdvanceBars) * bar
+                : carriedBars + (t - anchor!) / bar >= Double(config.autoAdvanceBars)
+            if ready {
                 guard request(clock, Self.quantiseBar, bar, &out) else { return false }
                 statusAt(t, 1, &out)
                 return true

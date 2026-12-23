@@ -11,6 +11,7 @@ export const STATE_IDLE = 0, STATE_PRE_ROLL = 1, STATE_WAITING = 2, STATE_BLENDI
 export const EASING_LINEAR = 0, EASING_SMOOTHSTEP = 1;
 export const MIN_DURATION_SECONDS = 0.8, MAX_DURATION_SECONDS = 2.5;
 export const MIN_TEMPO_BPM = 30, MAX_TEMPO_BPM = 300, FALLBACK_TEMPO_BPM = 120;
+export const UNCONFIDENT_WAIT_GRACE_SECONDS = 0.5;
 
 export const DEFAULT_CONFIG = Object.freeze({
   easing: EASING_LINEAR, beatsPerBar: 4, autoAdvanceBars: 0, durationBeats: 4,
@@ -58,13 +59,22 @@ export class TransitionScheduler {
     this.scheduled = false;
     this.request_ = 0; this.earliest = 0; this.start = 0; this.end = 0; this.quantise = 0;
     this.anchor = null;
+    this.lastTime = null;
+    this.activeBar = null;
+    this.carriedBars = 0;
+    this.lastConfidentBar = null;
+    this.waitingUnconfidentSince = null;
   }
 
   static status() {
     return { progress: 0, requestSeconds: 0, startSeconds: 0, endSeconds: 0, state: 0, quantise: 0, autoRequested: 0 };
   }
 
-  reset() { this.scheduled = false; this.anchor = null; }
+  reset() {
+    this.scheduled = false; this.anchor = null;
+    this.lastTime = null; this.activeBar = null; this.carriedBars = 0;
+    this.lastConfidentBar = null; this.waitingUnconfidentSince = null;
+  }
 
   request(clock, quantise, maxWaitSeconds, out) {
     if (!Number.isFinite(clock.timeSeconds) || !(quantise >= 0 && quantise <= QUANTISE_BAR)
@@ -89,6 +99,10 @@ export class TransitionScheduler {
     this.request_ = request; this.earliest = earliest; this.start = start; this.end = end;
     this.quantise = applied;
     this.anchor = null;
+    this.activeBar = null;
+    this.carriedBars = 0;
+    this.waitingUnconfidentSince = null;
+    this.lastTime = request;
     this.statusAt(request, 0, out);
     return true;
   }
@@ -103,12 +117,51 @@ export class TransitionScheduler {
   update(clock, out) {
     const t = clock.timeSeconds;
     if (!Number.isFinite(t)) return false;
+    if (this.lastTime !== null && t < this.lastTime) {
+      const delta = t - this.lastTime;
+      if (this.scheduled) {
+        this.request_ += delta; this.earliest += delta; this.start += delta; this.end += delta;
+      }
+      if (this.anchor !== null) this.anchor += delta;
+      if (this.waitingUnconfidentSince !== null) this.waitingUnconfidentSince += delta;
+    }
+    this.lastTime = t;
     const c = this.config;
+    const beat = beatPeriod(c, clock);
+    if (beat !== null) this.lastConfidentBar = beat * c.beatsPerBar;
+    if (this.scheduled && t >= this.earliest && t < this.start && this.quantise !== QUANTISE_NONE) {
+      if (beat !== null) {
+        this.waitingUnconfidentSince = null;
+      } else {
+        if (this.waitingUnconfidentSince === null) this.waitingUnconfidentSince = t;
+        if (t - this.waitingUnconfidentSince >= UNCONFIDENT_WAIT_GRACE_SECONDS) {
+          const duration = this.end - this.start;
+          this.start = t;
+          this.end = t + duration;
+          this.quantise = QUANTISE_NONE;
+          this.waitingUnconfidentSince = null;
+        }
+      }
+    } else {
+      this.waitingUnconfidentSince = null;
+    }
     if (c.autoAdvanceBars > 0 && (!this.scheduled || t >= this.end)) {
       if (this.anchor === null) this.anchor = this.scheduled ? this.end : t;
-      const beat = beatPeriod(c, clock);
-      const bar = (beat === null ? 60 / FALLBACK_TEMPO_BPM : beat) * c.beatsPerBar;
-      if (t - this.anchor >= c.autoAdvanceBars * bar) {
+      const bar = beat !== null ? beat * c.beatsPerBar
+        : (this.lastConfidentBar !== null ? this.lastConfidentBar : (60 / FALLBACK_TEMPO_BPM) * c.beatsPerBar);
+      if (this.activeBar !== null) {
+        if (bar !== this.activeBar) {
+          this.carriedBars += (t - this.anchor) / this.activeBar;
+          this.anchor = t;
+          this.activeBar = bar;
+        }
+      } else {
+        this.activeBar = bar;
+      }
+      const ready = this.carriedBars === 0
+        ? t - this.anchor >= c.autoAdvanceBars * bar
+        : this.carriedBars + (t - this.anchor) / bar >= c.autoAdvanceBars;
+      if (ready) {
         if (!this.request(clock, QUANTISE_BAR, bar, out)) return false;
         this.statusAt(t, 1, out);
         return true;

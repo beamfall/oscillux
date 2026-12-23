@@ -42,6 +42,8 @@ pub const MIN_TEMPO_BPM: f64 = 30.0;
 pub const MAX_TEMPO_BPM: f64 = 300.0;
 /// Tempo used to count auto-advance bars while there is no confident beat.
 pub const FALLBACK_TEMPO_BPM: f64 = 120.0;
+/// Seconds in [`STATE_WAITING`] without a confident beat before releasing to [`QUANTISE_NONE`].
+pub const UNCONFIDENT_WAIT_GRACE_SECONDS: f64 = 0.5;
 
 /// Scheduler settings; `ffi/include/oscillux.h` gives each range.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,6 +159,11 @@ pub struct TransitionScheduler {
     schedule: Option<Schedule>,
     /// Time auto-advance counts from: the first update, then each blend end.
     anchor: Option<f64>,
+    last_time: Option<f64>,
+    active_bar: Option<f64>,
+    carried_bars: f64,
+    last_confident_bar: Option<f64>,
+    waiting_unconfident_since: Option<f64>,
 }
 
 /// Beat period in seconds when `clock` carries a confident beat.
@@ -197,6 +204,11 @@ impl TransitionScheduler {
             config,
             schedule: None,
             anchor: None,
+            last_time: None,
+            active_bar: None,
+            carried_bars: 0.0,
+            last_confident_bar: None,
+            waiting_unconfident_since: None,
         })
     }
 
@@ -209,6 +221,11 @@ impl TransitionScheduler {
     pub fn reset(&mut self) {
         self.schedule = None;
         self.anchor = None;
+        self.last_time = None;
+        self.active_bar = None;
+        self.carried_bars = 0.0;
+        self.last_confident_bar = None;
+        self.waiting_unconfident_since = None;
     }
 
     /// Schedules a switch requested at `clock.time_seconds`, replacing any current one.
@@ -271,6 +288,10 @@ impl TransitionScheduler {
             quantise: applied,
         });
         self.anchor = None;
+        self.active_bar = None;
+        self.carried_bars = 0.0;
+        self.waiting_unconfident_since = None;
+        self.last_time = Some(request);
         Ok(self.status_at(request, 0))
     }
 
@@ -297,22 +318,81 @@ impl TransitionScheduler {
         if !t.is_finite() {
             return Err(TransitionError);
         }
+        if let Some(prev) = self.last_time {
+            if t < prev {
+                let delta = t - prev;
+                if let Some(ref mut s) = self.schedule {
+                    s.request += delta;
+                    s.earliest += delta;
+                    s.start += delta;
+                    s.end += delta;
+                }
+                if let Some(ref mut a) = self.anchor {
+                    *a += delta;
+                }
+                if let Some(ref mut since) = self.waiting_unconfident_since {
+                    *since += delta;
+                }
+            }
+        }
+        self.last_time = Some(t);
         let c = self.config;
+        let beat = beat_period(&c, clock);
+        if let Some(b) = beat {
+            self.last_confident_bar = Some(b * f64::from(c.beats_per_bar));
+        }
+        if let Some(ref mut s) = self.schedule {
+            if t >= s.earliest && t < s.start && s.quantise != QUANTISE_NONE {
+                if beat.is_some() {
+                    self.waiting_unconfident_since = None;
+                } else {
+                    let since = *self.waiting_unconfident_since.get_or_insert(t);
+                    if t - since >= UNCONFIDENT_WAIT_GRACE_SECONDS {
+                        let duration = s.end - s.start;
+                        s.start = t;
+                        s.end = t + duration;
+                        s.quantise = QUANTISE_NONE;
+                        self.waiting_unconfident_since = None;
+                    }
+                }
+            } else {
+                self.waiting_unconfident_since = None;
+            }
+        } else {
+            self.waiting_unconfident_since = None;
+        }
         if c.auto_advance_bars > 0 {
             let settled = match self.schedule {
                 None => true,
                 Some(s) => t >= s.end,
             };
             if settled {
-                let anchor = match (self.anchor, self.schedule) {
+                let mut anchor = match (self.anchor, self.schedule) {
                     (Some(a), _) => a,
                     (None, Some(s)) => s.end,
                     (None, None) => t,
                 };
                 self.anchor = Some(anchor);
-                let beat = beat_period(&c, clock);
-                let bar = beat.unwrap_or(60.0 / FALLBACK_TEMPO_BPM) * f64::from(c.beats_per_bar);
-                if t - anchor >= f64::from(c.auto_advance_bars) * bar {
+                let bar = beat
+                    .map(|b| b * f64::from(c.beats_per_bar))
+                    .or(self.last_confident_bar)
+                    .unwrap_or((60.0 / FALLBACK_TEMPO_BPM) * f64::from(c.beats_per_bar));
+                if let Some(prev_bar) = self.active_bar {
+                    if bar != prev_bar {
+                        self.carried_bars += (t - anchor) / prev_bar;
+                        anchor = t;
+                        self.anchor = Some(anchor);
+                        self.active_bar = Some(bar);
+                    }
+                } else {
+                    self.active_bar = Some(bar);
+                }
+                let ready = if self.carried_bars == 0.0 {
+                    t - anchor >= f64::from(c.auto_advance_bars) * bar
+                } else {
+                    self.carried_bars + (t - anchor) / bar >= f64::from(c.auto_advance_bars)
+                };
+                if ready {
                     self.request(clock, QUANTISE_BAR, bar)?;
                     return Ok(self.status_at(t, 1));
                 }

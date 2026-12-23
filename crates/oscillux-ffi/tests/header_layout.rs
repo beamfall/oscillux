@@ -405,6 +405,7 @@ fn layout_assertions(target: Target) -> String {
         pulse_decay_ms: f64 => "double*",
         pulse_rise_ms: f64 => "double*",
         phase_lock_gain: f64 => "double*",
+        beat_latency_ms: f64 => "double*",
     });
     layout!(OscilluxBeatClock, "OscilluxBeatClock", {
         media_time_ms: f64 => "double*",

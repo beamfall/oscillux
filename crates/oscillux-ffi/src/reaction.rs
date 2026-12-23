@@ -7,7 +7,7 @@ pub use oscillux_core::reaction::BeatClock as OscilluxBeatClock;
 pub use oscillux_core::reaction::Reaction as OscilluxReaction;
 pub use oscillux_core::reaction::ReactionConfig as OscilluxReactionConfig;
 pub use oscillux_core::reaction::MAX_CAPACITY as OSCILLUX_REACTION_MAX_CAPACITY;
-use oscillux_core::reaction::{ReactionError, ReactionSampler, CONFIG_SIZE};
+use oscillux_core::reaction::{ReactionError, ReactionSampler, CONFIG_SIZE, CONFIG_SIZE_V1};
 
 /// Opaque reaction sampler handle.
 pub struct OscilluxReactionSampler {
@@ -39,12 +39,22 @@ pub unsafe extern "C" fn oscillux_reaction_config_default(
             return OSCILLUX_ERR_NULL;
         }
         // Only `struct_size` is known to be present until it matches; read it alone.
-        if core::ptr::addr_of!((*out).struct_size).read() != CONFIG_SIZE {
+        let size = core::ptr::addr_of!((*out).struct_size).read();
+        if size != CONFIG_SIZE_V1 && size != CONFIG_SIZE {
             return OSCILLUX_ERR_INVALID_ARGUMENT;
         }
         match OscilluxReactionConfig::for_dsp(behavior_version, sample_rate_hz) {
             Some(config) => {
-                *out = config;
+                if size == CONFIG_SIZE_V1 {
+                    core::ptr::copy_nonoverlapping(
+                        (&config as *const OscilluxReactionConfig).cast::<u8>(),
+                        out.cast::<u8>(),
+                        CONFIG_SIZE_V1 as usize,
+                    );
+                    core::ptr::addr_of_mut!((*out).struct_size).write(CONFIG_SIZE_V1);
+                } else {
+                    *out = config;
+                }
                 OSCILLUX_OK
             }
             None => OSCILLUX_ERR_INVALID_ARGUMENT,
@@ -70,10 +80,23 @@ pub unsafe extern "C" fn oscillux_reaction_create(
         if config.is_null() {
             return OSCILLUX_ERR_NULL;
         }
-        if core::ptr::addr_of!((*config).struct_size).read() != CONFIG_SIZE {
+        let size = core::ptr::addr_of!((*config).struct_size).read();
+        let cfg = if size == CONFIG_SIZE_V1 {
+            let mut full = OscilluxReactionConfig::default();
+            core::ptr::copy_nonoverlapping(
+                config.cast::<u8>(),
+                (&mut full as *mut OscilluxReactionConfig).cast::<u8>(),
+                CONFIG_SIZE_V1 as usize,
+            );
+            full.struct_size = CONFIG_SIZE;
+            full.beat_latency_ms = full.analysis_latency_ms;
+            full
+        } else if size == CONFIG_SIZE {
+            *config
+        } else {
             return OSCILLUX_ERR_INVALID_ARGUMENT;
-        }
-        match ReactionSampler::new(*config) {
+        };
+        match ReactionSampler::new(cfg) {
             Ok(inner) => {
                 *out = Box::into_raw(Box::new(OscilluxReactionSampler { inner }));
                 OSCILLUX_OK

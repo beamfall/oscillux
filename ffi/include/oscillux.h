@@ -1263,7 +1263,7 @@ OSCILLUX_API int32_t oscillux_packer_pack(const OscilluxPacker *handle,
 
 /* Sampler configuration; every time is in ms. oscillux_reaction_config_default writes it. */
 typedef struct OscilluxReactionConfig {
-    uint32_t struct_size;          /* sizeof(OscilluxReactionConfig), 96 */
+    uint32_t struct_size;          /* sizeof(OscilluxReactionConfig), 104 (96 for v1) */
     uint32_t capacity;             /* hops queued, 1 ..= OSCILLUX_REACTION_MAX_CAPACITY */
     double output_latency_ms;      /* audio written at the host time to audio heard; >= 0 */
     double display_latency_ms;     /* frame presented to light emitted; >= 0 */
@@ -1276,6 +1276,7 @@ typedef struct OscilluxReactionConfig {
     double pulse_decay_ms;         /* beat pulse decay time constant after the beat; > 0 */
     double pulse_rise_ms;          /* beat pulse Gaussian rise width before the beat; > 0 */
     double phase_lock_gain;        /* share of an onset's phase error taken, 0 ..= 1 */
+    double beat_latency_ms;        /* hop time to the audio its beat tracker describes; >= 0 */
 } OscilluxReactionConfig;
 
 /* A host beat clock: the beat position at one media time and the tempo it runs at. */

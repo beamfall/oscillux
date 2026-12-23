@@ -24,31 +24,32 @@ ONSET 5, BASS_IMPACT 6, FLUX 7, CENTROID 8; transients are ONSET, BASS_IMPACT an
 `onset_release_ms`, `bass_impact_release_ms`, `flux_release_ms`), the other six are continuous.
 `frac(x) = x - floor(x)` (returning `0` if floating-point rounding reaches `1`), `wrap(x) = x - floor(x + 0.5)`.
 
-**Configuration.** `struct_size` 96, `capacity` in `1..=65536`, the five latencies (output,
-display, render-ahead, analysis, onset) finite and `>= 0`, the three releases and the pulse
+**Configuration.** `struct_size` 104 (`96` for v1 FFI callers, defaulting `beat_latency_ms` to
+`analysis_latency_ms`), `capacity` in `1..=65536`, the six latencies (output, display,
+render-ahead, analysis, onset, beat) finite and `>= 0`, the three releases and the pulse
 decay and rise finite and `> 0`, `phase_lock_gain` in `[0, 1]`. Defaults: capacity 256, no
 output, display or render-ahead latency, releases 60 / 150 / 60, pulse decay `1000/9`, pulse
 rise 30, gain 0.1, and DSP version 3's latencies. `for_dsp(version, rate)` takes the
-(analysis, onset) row of version 1 (10.6, 16.0), 2 (7.7, 13.3), 3 (7.7, 13.3) or 4 (7.7, 13.3), each multiplied
-by `48000 / rate`; another version or rate 0 has none.
+(analysis, onset, beat) row of version 1 (10.6, 16.0, 10.6), 2 (7.7, 13.3, 7.7), 3 (7.7, 13.3, 7.7)
+or 4 (7.7, 13.3, 3.0), each multiplied by `48000 / rate`; another version or rate 0 has none.
 
 **Push** `(m, mapped, beat?)` is refused (state unchanged) as *invalid* when `m` is not finite or
 below the last pushed `m`, a mapped value or bin is not finite, or the beat has a non-finite
-tempo, phase, bar phase or confidence, tempo `< 0` or positive tempo with `tempo / 60000 == 0`,
-a phase outside `[0, 1)` or `beat_in_bar >= 16`; then as *full* when `capacity` hops are queued.
-Otherwise the hop is queued.
+tempo, phase, bar phase or confidence, tempo `< 0` or `> 1000` or positive tempo with
+`tempo / 60000 == 0`, a phase outside `[0, 1)` or `beat_in_bar >= 16`; then as *full* when
+`capacity` hops are queued. Otherwise the hop is queued.
 
 **Beat clock** `set(clock?)`: a clock is *invalid* unless its time, tempo and phases are
-finite, tempo `> 0` with `tempo / 60000 > 0`, both phases in `[0, 1)`, `beats_per_bar` in
-`1..=16` and `reserved` 0. A valid clock, or none, replaces the stored one. **Reset** empties the
+finite, `0 < tempo <= 1000` with `tempo / 60000 > 0`, both phases in `[0, 1)`, `beats_per_bar`
+in `1..=16` and `reserved` 0. A valid clock, or none, replaces the stored one. **Reset** empties the
 queue and returns every state below to its initial value; the configuration stays.
 
 **Sample** `(time)`: a non-finite time or a non-finite `t = time + render_ahead + display - output`
 is *invalid* and changes nothing. Otherwise let `last_t` be the transient high-water mark (initially
 none): if `last_t` exists and `last_t - t > 100` (a backward seek), reset all three transient peaks
-to initial and set `last_t = t`, `transient_t = t`; else if `last_t` exists and `t < last_t` (small
-backward jitter of at most `100` ms), keep `last_t` and set `transient_t = last_t`; otherwise set
-`last_t = t`, `transient_t = t`. Then, in order:
+to initial, reset queued transient consumption (`transient_done = 0`), and set `last_t = t`,
+`transient_t = t`; else if `last_t` exists and `t < last_t` (small backward jitter of at most `100` ms),
+keep `last_t` and set `transient_t = last_t`; otherwise set `last_t = t`, `transient_t = t`. Then, in order:
 
 1. *Transients.* Walk the queued hops not yet used for transients, oldest first, while
    `m - onset_latency <= t`. For each transient slot, if the hop's value `v >= level(peak, transient_t)`
@@ -64,16 +65,16 @@ backward jitter of at most `100` ms), keep `last_t` and set `transient_t = last_
    `release_from = from` and `x > from`, else `value`. The initial peak is `{0, -inf, none}`.
 4. *Beat* (below).
 
-**Accept** a hop at `m`, `event = m - analysis_latency`. With a beat of tempo `> 0`: the bar
-length is `n = floor((beat_in_bar + beat_phase) / bar_phase + 0.5)` when `bar_phase > 0`,
-`1 <= n <= 16` and `beat_in_bar < n`, else `max(fallback, beat_in_bar + 1)` with fallback the
+**Accept** a hop at `m`, `beat_event = m - beat_latency`, `continuous_event = m - analysis_latency`.
+With a beat of tempo `> 0`: the bar length is `n = floor((beat_in_bar + beat_phase) / bar_phase + 0.5)`
+when `bar_phase > 0`, `1 <= n <= 16` and `beat_in_bar < n`, else `max(fallback, beat_in_bar + 1)` with fallback the
 previous tracker reference's bar length or 4. If a previous tracker reference exists and the
 tempo differs from its tempo by more than 6% of it, the lock offset becomes 0. The tracker
-reference becomes `{origin event, tempo, beats beat_phase, bar_beats beat_in_bar + beat_phase,
+reference becomes `{origin beat_event, tempo, beats beat_phase, bar_beats beat_in_bar + beat_phase,
 bar length n, confidence, active confidence > 0}`. With a beat of tempo 0 the tracker reference
 and the lock offset are cleared; a hop without a beat keeps both. Then the phase lock: with a
 tracker reference that is active, gain `> 0`, this hop's ONSET `>= 0.5` and the previous accepted
-hop's `< 0.5` (initially 0), `err = wrap(beats_at(event) + lock_offset)`; if `|err| < 0.15`,
+hop's `< 0.5` (initially 0), `err = wrap(beats_at(continuous_event) + lock_offset)`; if `|err| < 0.15`,
 `lock_offset = wrap(lock_offset - gain * err)`. A reference at `x` has
 `beats_at(x) = beats + (x - origin) * tempo / 60000` and `bar_at(x)` the same from `bar_beats`.
 

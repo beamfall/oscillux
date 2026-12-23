@@ -2,6 +2,9 @@
 // JavaScript port of crates/oscillux-core/src/governor.rs for the reference
 // hosts, checked against conformance/governor by test-governor.mjs. It steps an
 // integer quality level from frame durations; the host gives levels a meaning.
+export const STALL_CEILING_FACTOR = 4;
+const MAX_PROMOTE_BACKOFF_SHIFT = 4;
+
 export const GOVERNOR_DEFAULTS = Object.freeze({
   targetFrameMs: 1000 / 60, emaAlpha: 0.1, pauseGapMs: 250, sampleCapFactor: 4, refreshDrift: 1.002,
   refreshFloorMs: 4, demoteFactor: 1.25, promoteRefreshFactor: 1.1, promoteTargetFactor: 0.75,
@@ -37,11 +40,22 @@ export class Governor {
     this.refreshMs = c.targetFrameMs;
     this.level = Math.min(level, c.maxLevel);
     this.demote = 0; this.promote = 0; this.settle = 0;
+    this.stallStreak = 0; this.probation = 0; this.promoteBackoffShift = 0;
   }
 
   record(frameMs) {
     const c = this.config;
-    if (!Number.isFinite(frameMs) || frameMs <= 0 || frameMs >= c.pauseGapMs) return this.level;
+    if (!Number.isFinite(frameMs) || frameMs <= 0) return this.level;
+    if (frameMs >= c.pauseGapMs * STALL_CEILING_FACTOR) {
+      this.stallStreak = 0;
+      return this.level;
+    }
+    if (frameMs >= c.pauseGapMs) {
+      this.stallStreak++;
+      if (this.stallStreak < 2) return this.level;
+    } else {
+      this.stallStreak = 0;
+    }
     const sample = Math.min(frameMs, c.targetFrameMs * c.sampleCapFactor);
     const drifted = Math.min(this.refreshMs * c.refreshDrift, c.targetFrameMs);
     this.refreshMs = Math.max(Math.min(drifted, sample), c.refreshFloorMs);
@@ -51,12 +65,30 @@ export class Governor {
     const up = Math.max(this.refreshMs * c.promoteRefreshFactor, c.targetFrameMs * c.promoteTargetFactor);
     if (this.emaMs > down) {
       this.demote++; this.promote = 0;
-      if (this.demote >= c.demoteFrames && this.level > 0) { this.level--; this.afterStep(); }
+      if (this.demote >= c.demoteFrames && this.level > 0) {
+        this.level--;
+        if (this.probation > 0) {
+          this.promoteBackoffShift = Math.min(this.promoteBackoffShift + 1, MAX_PROMOTE_BACKOFF_SHIFT);
+          this.probation = 0;
+        }
+        this.afterStep();
+        return this.level;
+      }
     } else if (this.emaMs < up) {
       this.promote++; this.demote = 0;
-      if (this.promote >= c.promoteFrames && this.level < c.maxLevel) { this.level++; this.afterStep(); }
+      const promoteThreshold = c.promoteFrames * (1 << this.promoteBackoffShift);
+      if (this.promote >= promoteThreshold && this.level < c.maxLevel) {
+        this.level++;
+        this.probation = c.promoteFrames;
+        this.afterStep();
+        return this.level;
+      }
     } else {
       this.demote = 0; this.promote = 0;
+    }
+    if (this.probation > 0) {
+      this.probation--;
+      if (this.probation === 0) this.promoteBackoffShift = Math.max(this.promoteBackoffShift - 1, 0);
     }
     return this.level;
   }

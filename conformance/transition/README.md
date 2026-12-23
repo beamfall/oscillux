@@ -62,13 +62,21 @@ The state at `t` is checked in this order:
 4. waiting when `t >= earliest`
 5. pre-roll otherwise
 
-`update(clock)` is refused when `time_seconds` is not finite. When `auto_advance_bars > 0` and
-the scheduler is *settled* (idle, or `t >= end`), it works as follows:
+`update(clock)` is refused when `time_seconds` is not finite. On a backward seek
+(`t < prev`), it shifts any active schedule (`request`, `earliest`, `start`, `end`), the
+auto-advance `anchor`, and `waiting_unconfident_since` by `delta = t - prev`. If the
+scheduler is in `waiting` with `quantise != none` and no confident beat for at least
+`0.5` s (`UNCONFIDENT_WAIT_GRACE_SECONDS`), it releases to `quantise = none` at `t` while
+preserving `end - start`. When `auto_advance_bars > 0` and the scheduler is *settled*
+(idle, or `t >= end`), it works as follows:
 
 1. The anchor is set if it is unset: to `t` when idle, else to `end`.
-2. The bar length is `bar`, or `(60 / 120) * beats_per_bar` without a confident beat.
-3. If `t - anchor >= auto_advance_bars * bar`, it issues `request(clock, bar, bar)`, which
-   waits at most one bar, and reports `auto_requested = 1`.
+2. The bar length is `bar`, or the last confident `bar` across brief dips, or
+   `(60 / 120) * beats_per_bar` when none was seen yet. When `bar` changes, elapsed
+   progress `(t - anchor) / prev_bar` is banked into `carried_bars` and `anchor` moves to `t`.
+3. If `carried_bars + (t - anchor) / bar >= auto_advance_bars` (checked as
+   `t - anchor >= auto_advance_bars * bar` when `carried_bars == 0`), it issues
+   `request(clock, bar, bar)`, which waits at most one bar, and reports `auto_requested = 1`.
 
 The status of `update` is evaluated at `t` after any automatic request. `reset` returns to
 idle and clears the anchor.
@@ -92,4 +100,7 @@ idle and clears the anchor.
   - `auto-advance-no-beat` and `auto-advance-100bpm`: every two bars, without a beat and on
     a 100 BPM clock.
   - `auto-advance-after-manual`: a manual request restarts the count.
+  - `backward-seek-active-and-auto-advance`: backward seeks shift active schedules and re-anchor auto-advance.
+  - `auto-advance-confidence-dip`: brief confidence dips retain `last_confident_bar`.
+  - `waiting-silence-fallback`: `STATE_WAITING` releases to `QUANTISE_NONE` after 0.5 s without a confident beat.
 - `refused-inputs`, and 11 `config-*` cases that are refused at creation.
