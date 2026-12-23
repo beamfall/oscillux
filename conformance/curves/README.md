@@ -19,6 +19,13 @@ easing and every LFO shape in beat units. TypeScript wins the two negative-half
 rounding disagreements. Published comparison tolerance is 1e-6; the explicit
 negative-half and signed-zero tests are exact.
 
+Five additional `Oscillux:` cases and two invalid envelopes are hand-calculated.
+With a one-second time constant and delta ln(2), smoothing moves halfway along
+the short arc: 350 to 390 gives 10 modulo 360, -170 to -210 gives 170 in
+[-180, 180), and 7 to 9 gives 0 modulo 8. A zero release time holds the peak;
+release starting at attack completion leaves 3/4 after one of four seconds.
+Negative release times and positive times before attack completion are invalid.
+
 The scratch generator/evaluator programs remain outside this repository. The
 fixture file records both pinned revisions through this README and its metadata.
 See `docs/portable-math.md` for tag meanings and rejected input behavior.

@@ -9,6 +9,13 @@ hysteresis, pause gaps, outlier capping, floor/ceiling, settling and reset. Adde
 boundary cases pin exact threshold comparisons and the 250 ms pause boundary.
 Tolerance is 1e-12 for measurements and exact for levels/initialization state.
 
+Two additional `Oscillux:` sequences are hand-calculated. At a 16 ms target with
+alpha 1, refresh stays at 16 and EMA equals the accepted sample capped at 64.
+A 1000 ms pause breaks the stall streak; the second and third consecutive stalls
+count toward demotion. With settling disabled, immediate demotions raise the
+promotion requirement from 2 frames to 4, 8, 16, 32 and then 32 again (shift cap 4).
+Two neutral 18 ms frames exhaust probation, so the next recovery takes 16 frames.
+
 `validation.json` is an Oscillux extension; the TypeScript reference has no such
 check. Create is refused unless `targetFrameMs` times each promote factor is
 strictly below `targetFrameMs` times `demoteFactor`. Without that band one EMA

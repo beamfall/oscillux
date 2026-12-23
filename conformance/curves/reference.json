@@ -4285,6 +4285,46 @@
       "want": 1,
       "negativeZero": false,
       "swift_want": 1
+    },
+    {
+      "source": "Oscillux:forward-across-seam",
+      "curve": {"kind": "constant", "value": 30, "min": 0, "max": 360, "wrap": true, "smoothingSeconds": 1},
+      "input": {"previousValue": 350, "hasPrevious": true, "deltaSeconds": 0.6931471805599453},
+      "want": 10
+    },
+    {
+      "source": "Oscillux:reverse-across-offset-seam",
+      "curve": {"kind": "constant", "value": 150, "min": -180, "max": 180, "wrap": true, "smoothingSeconds": 1},
+      "input": {"previousValue": 550, "hasPrevious": true, "deltaSeconds": 0.6931471805599453},
+      "want": 170
+    },
+    {
+      "source": "Oscillux:midpoint-at-exclusive-upper-bound",
+      "curve": {"kind": "constant", "value": 1, "min": 0, "max": 8, "wrap": true, "smoothingSeconds": 1},
+      "input": {"previousValue": 7, "hasPrevious": true, "deltaSeconds": 0.6931471805599453},
+      "want": 0
+    },
+    {
+      "source": "Oscillux:release-disabled",
+      "curve": {"kind": "envelope", "unit": "seconds", "attack": 2, "release": 4, "releaseAt": 0},
+      "input": {"elapsedSeconds": 8},
+      "want": 1
+    },
+    {
+      "source": "Oscillux:release-at-attack",
+      "curve": {"kind": "envelope", "unit": "seconds", "attack": 2, "release": 4, "releaseAt": 2},
+      "input": {"elapsedSeconds": 3},
+      "want": 0.75
+    }
+  ],
+  "invalid": [
+    {
+      "source": "Oscillux:negative-release-at",
+      "curve": {"kind": "envelope", "unit": "seconds", "attack": 2, "release": 4, "releaseAt": -1}
+    },
+    {
+      "source": "Oscillux:release-before-attack",
+      "curve": {"kind": "envelope", "unit": "seconds", "attack": 2, "release": 4, "releaseAt": 1}
     }
   ]
 }

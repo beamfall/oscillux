@@ -563,6 +563,44 @@
           "level": 1
         }
       }
+    },
+    {
+      "source": "Oscillux:pause-breaks-stall-streak",
+      "config": {"targetFrameMs": 16, "emaAlpha": 1, "demoteFrames": 2, "settleFrames": 0},
+      "initial": {"emaMs": null, "refreshEstimateMs": 16, "level": 3},
+      "steps": [
+        {"samples": [300, 1000, 250], "count": 3, "want": {"emaMs": null, "refreshEstimateMs": 16, "level": 3}},
+        {"samples": [999], "count": 1, "want": {"emaMs": 64, "refreshEstimateMs": 16, "level": 3}},
+        {"samples": [250], "count": 1, "want": {"emaMs": 64, "refreshEstimateMs": 16, "level": 2}},
+        {"samples": [16, 300], "count": 2, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 2}}
+      ]
+    },
+    {
+      "source": "Oscillux:promotion-bounce-cap-and-decay",
+      "config": {"targetFrameMs": 16, "emaAlpha": 1, "initialLevel": 1, "demoteFrames": 1, "promoteFrames": 2, "settleFrames": 0},
+      "initial": {"emaMs": null, "refreshEstimateMs": 16, "level": 1},
+      "steps": [
+        {"samples": [16], "count": 2, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 2}},
+        {"samples": [32], "count": 1, "want": {"emaMs": 32, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 3, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 1, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 2}},
+        {"samples": [32], "count": 1, "want": {"emaMs": 32, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 7, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 1, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 2}},
+        {"samples": [32], "count": 1, "want": {"emaMs": 32, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 15, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 1, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 2}},
+        {"samples": [32], "count": 1, "want": {"emaMs": 32, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 31, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 1, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 2}},
+        {"samples": [32], "count": 1, "want": {"emaMs": 32, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 31, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 1, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 2}},
+        {"samples": [18], "count": 2, "want": {"emaMs": 18, "refreshEstimateMs": 16, "level": 2}},
+        {"samples": [32], "count": 1, "want": {"emaMs": 32, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 15, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 1}},
+        {"samples": [16], "count": 1, "want": {"emaMs": 16, "refreshEstimateMs": 16, "level": 2}}
+      ]
     }
   ]
 }
