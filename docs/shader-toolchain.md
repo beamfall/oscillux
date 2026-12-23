@@ -135,11 +135,12 @@ flash rates are in [0, 30], the luminance delta in [0, 1], and `textSafeZone` is
 vertical, horizontal, and diagonal axes) is checked separately by `tools/shader/limiter-pattern.mjs`
 and `conformance/limiter/pattern/` and reported via `limiter-red-audit.mjs` (`--max-pattern-frames`). The optional top-level
 `catalogOrder` lists every visual id once, in the order a catalog shows them; without it the
-order is the manifest's. The reference set carries the fields for all 63 visuals: the 61
+order is the manifest's. The reference set carries the fields for all 65 visuals: the 61
 imported ones in the order of the imported catalog (its `catalog.json`, then
 `catalog.parts/*.json` by file name), Disco Floor (CORE-3263), whose catalog body is its
-original with the `common.glsl` helpers it calls copied ahead, and Cover Drift (CORE-3286). The
-fields do not change any emitted shader byte.
+original with the `common.glsl` helpers it calls copied ahead, Cover Drift (CORE-3286), and Fireplace and Festive
+Fireplace (OSC-0062), two entries that share one body and differ in the default of their
+Decorations param. The fields do not change any emitted shader byte.
 
 `tools/shader/import-visuals.mjs` generates the controls of the imported visuals from the
 catalog labels and the bodies (`tools/shader/param-controls.mjs`): a label's slug is the id,

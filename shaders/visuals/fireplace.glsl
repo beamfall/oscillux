@@ -315,24 +315,25 @@ vec3 fpShade(vec3 h, vec3 rd, int id, float t, float power, float lamp) {
 vec2 fpSheet(vec2 p, float seed, float t, float tall, float wide) {
     if (p.y < -0.05 || p.y > tall * 1.7) return vec2(0.0);
     float y = max(p.y, 0.0);
-    float rise = 2.1 * sqrt(y + 0.035) - t * 0.92;
-    float sway = (vnoise(vec2(p.x * 1.6 + seed, rise * 1.15)) - 0.5) * 0.36
-               + (vnoise(vec2(p.x * 4.5 - seed, rise * 2.5 + 7.0)) - 0.5) * 0.13;
+    float rise = 2.1 * sqrt(y + 0.035) - t * 0.74;
+    float sway = (vnoise(vec2(p.x * 1.6 + seed, rise * 0.69)) - 0.5) * 0.36
+               + (vnoise(vec2(p.x * 4.5 - seed, rise * 1.50 + 7.0)) - 0.5) * 0.13;
     float x = p.x + sway * smoothstep(0.0, 0.55, y);
     // The tongues lean in towards the middle as the draught gathers them.
     x *= 1.0 + 0.55 * y / tall;
     float reach = tall * (0.42 + 1.05 * vnoise(vec2(x * 3.3 + seed * 1.7, t * 0.42 + seed)));
     reach *= exp(-sq(x / wide) * sq(x / wide) * 2.2);
     reach *= smoothstep(1.0, 0.72, abs(p.x) / wide);      // no tongue starts beyond the logs
-    float n = vnoise(vec2(x * 7.5 + seed, rise * 2.3)) * 0.62 + vnoise(vec2(x * 16.0 - seed, rise * 4.4 + 3.0)) * 0.27
-            + vnoise(vec2(x * 33.0 + seed, rise * 7.0)) * 0.11;
+    float n = vnoise(vec2(x * 7.5 + seed, rise * 1.38)) * 0.696 + vnoise(vec2(x * 16.0 - seed, rise * 2.64 + 3.0)) * 0.216
+            + vnoise(vec2(x * 33.0 + seed, rise * 4.20)) * 0.088;
     float k = y / max(reach, 0.02);
-    float body = 1.05 - k * 0.95 + (n - 0.5) * (0.65 + 1.25 * saturate(k));
+    float body = 1.05 - k * 0.95 + (n - 0.5) * 0.7 * (0.65 + 1.25 * saturate(k));
+    body -= 0.9 * sq(saturate(y / 0.80));          // the tips thin out before the lintel
     float edge = smoothstep(0.26, 0.66, body) * smoothstep(0.05, 0.22, reach);
     // A sheet of flame is thin: brightest at its folded edges and hollow in the middle.
-    float fold = 1.0 - abs(2.0 * vnoise(vec2(x * 10.0 + seed * 2.0, rise * 2.0 + 11.0)) - 1.0);
-    float dens = edge * (0.22 + 0.78 * fold * fold) * smoothstep(-0.05, 0.10, p.y);
-    float heat = saturate(body * 0.75 + 0.20) * (0.44 + 0.70 * fold * fold) * (1.0 + 0.30 * saturate(1.0 - 1.4 * k)) - 0.20 * smoothstep(0.5, 1.1, k);
+    float fold = 1.0 - abs(2.0 * vnoise(vec2(x * 10.0 + seed * 2.0, rise * 1.20 + 11.0)) - 1.0);
+    float dens = edge * (0.30 + 0.70 * fold * fold) * smoothstep(-0.05, 0.10, p.y);
+    float heat = saturate(body * 0.75 + 0.20) * (0.47 + 0.63 * fold * fold) * (1.0 + 0.30 * saturate(1.0 - 1.4 * k)) - 0.20 * smoothstep(0.5, 1.1, k);
     return vec2(dens * (0.35 + 0.65 * smoothstep(0.0, 0.16, y)), heat);
 }
 
