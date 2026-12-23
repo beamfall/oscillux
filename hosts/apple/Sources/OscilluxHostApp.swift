@@ -16,6 +16,9 @@
 // on macOS, -capture <path>
 // with -frames (write the window, visuals and UI together, to a PNG after the last
 // frame and quit; it needs no display or screen recording).
+// -hdr auto|off|<headroom> is the light above SDR white (shaders/hdr/): auto, the default, follows
+// the display's own headroom, and is off under -capture; a number fixes it (a -capture then logs
+// the peak it read back, its PNG clips at SDR white).
 // The audio menu also takes the microphone (Microphone.swift); on macOS a .zip, .cdg or audio
 // file dropped on the window opens as the web host's drop does.
 import AVFoundation
@@ -66,8 +69,18 @@ final class HostModel: ObservableObject {
     /// Incremented on every audio/mic/close request so stale async completions are ignored.
     private var audioLoadGen = 0
 
+    enum HDRMode { case auto, off, fixed(Double) }
+    let hdr: HDRMode
+
     init() {
         let defaults = UserDefaults.standard
+        let high = defaults.string(forKey: "hdr")
+        if let n = high.flatMap(Double.init), n.isFinite, n > 1 {
+            hdr = .fixed(n)
+        } else {
+            let capturing = defaults.string(forKey: "capture") != nil
+            hdr = high == nil && capturing || (high != nil && high != "auto") ? .off : .auto
+        }
         stopAt = defaults.object(forKey: "frames") == nil ? .max : defaults.integer(forKey: "frames")
         #if os(macOS)
         capturePath = stopAt == .max ? nil : defaults.string(forKey: "capture")
@@ -270,11 +283,28 @@ final class HostModel: ObservableObject {
         }
     }
 
+    /// Logs the largest channel of an RGBA16F frame, in units of SDR white, and how much is above it.
+    private func logPeak(_ pixels: Data) {
+        var peak: Float = 0
+        var above = 0
+        #if arch(arm64)
+        pixels.withUnsafeBytes { raw in
+            let v = raw.bindMemory(to: Float16.self)
+            for i in stride(from: 0, to: v.count, by: 4) {
+                let m = Float(max(v[i], v[i + 1], v[i + 2]))
+                peak = max(peak, m)
+                if m > 1 { above += 1 }
+            }
+        }
+        NSLog("capture: hdr peak %.3fx SDR white, %.3f%% of pixels above it", peak, 100 * Double(above) / Double(max(1, pixels.count / 8)))
+        #endif
+    }
+
     #if os(macOS)
     /// Writes the window as it shows to capturePath, then quits. The visuals are the present
-    /// pass's last frame (BGRA8, from Renderer); AppKit cannot draw a Metal layer, so the view
+    /// pass's last frame (BGRA8, or linear RGBA16F in HDR, from Renderer); AppKit cannot draw a Metal layer, so the view
     /// hierarchy is drawn in process with the Metal view hidden and laid over that frame.
-    func capture(bgra: Data, width: Int, height: Int, metal: NSView) {
+    func capture(pixels: Data, float: Bool, width: Int, height: Int, metal: NSView) {
         defer { NSApp.terminate(nil) }
         guard let path = capturePath, let content = metal.window?.contentView else { return NSLog("capture: no window") }
         let bounds = content.bounds
@@ -283,10 +313,13 @@ final class HostModel: ObservableObject {
         if let ui { content.cacheDisplay(in: bounds, to: ui) }
         metal.isHidden = false
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        let order = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        guard let ui, let uiImage = ui.cgImage, let provider = CGDataProvider(data: bgra as CFData),
-              let frame = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                  bytesPerRow: width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: order),
+        let order = float
+            ? CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+            : CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        if float { logPeak(pixels) }
+        guard let ui, let uiImage = ui.cgImage, let provider = CGDataProvider(data: pixels as CFData),
+              let frame = CGImage(width: width, height: height, bitsPerComponent: float ? 16 : 8, bitsPerPixel: float ? 64 : 32,
+                                  bytesPerRow: width * (float ? 8 : 4), space: float ? CGColorSpace(name: CGColorSpace.extendedLinearSRGB)! : space, bitmapInfo: CGBitmapInfo(rawValue: order),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent),
               let ctx = CGContext(data: nil, width: ui.pixelsWide, height: ui.pixelsHigh, bitsPerComponent: 8,
                                   bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
@@ -517,9 +550,34 @@ struct MetalView: UIViewRepresentable {
 }
 #endif
 
+/// Whether the view draws HDR: when a display that shows it is there as the view is made, or on
+/// request. The renderer asks for the headroom itself every frame, so a window on an SDR display
+/// shows the SDR picture.
+private func wantsHDR(_ model: HostModel) -> Bool {
+    switch model.hdr {
+    case .off: return false
+    case .fixed: return true
+    case .auto:
+        #if os(macOS)
+        return NSScreen.screens.contains { $0.maximumPotentialExtendedDynamicRangeColorComponentValue > 1 }
+        #else
+        return UIScreen.main.potentialEDRHeadroom > 1
+        #endif
+    }
+}
+
 private func makeView(_ model: HostModel, _ holder: RendererHolder) -> MTKView {
     let view = MTKView()
-    view.colorPixelFormat = .bgra8Unorm
+    let high = wantsHDR(model)
+    view.colorPixelFormat = high ? .rgba16Float : .bgra8Unorm
+    if high, let layer = view.layer as? CAMetalLayer {
+        layer.wantsExtendedDynamicRangeContent = true
+        #if os(macOS)
+        view.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+        #else
+        layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+        #endif
+    }
     view.preferredFramesPerSecond = 60
     view.framebufferOnly = true
     if let size = model.fixedSize {
