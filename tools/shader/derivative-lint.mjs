@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// `node tools/shader/derivative-lint.mjs` (CORE-4169): rejects implicit derivatives (fwidth, dFdx,
-// dFdy and variants, implicit-LOD texture*/IMG/PREV, and functions that reach one) under
-// fragment-varying control flow in shaders/library.glsl and shaders/originals/visuals/*.glsl.
+// `node tools/shader/derivative-lint.mjs` (CORE-4169, CORE-5080): rejects implicit derivatives
+// (fwidth, dFdx, dFdy and variants, implicit-LOD texture*/IMG/PREV, and functions that reach one)
+// under fragment-varying control flow in shaders/library.glsl, shaders/originals/common.glsl,
+// shaders/originals/visuals/*.glsl, shaders/originals/transitions/*.glsl, and un-overridden
+// shipped catalog visuals in shaders/manifest.json.
 // Exits 2 on a hit not in conformance/shaders/derivative-lint.json or on a stale exemption.
 //
 // Uniform: literals, consts, #defines, VisualUniforms values, u_* names, locals with a uniform
@@ -282,10 +284,28 @@ function main() {
     known.set(`${e.id}:${e.line}`, e);
   }
   const library = readFileSync(join(ROOT, 'shaders', 'library.glsl'), 'utf8');
-  const dir = join(ROOT, 'shaders', 'originals', 'visuals');
-  const files = [['library', 'shaders/library.glsl', library, ''],
-    ...readdirSync(dir).filter(n => n.endsWith('.glsl')).sort()
-      .map(n => [n.slice(0, -5), `shaders/originals/visuals/${n}`, readFileSync(join(dir, n), 'utf8'), library])];
+  const common = readFileSync(join(ROOT, 'shaders', 'originals', 'common.glsl'), 'utf8');
+  const originalsDir = join(ROOT, 'shaders', 'originals', 'visuals');
+  const transitionsDir = join(ROOT, 'shaders', 'originals', 'transitions');
+  const catalogManifest = JSON.parse(readFileSync(join(ROOT, 'shaders', 'manifest.json'), 'utf8'));
+  const originalsManifest = JSON.parse(readFileSync(join(ROOT, 'shaders', 'originals', 'manifest.json'), 'utf8'));
+  const overriddenIds = new Set(originalsManifest.visuals.filter(v => v.overrides).map(v => v.id));
+  const seenCatalogBodies = new Set();
+  const catalogFiles = [];
+  for (const v of catalogManifest.visuals) {
+    if (overriddenIds.has(v.id) || seenCatalogBodies.has(v.body)) continue;
+    seenCatalogBodies.add(v.body);
+    catalogFiles.push([v.id, `shaders/${v.body}`, readFileSync(join(ROOT, 'shaders', v.body), 'utf8'), library]);
+  }
+  const files = [
+    ['library', 'shaders/library.glsl', library, ''],
+    ['common', 'shaders/originals/common.glsl', common, library],
+    ...readdirSync(originalsDir).filter(n => n.endsWith('.glsl')).sort()
+      .map(n => [n.slice(0, -5), `shaders/originals/visuals/${n}`, readFileSync(join(originalsDir, n), 'utf8'), library]),
+    ...readdirSync(transitionsDir).filter(n => n.endsWith('.glsl')).sort()
+      .map(n => [`transition-${n.slice(0, -5)}`, `shaders/originals/transitions/${n}`, readFileSync(join(transitionsDir, n), 'utf8'), `${library}\n${common}`]),
+    ...catalogFiles,
+  ];
   const matched = new Set();
   const failures = [];
   for (const [id, rel, src, lib] of files) {

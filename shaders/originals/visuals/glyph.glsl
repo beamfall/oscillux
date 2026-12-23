@@ -296,8 +296,12 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float fp = tp * pxa / max(-rd.z, 0.15);
             float lathe = 1.0 + 0.3 * sin(pr * 140.0) * saturate(1.5 - fp * 60.0);
             float pa = atan2_(pp.y, pp.x) / 6.2831853 + 0.5;
-            float tick = aaLineCyclic(pa * 96.0, 0.06) * aaLine(pr - 2.9, 0.08);
-            float ring = aaLine(pr - 3.25, 0.006) + aaLine(pr - 2.75, 0.004);
+            float wPa = max(fp * 96.0 / (6.2831853 * max(pr, 1e-4)), 1e-5);
+            float wPr = max(fp, 1e-5);
+            float tick = (1.0 - smoothstep(0.06, 0.06 + wPa, abs(fract(pa * 96.0) - 0.5)))
+                       * (1.0 - smoothstep(0.08, 0.08 + wPr, abs(pr - 2.9)));
+            float ring = (1.0 - smoothstep(0.006, 0.006 + wPr, abs(pr - 3.25)))
+                       + (1.0 - smoothstep(0.004, 0.004 + wPr, abs(pr - 2.75)));
             vec3 pool = warm * exp(-pr * 1.2) + deep * 0.25;
             col += pool * fillPow * irr * 0.3 * lathe;
             // glossy streak: the core's reflection smeared along the grooves
@@ -369,7 +373,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             col *= mix(0.3, 1.0, saturate((pos.z + 0.07) / 0.25));
         } else if (m < 1.5) {
             // crown: engraved glowing channel along its face
-            float groove = aaLine(pr - GY_ROUT + 0.02, 0.01) * step(0.15, pos.z);
+            float wGroove = max(t * pxa, 1e-5);
+            float groove = (1.0 - smoothstep(0.01, 0.01 + wGroove, abs(pr - GY_ROUT + 0.02))) * step(0.15, pos.z);
             col += gySat(gyPal(P, 0.72 + inHue * 0.5), 1.2) * groove * (1.6 + 0.1 * lv + 0.45 * u.beat);
         } else if (m < 2.5) {
             // halo: a dark band with a thin emissive line that runs round it

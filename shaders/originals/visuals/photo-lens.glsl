@@ -31,7 +31,7 @@ vec3 plPalStill(float t, VisualUniforms u) {
 vec2 plMirror(vec2 x) { return 1.0 - abs(1.0 - mod(x, 2.0)); }
 
 vec3 plPhoto(vec2 s, VisualUniforms u) {
-    return max(IMG(photoCover(clamp(s, 0.0, 1.0), u.resolution, IMGSIZE)).rgb, vec3(0.0));
+    return max(IMG_BASE(photoCover(clamp(s, 0.0, 1.0), u.resolution, IMGSIZE)).rgb, vec3(0.0));
 }
 
 // cyclic blend of four palette samples read once per pixel (each palette

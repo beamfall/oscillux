@@ -140,11 +140,11 @@ vec3 pglScreen(vec2 q, vec2 disp, VisualUniforms u, float ia, int taps) {
     iuv.y = 0.5 + (iuv.y - 0.5) * (ia / sa);
     vec3 c;
     if (taps > 1) {
-        c.r = IMG(clamp(iuv + disp, vec2(0.001), vec2(0.999))).r;
-        c.g = IMG(clamp(iuv, vec2(0.001), vec2(0.999))).g;
-        c.b = IMG(clamp(iuv - disp, vec2(0.001), vec2(0.999))).b;
+        c.r = IMG_BASE(clamp(iuv + disp, vec2(0.001), vec2(0.999))).r;
+        c.g = IMG_BASE(clamp(iuv, vec2(0.001), vec2(0.999))).g;
+        c.b = IMG_BASE(clamp(iuv - disp, vec2(0.001), vec2(0.999))).b;
     } else {
-        c = IMG(clamp(iuv, vec2(0.001), vec2(0.999))).rgb;
+        c = IMG_BASE(clamp(iuv, vec2(0.001), vec2(0.999))).rgb;
     }
     c = max(c, vec3(0.0));
     c = c * c * (0.7 + 0.6 * c);   // stored values to linear light, with a touch more contrast

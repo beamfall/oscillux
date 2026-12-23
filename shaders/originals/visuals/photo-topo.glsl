@@ -100,7 +100,7 @@ float ptHeight(vec2 xz, float amp, float imgA) {
 vec3 ptSky(vec3 rd, vec3 sun, vec3 zenC, vec3 loC, vec3 hiC, vec3 hzC) {
     float az = atan2_(rd.x, max(rd.z, 0.05));
     vec2 s = vec2(0.5 + az * 0.55, clamp(0.52 - rd.y * 1.5, 0.0, 1.0));
-    vec3 ph = max(IMG(ptMirror(s)).rgb, vec3(0.0));
+    vec3 ph = max(IMG_BASE(ptMirror(s)).rgb, vec3(0.0));
     ph = max(mix(vec3(luma(ph)), ph, 1.3), vec3(0.0));
     ph = ph * ph * 0.95;
     float h = saturate(rd.y);

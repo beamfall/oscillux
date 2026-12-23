@@ -72,7 +72,7 @@ void mtCrop(vec2 cell, out vec2 span, out vec2 off, VisualUniforms u) {
 vec3 mtPrintAvg(vec2 cell, VisualUniforms u) {
     vec2 span, off;
     mtCrop(cell, span, off, u);
-    vec3 c = IMG(clamp(off + 0.5 * span, vec2(0.001), vec2(0.999))).rgb;
+    vec3 c = IMG_BASE(clamp(off + 0.5 * span, vec2(0.001), vec2(0.999))).rgb;
     c = max(c, vec3(0.0));
     return c * c + 0.02;
 }
@@ -151,7 +151,7 @@ vec3 mtWall(vec3 pos, float w, float t, vec4 lk, float detail,
     if (cheap) {
         photo = avg;
     } else {
-        vec3 ph0 = max(IMG(iuv).rgb, vec3(0.0));
+        vec3 ph0 = max(IMG_BASE(iuv).rgb, vec3(0.0));
         photo = mix(ph0 * ph0, avg, far * mix(0.85, 1.0, 1.0 - detail));
     }
     // develop: far prints are palette duotones, near ones their true colour

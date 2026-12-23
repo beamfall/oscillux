@@ -169,7 +169,24 @@ vec3 visual(vec2 uv, VisualUniforms u) {
 `), ['4:fwidth']);
 });
 
-test('the real catalog passes with the exemption list', () => {
+test('transition helper in common.glsl calling derivative under varying flow is flagged', () => {
+  const lib = 'float aaLine(float d, float w) { return 1.0 - smoothstep(0.0, fwidth(d), d - w); }';
+  const common = 'float trEdge(float d) { return aaLine(d, 0.02); }';
+  const trSrc = `
+vec3 transition(vec2 uv, float p, VisualUniforms u) {
+    if (uv.x > p) return vec3(trEdge(uv.x - p));
+    return vec3(0.0);
+}
+`;
+  const hits = lintSource(trSrc, `${lib}\n${common}`);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].line, 3);
+  assert.equal(hits[0].call, 'trEdge');
+  assert.match(hits[0].condition, /uv\.x > p/);
+});
+
+test('the real catalog passes with zero exemptions', () => {
   const res = spawnSync(process.execPath, [LINT_CLI], { encoding: 'utf8' });
   assert.equal(res.status, 0, `expected exit 0, got ${res.status}\nstdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
+  assert.match(res.stdout, /0 known exemptions/);
 });

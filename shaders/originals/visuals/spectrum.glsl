@@ -292,7 +292,11 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
 
         }
         // faint seams in the floor plates
-        float seam = max(aaLineCyclic(pf.x, 0.01), aaLineCyclic(pf.z * 0.5, 0.01)) * exp(-tF * 0.08);
+        float fpF = tF * pix / max(-rd.y, 0.08);
+        float wFx = max(fpF, 1e-5);
+        float wFz = max(0.5 * fpF, 1e-5);
+        float seam = max(1.0 - smoothstep(0.01, 0.01 + wFx, abs(fract(pf.x) - 0.5)),
+                         1.0 - smoothstep(0.01, 0.01 + wFz, abs(fract(pf.z * 0.5) - 0.5))) * exp(-tF * 0.08);
         fcol += spPalSteadyFog(0.5, u) * seam * 0.03;
         float fogF = exp(-tF * 0.035);
         col += T * fcol * fogF;

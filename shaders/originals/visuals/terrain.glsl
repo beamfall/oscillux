@@ -258,7 +258,9 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             col = (trPalSteady(0.97, u) * 0.05 * (0.4 + 2.0 * fres) + trPalSteady(0.5, u) * sh * (0.02 + 0.25 * fres)) * ao;
             col += ember * glow * lip * (0.02 + 0.5 * g * g);
             // contour lines at fixed heights, lit where the sheet has passed
-            float cont = aaLineCyclic(pos.y * 2.0, 0.05) * (1.0 - smoothstep(12.0, 45.0, t));
+            float wCont = max(t * pix * 2.0, 1e-5);
+            float cont = (1.0 - smoothstep(0.05, 0.05 + wCont, abs(fract(pos.y * 2.0) - 0.5)))
+                       * (1.0 - smoothstep(12.0, 45.0, t));
             col += glow * sAmp * (leadCol * lead + scanCol * (halo + trail * (0.03 + cont * 0.9)));
             // a cool level meter pours down each face from its hot top with the
             // band level, cut into segments by fine strata seams, and a bright
@@ -266,7 +268,8 @@ vec3 osBody(vec2 uv, VisualUniforms u) {
             float lv = smoothstep(0.04, 0.75, sc);
             float fill = 0.15 + 0.9 * lv * lv;
             float inMeter = 1.0 - smoothstep(fill - 0.03, fill, below);
-            float seam = aaLineCyclic(pos.y * 4.0, 0.12);
+            float wSeam = max(t * pix * 4.0, 1e-5);
+            float seam = 1.0 - smoothstep(0.12, 0.12 + wSeam, abs(fract(pos.y * 4.0) - 0.5));
             float line = exp(-abs(below - fill) * 9.0);
             vec3 mc = mix(cool, trPalSteady(0.74, u), saturate(below / fill));
             col += mc * glow * (inMeter * (1.0 - seam) * (0.015 + 0.1 * lv * lv) * ao + line * (0.04 + 0.25 * lv * lv) * nf);
