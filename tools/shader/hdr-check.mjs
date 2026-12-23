@@ -101,16 +101,15 @@ function hdrPage({ vertex, programs, cases, H, grid, blocks, sizes }) {
     return s;
   };
   const vs = compile(gl.VERTEX_SHADER, vertex.replace('vec4(aPos, 0.0, 1.0)', 'vec4(aPos.x, -aPos.y, 0.0, 1.0)'));
-  const units = { uA: 0, uB: 1, uH: 2, uL: 3, uBloom: 4, uShown: 0, uPresent: 1, uHighlight: 2 };
-  const prog = Object.fromEntries(Object.entries(programs).map(([name, { source, block }]) => {
+  const units = { uA: 0, uB: 1, uH: 2, uL: 3, uBloom: 4 };
+  const prog = Object.fromEntries(Object.entries(programs).map(([name, { source, block, textures }]) => {
     const p = gl.createProgram();
     gl.attachShader(p, vs); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, source)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`${name}: ${gl.getProgramInfoLog(p)}`);
     gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, block), 0);
     gl.useProgram(p);
     for (const [n, unit] of Object.entries(units)) { const l = gl.getUniformLocation(p, n); if (l) gl.uniform1i(l, unit); }
-    const held = gl.getUniformLocation(p, 'uCells'), demand = gl.getUniformLocation(p, 'uDemand');
-    if (held) gl.uniform1i(held, demand ? 1 : 3);
+    textures?.forEach((n, i) => gl.uniform1i(gl.getUniformLocation(p, n), i));
     return [name, p];
   }));
   const texture = (internal, w, h, format, type, data = null) => {
@@ -211,7 +210,7 @@ const programs = {
     [`sdr${name}`, { source: presentGLSL300({ layer }), block: 'PresentBlock' }],
     [`hdr${name}`, { source: presentGLSL300({ layer, hdr: true }), block: 'PresentBlock' }],
   ])),
-  ...Object.fromEntries(HDR_PASSES.map(p => [p.name, { source: hdrGLSL300(p), block: 'HdrBlock' }])),
+  ...Object.fromEntries(HDR_PASSES.map(p => [p.name, { source: hdrGLSL300(p), block: 'HdrBlock', textures: p.textures }])),
 };
 
 const { chromium } = await import('playwright');

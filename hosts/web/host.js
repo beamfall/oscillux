@@ -33,7 +33,9 @@ import { looksLikeZip, openKaraokeZip, ZIP_LIMITS } from './karaoke-zip.js';
 import { paletteTour, VIVID_SATURATION, VIVID_VIBRANCE } from '../../tools/shader/palette-tour.mjs';
 import { Governor } from '../../tools/shader/governor.mjs';
 import { defaultPreset, evaluateModulations } from '../../tools/shader/preset.mjs';
-import { hdrBlock, HDR_BLOCKS, HDR_GRID, presentPostFromVisual, presentTrailDecay } from '../../tools/shader/present-post.mjs';
+import {
+  hdrBlock, HDR_BLOCKS, HDR_GRID, HDR_TEXTURES, presentPostFromVisual, presentTrailDecay,
+} from '../../tools/shader/present-post.mjs';
 import { TransitionDirector, QUANTISE_NONE, QUANTISE_BEAT, QUANTISE_BAR, STATE_BLENDING, STATE_DONE } from './transition.js';
 import { DEFAULT_CONFIG, packOverlay, trackOverlay } from './overlay.js';
 
@@ -144,8 +146,7 @@ function start(bundle, audio) {
       hdr = {
         present: presentProgram(vsFbo, bundle.hdr.present.web),
         presentCdg: presentCdg && presentProgram(vsFbo, bundle.hdr.presentCdg.web, true),
-        demand: hdrProgram(vsFbo, bundle.hdr.demand.web), cells: hdrProgram(vsFbo, bundle.hdr.cells.web),
-        compose: hdrProgram(vs, bundle.hdr.compose.web),
+        demand: hdrProgram(vsFbo, 'demand'), cells: hdrProgram(vsFbo, 'cells'), compose: hdrProgram(vs, 'compose'),
       };
       hdrUbo = gl.createBuffer();
       gl.bindBuffer(gl.UNIFORM_BUFFER, hdrUbo);
@@ -744,11 +745,11 @@ function start(bundle, audio) {
     return { w: W, h: H, color, hist, hdr: { highlight, demand: target(...HDR_DEMAND), cells } };
   }
 
-  function hdrProgram(v, source) {
-    const p = link(v, compile(gl.FRAGMENT_SHADER, source));
+  function hdrProgram(v, pass) {
+    const p = link(v, compile(gl.FRAGMENT_SHADER, bundle.hdr[pass].web));
     gl.useProgram(p);
     gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, 'HdrBlock'), 0);
-    ['uShown', 'uPresent', 'uHighlight', 'uCells'].forEach((name, i) => gl.uniform1i(gl.getUniformLocation(p, name), i));
+    HDR_TEXTURES[pass].forEach((name, i) => gl.uniform1i(gl.getUniformLocation(p, name), i));
     return p;
   }
 

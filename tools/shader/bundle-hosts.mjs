@@ -20,7 +20,7 @@
 // unique across the manifests. `present` is the shared present pass (present.mjs) for
 // both hosts, and `presentCdg` the same pass with the CD+G lyric layer (cdg-layer.mjs).
 // `hdr` carries what an HDR surface adds: both present passes with their highlight output, and
-// the `cells` and `compose` passes (hdr.mjs).
+// the `demand`, `cells` and `compose` passes (hdr.mjs).
 // Every visual gets its `type` and `intensity` from the categories file
 // (categories.mjs), and `types` and `intensities` carry their ordered labels.
 // `collections` carries the curated visual collections (collections.mjs); every

@@ -15,17 +15,19 @@ import { fileURLToPath } from 'node:url';
 import { assertShaderToolchain, compileGLSLToSPV, PINNED_GLSLANG, PINNED_SPIRV_CROSS_STAMP, run, withTempDir } from './glsl2msl.mjs';
 import { presentGLSL300, presentMSL } from './present.mjs';
 import { cdgPresentLayer } from './cdg-layer.mjs';
+import { HDR_TEXTURES } from './present-post.mjs';
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shaders', 'hdr');
 export const HDR_BLOCK_SIZE = 16;
 
-/** Pass order, target size ('demand' is HDR_GRID times HDR_BLOCKS, 'cells' HDR_GRID) and textures. uShown is the limiter's output (the
- * present pass's on a host without the limiter), uPresent the present pass's colour, uHighlight
- * its colour 2, uDemand the demand target and uCells the cells target: the last frame's in cells, this frame's in compose. */
+/** Pass order, target size ('demand' is HDR_GRID times HDR_BLOCKS, 'cells' HDR_GRID) and textures.
+ * uShown is the limiter's output (the present pass's on a host without the limiter), uPresent the
+ * present pass's colour, uHighlight its colour 2, uDemand the demand target and uCells the cells
+ * target: the last frame's in cells, this frame's in compose. */
 export const HDR_PASSES = Object.freeze([
-  { name: 'demand', size: 'demand', textures: ['uShown', 'uPresent', 'uHighlight'] },
-  { name: 'cells', size: 'cells', textures: ['uDemand', 'uCells'] },
-  { name: 'compose', size: 'frame', textures: ['uShown', 'uPresent', 'uHighlight', 'uCells'] },
+  { name: 'demand', size: 'demand', textures: HDR_TEXTURES.demand },
+  { name: 'cells', size: 'cells', textures: HDR_TEXTURES.cells },
+  { name: 'compose', size: 'frame', textures: HDR_TEXTURES.compose },
 ]);
 export const hdrFunction = pass => `oscillux_hdr_${pass.name}`;
 

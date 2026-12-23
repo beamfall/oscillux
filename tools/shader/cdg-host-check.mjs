@@ -18,6 +18,10 @@
 // 160 ms, as on Bluetooth output, and each frame's lyric time must trail the song's write
 // position by exactly that. An MP3+G .zip of karaoke-blue and that song (built here, with
 // AppleDouble entries beside them), dropped and given by ?karaoke=, opens both, keyed auto.
+// In HDR (?hdr=4, with a stand-in for the WebGPU sink, which headless Chromium lacks) with
+// lyrics loaded, each HDR pass must sample the targets it is meant to: cells the demand just
+// drawn and the last frame's cells, compose this frame's cells. The lyrics share a texture unit
+// with compose, so a pass left on the wrong unit reads them instead.
 // With --screenshot it writes the canvas over the lyric screen
 // to DIR. Exits 1 when a check fails.
 import { chromium } from 'playwright';
@@ -67,6 +71,7 @@ try {
   report.drop = await dropCheck();
   report.karaoke = [await karaokeCheck('drop'), await karaokeCheck('url')];
   report.canvas = await canvasCheck();
+  report.hdr = await hdrCheck();
   if (opts.screenshot) await screenshot(opts.screenshot);
   if (opts.json) writeFileSync(opts.json, JSON.stringify(report, null, 1) + '\n');
 } finally {
@@ -79,7 +84,7 @@ function fail(message) {
   failed = true;
 }
 
-async function hostPage(params, viewport = { width: 320, height: 180 }) {
+async function hostPage(params, viewport = { width: 320, height: 180 }, prepare = null) {
   const page = await browser.newPage({ viewport });
   page.errors = [];
   page.on('console', m => { if (m.type() === 'error') page.errors.push(m.text().slice(0, 400)); });
@@ -94,6 +99,7 @@ async function hostPage(params, viewport = { width: 320, height: 180 }) {
       return route.fulfill({ status: 404 });
     }
   });
+  await prepare?.(page);
   // requestAnimationFrame at a fixed rate in presentation time
   await page.addInitScript(() => {
     const queue = [];
@@ -337,6 +343,52 @@ async function canvasCheck() {
   if (share < 0.01) fail(`canvas: the lyrics change ${(share * 100).toFixed(2)}% of the canvas`);
   console.log(`canvas at step ${b.steps}: lyrics change ${(share * 100).toFixed(1)}% of the pixels`);
   return { steps: b.steps, changedShare: share };
+}
+
+// The textures the HDR passes sample, by the target each earlier pass drew into.
+async function hdrCheck() {
+  const page = await hostPage({ visual: 'fireplace', size: '160x90', quality: '3', trace: '', hdr: '4', cdg: '../../conformance/cdg/lyrics.cdg' }, undefined, async page => {
+    await page.route('**/hosts/web/hdr-sink.js', route => route.fulfill({ status: 200, contentType: 'text/javascript',
+      body: 'export class HdrSink { static async create() { return new HdrSink(); } lost = false; setFloat() {} show() {} }' }));
+    await page.addInitScript(() => {
+      const P = WebGL2RenderingContext.prototype, seen = window.__hdr = { demand: 0, cells: 0, compose: 0, wrong: [] };
+      let demand = null, cells = null;
+      const sampled = (gl, p, name) => {
+        const active = gl.getParameter(gl.ACTIVE_TEXTURE);
+        gl.activeTexture(gl.TEXTURE0 + gl.getUniform(p, gl.getUniformLocation(p, name)));
+        const t = gl.getParameter(gl.TEXTURE_BINDING_2D);
+        gl.activeTexture(active);
+        return t;
+      };
+      const draw = P.drawArrays;
+      P.drawArrays = function (...args) {
+        const p = this.getParameter(this.CURRENT_PROGRAM), has = n => this.getUniformLocation(p, n) !== null;
+        const target = () => this.getFramebufferAttachmentParameter(this.FRAMEBUFFER, this.COLOR_ATTACHMENT0, this.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+        const want = (pass, name, t) => { if (t && sampled(this, p, name) !== t) seen.wrong.push(`${pass} ${name}`); };
+        if (has('uDemand')) {
+          want('cells', 'uDemand', demand); want('cells', 'uCells', cells);
+          cells = target(); seen.cells++;
+        } else if (has('uCells')) {
+          want('compose', 'uCells', cells); seen.compose++;
+        } else if (has('uHighlight')) {
+          demand = target(); seen.demand++;
+        }
+        return draw.apply(this, args);
+      };
+    });
+  });
+  try {
+    await page.evaluate(hz => window.__tick(30, hz), HZ);
+    const out = await page.evaluate(() => ({ ...window.__hdr, lyrics: window.__oscilluxCdg.loaded }));
+    if (!out.lyrics) fail('hdr: the lyrics did not load');
+    if (out.cells < 30 || out.demand !== out.cells || out.compose !== out.cells) fail(`hdr: drew ${out.demand} demand, ${out.cells} cells and ${out.compose} compose passes`);
+    if (out.wrong.length) fail(`hdr: wrong texture sampled ${out.wrong.length} times: ${[...new Set(out.wrong)].join(', ')}`);
+    if (page.errors.length) fail(`hdr: page errors: ${page.errors.join(' | ')}`);
+    console.log(`hdr with lyrics: ${out.cells} frames, ${out.wrong.length} wrong textures`);
+    return out;
+  } finally {
+    await page.close();
+  }
 }
 
 async function screenshot(dir) {

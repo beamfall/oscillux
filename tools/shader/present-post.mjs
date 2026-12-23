@@ -35,6 +35,13 @@ export const HDR_MAX_HEADROOM = 16;
 export const HDR_GRID = Object.freeze([32, 18]);
 /** Blocks of the demand target per part and axis. */
 export const HDR_BLOCKS = 12;
+/** The textures of each HDR pass, in unit order. The lists differ: uCells is unit 1 in cells and
+ * unit 3 in compose. */
+export const HDR_TEXTURES = Object.freeze({
+  demand: ['uShown', 'uPresent', 'uHighlight'],
+  cells: ['uDemand', 'uCells'],
+  compose: ['uShown', 'uPresent', 'uHighlight', 'uCells'],
+});
 
 /**
  * The 16-byte HdrBlock (shaders/hdr/): headroom as given to presentPost, seconds since the last
