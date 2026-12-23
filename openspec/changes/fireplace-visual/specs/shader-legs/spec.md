@@ -40,3 +40,13 @@ SHA-256, holding the release, the rev, the licence and every release-set visual 
 - **THEN** each `catalog.json` visual has the id, name, tier, input, overlay, calm, blurb and
   imageCapable of the matching catalog entry, in `catalogOrder`, and an overridden visual's shader
   file is the one the lab renders for that id
+
+### Requirement: Safety data matches measurement
+
+`limiter-red-audit.mjs --release --check-safety` SHALL fail any visual whose measured flashes or
+red flashes a second, or field luminance delta, exceed its declared `safety`.
+
+#### Scenario: Reference set within its data
+
+- **WHEN** `make visual-safety-check` runs
+- **THEN** each of the 65 release-set visuals measures within its declared `safety`

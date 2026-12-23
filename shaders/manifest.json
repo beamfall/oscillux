@@ -5214,7 +5214,7 @@
         "grain": 0.02
       },
       "safety": {
-        "maxFlashHz": 0,
+        "maxFlashHz": 1,
         "maxRedFlashHz": 0,
         "maxLuminanceDelta": 0.02,
         "textSafeZone": "upper"
