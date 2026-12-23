@@ -5,11 +5,11 @@
 
 ### Requirement: Red chromaticity transitions
 
-Every pixel SHALL keep a box of the saturated codes since its last definite red fall and one of the
-far codes since its last definite rise. A changed colour SHALL count down when the saturated box may
-hold a code over a possible step away, and a changed saturated one up when the far box may. A fire
-SHALL clear a box only if definite from codes it owes, else clip it to cells within 3285 codes of
-the colour per axis. Black and near-black pixels (luma code below UV_LUMA_FLOOR) SHALL change nothing. A fire SHALL set the pixel's red direction.
+Each pixel SHALL box saturated codes since its last definite red fall and far codes since its
+last definite rise. A changed colour SHALL count down if the saturated box may hold a code over
+a possible step away, and a changed saturated colour up if the far box may. A fire SHALL set red
+direction and clear a box only if definite from owed codes, else clip it within 3285 codes of the
+colour per axis. Luma codes below `UV_LUMA_FLOOR` SHALL leave chromaticity state unchanged.
 
 #### Scenario: Black keeps the boxes
 
