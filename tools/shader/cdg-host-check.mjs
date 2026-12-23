@@ -18,6 +18,11 @@
 // 160 ms, as on Bluetooth output, and each frame's lyric time must trail the song's write
 // position by exactly that. An MP3+G .zip of karaoke-blue and that song (built here, with
 // AppleDouble entries beside them), dropped and given by ?karaoke=, opens both, keyed auto.
+// Across a canvas resize, in SDR and in HDR (?hdr=4, with a stand-in for the WebGPU sink, which
+// headless Chromium lacks), with and without lyrics, each pass must sample the textures it is
+// meant to: present the lyric layer, and the visual's frame for its bloom; cells the demand just
+// drawn and the last frame's cells; compose this frame's cells. The passes share texture units,
+// so a pass on the wrong unit, or a target made after the binds, reads something else.
 // With --screenshot it writes the canvas over the lyric screen
 // to DIR. Exits 1 when a check fails.
 import { chromium } from 'playwright';
@@ -67,6 +72,8 @@ try {
   report.drop = await dropCheck();
   report.karaoke = [await karaokeCheck('drop'), await karaokeCheck('url')];
   report.canvas = await canvasCheck();
+  report.passes = [];
+  for (const run of [{ hdr: true, lyrics: true }, { hdr: true, lyrics: false }, { hdr: false, lyrics: true }]) report.passes.push(await passCheck(run));
   if (opts.screenshot) await screenshot(opts.screenshot);
   if (opts.json) writeFileSync(opts.json, JSON.stringify(report, null, 1) + '\n');
 } finally {
@@ -79,7 +86,7 @@ function fail(message) {
   failed = true;
 }
 
-async function hostPage(params, viewport = { width: 320, height: 180 }) {
+async function hostPage(params, viewport = { width: 320, height: 180 }, prepare = null) {
   const page = await browser.newPage({ viewport });
   page.errors = [];
   page.on('console', m => { if (m.type() === 'error') page.errors.push(m.text().slice(0, 400)); });
@@ -94,6 +101,7 @@ async function hostPage(params, viewport = { width: 320, height: 180 }) {
       return route.fulfill({ status: 404 });
     }
   });
+  await prepare?.(page);
   // requestAnimationFrame at a fixed rate in presentation time
   await page.addInitScript(() => {
     const queue = [];
@@ -337,6 +345,66 @@ async function canvasCheck() {
   if (share < 0.01) fail(`canvas: the lyrics change ${(share * 100).toFixed(2)}% of the canvas`);
   console.log(`canvas at step ${b.steps}: lyrics change ${(share * 100).toFixed(1)}% of the pixels`);
   return { steps: b.steps, changedShare: share };
+}
+
+// The textures the present and HDR passes sample, against the lyric layer and the target each
+// earlier pass drew into, before and after a resize.
+async function passCheck({ hdr, lyrics }) {
+  const name = `${hdr ? 'hdr' : 'sdr'} ${lyrics ? 'with' : 'without'} lyrics`;
+  const params = { visual: 'fireplace', quality: '3', trace: '', ...(hdr && { hdr: '4' }), ...(lyrics && { cdg: '../../conformance/cdg/lyrics.cdg' }) };
+  const page = await hostPage(params, { width: 160, height: 90 }, async page => {
+    await page.route('**/hosts/web/hdr-sink.js', route => route.fulfill({ status: 200, contentType: 'text/javascript',
+      body: 'export class HdrSink { static async create() { return new HdrSink(); } lost = false; setFloat() {} show() {} }' }));
+    await page.addInitScript(() => {
+      const P = WebGL2RenderingContext.prototype, seen = window.__passes = { present: 0, demand: 0, cells: 0, compose: 0, wrong: [] };
+      let demand = null, cells = null, size = '';
+      seen.sizes = 0;
+      const sampled = (gl, p, name) => {
+        const active = gl.getParameter(gl.ACTIVE_TEXTURE);
+        gl.activeTexture(gl.TEXTURE0 + gl.getUniform(p, gl.getUniformLocation(p, name)));
+        const t = gl.getParameter(gl.TEXTURE_BINDING_2D);
+        gl.activeTexture(active);
+        return t;
+      };
+      const draw = P.drawArrays;
+      P.drawArrays = function (...args) {
+        const p = this.getParameter(this.CURRENT_PROGRAM), has = n => this.getUniformLocation(p, n) !== null;
+        const target = () => this.getFramebufferAttachmentParameter(this.FRAMEBUFFER, this.COLOR_ATTACHMENT0, this.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+        const want = (pass, name, t) => { if (t && sampled(this, p, name) !== t) seen.wrong.push(`${pass} ${name}`); };
+        if (has('uBloom')) {
+          want('present', 'uBloom', sampled(this, p, 'uA'));
+          if (has('uL')) want('present', 'uL', window.__oscilluxCdg?.texture);
+          const now = `${this.canvas.width}x${this.canvas.height}`;
+          if (now !== size) { size = now; cells = null; seen.sizes++; }
+          seen.present++;
+        } else if (has('uDemand')) {
+          want('cells', 'uDemand', demand); want('cells', 'uCells', cells);
+          cells = target(); seen.cells++;
+        } else if (has('uCells')) {
+          want('compose', 'uCells', cells); seen.compose++;
+        } else if (has('uHighlight')) {
+          demand = target(); seen.demand++;
+        }
+        return draw.apply(this, args);
+      };
+    });
+  });
+  try {
+    await page.evaluate(hz => window.__tick(15, hz), HZ);
+    await page.setViewportSize({ width: 200, height: 120 });
+    await page.evaluate(hz => window.__tick(15, hz), HZ);
+    const out = await page.evaluate(() => ({ ...window.__passes, loaded: !!window.__oscilluxCdg?.loaded }));
+    if (out.loaded !== lyrics) fail(`${name}: lyrics loaded: ${out.loaded}`);
+    if (out.present < 30 || out.sizes < 2) fail(`${name}: drew ${out.present} present passes at ${out.sizes} sizes`);
+    const frames = hdr ? out.present : 0;
+    if (out.demand !== frames || out.cells !== frames || out.compose !== frames) fail(`${name}: drew ${out.demand} demand, ${out.cells} cells and ${out.compose} compose passes for ${out.present} frames`);
+    if (out.wrong.length) fail(`${name}: wrong texture sampled ${out.wrong.length} times: ${[...new Set(out.wrong)].join(', ')}`);
+    if (page.errors.length) fail(`${name}: page errors: ${page.errors.join(' | ')}`);
+    console.log(`${name}: ${out.present} frames at ${out.sizes} sizes, ${out.wrong.length} wrong textures`);
+    return out;
+  } finally {
+    await page.close();
+  }
 }
 
 async function screenshot(dir) {

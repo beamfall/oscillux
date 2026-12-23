@@ -135,11 +135,12 @@ flash rates are in [0, 30], the luminance delta in [0, 1], and `textSafeZone` is
 vertical, horizontal, and diagonal axes) is checked separately by `tools/shader/limiter-pattern.mjs`
 and `conformance/limiter/pattern/` and reported via `limiter-red-audit.mjs` (`--max-pattern-frames`). The optional top-level
 `catalogOrder` lists every visual id once, in the order a catalog shows them; without it the
-order is the manifest's. The reference set carries the fields for all 63 visuals: the 61
+order is the manifest's. The reference set carries the fields for all 65 visuals: the 61
 imported ones in the order of the imported catalog (its `catalog.json`, then
 `catalog.parts/*.json` by file name), Disco Floor (CORE-3263), whose catalog body is its
-original with the `common.glsl` helpers it calls copied ahead, and Cover Drift (CORE-3286). The
-fields do not change any emitted shader byte.
+original with the `common.glsl` helpers it calls copied ahead, Cover Drift (CORE-3286), and Fireplace and Festive
+Fireplace (OSC-0062), two entries that share one body and differ in the default of their
+Decorations param. The fields do not change any emitted shader byte.
 
 `tools/shader/import-visuals.mjs` generates the controls of the imported visuals from the
 catalog labels and the bodies (`tools/shader/param-controls.mjs`): a label's slug is the id,
@@ -358,6 +359,25 @@ every host, and Metal. Each leg must be at most 1 code from the model, with a hu
 degrees on codes, a banding step of at most 0.1 codes and runs of at most 32 px. Off macOS the Metal
 leg prints a skip; hosted CI passes `--no-webgl` because it installs no Playwright. `make present-v2-gpu`
 adds timing at 1920x1080 and writes contact sheets to `out/present-v2`.
+
+### HDR output
+
+The visuals and the present pass work in linear light above 1, and the tone map folds it into SDR.
+A host with an HDR display compiles the present pass with `{ hdr: true }`: colour 2 then holds the
+luminance that went above SDR white, and `post1.z` is the display's headroom (its brightest value,
+with SDR white at 1). After the limiter, the three passes in `shaders/hdr/` add that light back into a
+float target. Its [README](../shaders/hdr/README.md) has the pass order, the bindings and the
+bounds. Without the option the pass has the same outputs and result as before.
+
+`make hdr-check` (in `make gate`) runs `test-hdr.mjs` on the model, compiles the passes with
+`hdr.mjs --check`, then runs `hdr-check.mjs`, which draws them on WebGL2 and compares every target
+with `hdr-model.mjs`. It reads float targets back, so it needs no HDR display and says nothing
+about how one looks.
+
+`make hdr-sink-check` (not in `make gate`: it needs a real GPU, and skips without one) runs the web
+host and compares its WebGPU canvas with the WebGL frame it was copied from, also after a resize, a
+return to SDR, and a lost WebGL context or WebGPU device. It also makes that copy fail, and checks
+that the host falls back to SDR.
 
 ## Commands
 

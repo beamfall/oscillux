@@ -56,6 +56,16 @@ struct VisualBundle: Decodable {
     /// The present pass with the CD+G lyric layer (tools/shader/cdg-layer.mjs), used on screen
     /// while lyrics are loaded.
     let presentCdg: Present?
+    /// The passes of HDR output (tools/shader/hdr.mjs): the present passes that also write the
+    /// highlight, and the three that add it up, bound it and add it to the presented frame.
+    struct HDR: Decodable {
+        let present: Present
+        let presentCdg: Present
+        let demand: Present
+        let cells: Present
+        let compose: Present
+    }
+    let hdr: HDR?
 
     static func load() throws -> VisualBundle {
         guard let url = Bundle.main.url(forResource: "visuals", withExtension: "json") else {
@@ -95,6 +105,15 @@ vertex OscilluxVertexOut oscillux_vertex(uint vid [[vertex_id]]) {
 // history: the previous presented frame, display-linear, that it damps against.
 // Texture 4 is the bloom level, read only when post0.x > 0. Colour 1 writes the
 // next history.
+//
+// With HDR output (shaders/hdr/) post1.z is the display's headroom, the present pass writes an
+// 8-bit texture and, to colour 2, the light the tone map took away; the demand pass adds that up,
+// the cells pass bounds how fast each part of it brightens and compose adds it to the frame in the
+// RGBA16F drawable, extended linear sRGB with 1 as SDR white. This host has no flash limiter, so the presented
+// frame stands in for the limiter's output.
+private let hdrMaxHeadroom = 16.0
+private let hdrGrid = (width: 32, height: 18)
+private let hdrBlocks = 12
 private let presentHead = 16
 private let overlaySize = 320
 private let presentPost = presentHead + overlaySize
@@ -143,6 +162,22 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let present: MTLRenderPipelineState
     /// The present pass into an RGBA16F target, to bake a blend in progress.
     private let presentHDR: MTLRenderPipelineState
+    /// HDR output, when the view's drawable is RGBA16F: its passes and its targets.
+    private struct HDROutput {
+        let present: MTLRenderPipelineState
+        let presentCdg: MTLRenderPipelineState?
+        let demand: MTLRenderPipelineState
+        let cells: MTLRenderPipelineState
+        let compose: MTLRenderPipelineState
+        var shown: MTLTexture?
+        var highlight: MTLTexture?
+        var light: MTLTexture?
+        /// The cell state read and the one written this frame; alpha 0 is no history.
+        var state: [MTLTexture] = []
+    }
+    private var hdr: HDROutput?
+    private var headroom: Float = 0
+    private var presentSeconds: Float = 0
     /// The present block, and the history targets at the drawable size: the
     /// one read and the one written this frame.
     private var presentBlock = [UInt8](repeating: 0, count: presentBlockSize)
@@ -257,6 +292,17 @@ final class Renderer: NSObject, MTKViewDelegate {
         sampler = device.makeSamplerState(descriptor: s)!
         image = Renderer.standInImage(device)
         order = Renderer.shuffled((model.bundle?.transitions ?? []).map(\.id))
+        if view.colorPixelFormat == .rgba16Float {
+            guard let passes = bundle.hdr else { throw HostError("the visual bundle has no HDR passes; run make host-bundle") }
+            var lyric: MTLRenderPipelineState?
+            do { lyric = try Renderer.makeHDRPresent(device, passes.presentCdg) } catch {
+                NSLog("hdr: the lyric pass did not build, lyrics stay hidden (\(error))")
+            }
+            hdr = HDROutput(present: try Renderer.makeHDRPresent(device, passes.present), presentCdg: lyric,
+                            demand: try Renderer.makePipeline(device, passes.demand.metal, passes.demand.metalFunction),
+                            cells: try Renderer.makePipeline(device, passes.cells.metal, passes.cells.metalFunction),
+                            compose: try Renderer.makePipeline(device, passes.compose.metal, passes.compose.metalFunction))
+        }
         // a lyric pass that does not build leaves the lyrics hidden, not the host down
         if let lyric = bundle.presentCdg {
             do {
@@ -382,20 +428,31 @@ final class Renderer: NSObject, MTKViewDelegate {
             if history.first?.width != dw || history.first?.height != dh {
                 // a new history starts empty (alpha 0): nothing is damped against another size
                 history = (0..<2).map { _ in makeTarget(dw, dh) }
-                for t in history {
-                    let clear = MTLRenderPassDescriptor()
-                    clear.colorAttachments[0].texture = t
-                    clear.colorAttachments[0].loadAction = .clear
-                    clear.colorAttachments[0].storeAction = .store
-                    clear.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-                    command.makeRenderCommandEncoder(descriptor: clear)?.endEncoding()
+                for t in history { clear(command, t) }
+                if hdr != nil {
+                    hdr!.shown = makeTarget(dw, dh, .bgra8Unorm)
+                    hdr!.highlight = makeTarget(dw, dh, .r16Float)
+                    hdr!.light = makeTarget(hdrGrid.width * hdrBlocks, hdrGrid.height * hdrBlocks)
+                    hdr!.state = (0..<2).map { _ in makeTarget(hdrGrid.width, hdrGrid.height) }
+                    for t in hdr!.state { clear(command, t) }
                 }
             }
             packOverlay(dw, dh, now)
-            pass.colorAttachments[1].texture = history[1]
-            pass.colorAttachments[1].loadAction = .dontCare
-            pass.colorAttachments[1].storeAction = .store
-            composite(command.makeRenderCommandEncoder(descriptor: pass)!, tone: true)
+            headroom = hdr == nil || model.overlay.reducedMotion ? 0 : Float(min(displayHeadroom(view), hdrMaxHeadroom))
+            let onto = hdr == nil ? pass : MTLRenderPassDescriptor()
+            if let hdr {
+                onto.colorAttachments[0].texture = hdr.shown
+                onto.colorAttachments[0].loadAction = .dontCare
+                onto.colorAttachments[0].storeAction = .store
+                onto.colorAttachments[2].texture = hdr.highlight
+                onto.colorAttachments[2].loadAction = .dontCare
+                onto.colorAttachments[2].storeAction = .store
+            }
+            onto.colorAttachments[1].texture = history[1]
+            onto.colorAttachments[1].loadAction = .dontCare
+            onto.colorAttachments[1].storeAction = .store
+            composite(command.makeRenderCommandEncoder(descriptor: onto)!, tone: true)
+            if hdr != nil { composeHDR(command, pass) }
             history.swapAt(0, 1)
             if let drawable = target.drawable { command.present(drawable) }
             #if os(macOS)
@@ -659,7 +716,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// Copies the capture texture to shared memory in the frame's command buffer, and hands it
     /// to HostModel.capture on the main thread once the frame completes.
     private func readBack(_ command: MTLCommandBuffer, _ texture: MTLTexture, _ view: MTKView) {
-        let w = texture.width, h = texture.height, row = w * 4
+        let w = texture.width, h = texture.height, row = w * (texture.pixelFormat == .rgba16Float ? 8 : 4)
         guard let buffer = device.makeBuffer(length: row * h, options: .storageModeShared),
               let blit = command.makeBlitCommandEncoder() else { return NSLog("capture: no read-back buffer") }
         blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
@@ -668,7 +725,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         blit.endEncoding()
         command.addCompletedHandler { [model] _ in
             let data = Data(bytes: buffer.contents(), count: row * h)
-            DispatchQueue.main.async { model.capture(bgra: data, width: w, height: h, metal: view) }
+            DispatchQueue.main.async { model.capture(pixels: data, float: row == w * 8, width: w, height: h, metal: view) }
         }
     }
     #endif
@@ -690,11 +747,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         let rawVignette = post?.vignette ?? 0
         let vignette = rawVignette.isFinite ? min(max(rawVignette, 0), 1) : 0
         putPresent(presentPost, 0, chroma, grain, 1)
-        putPresent(presentPost + 16, Float(presentFrame % 16_777_216), vignette, 0, 0)
+        putPresent(presentPost + 16, Float(presentFrame % 16_777_216), vignette, tone ? headroom : 0, 0)
         presentFrame &+= 1
-        enc.setRenderPipelineState(tone ? present : presentHDR)
+        enc.setRenderPipelineState(tone ? (hdr?.present ?? present) : presentHDR)
         // on screen with lyrics loaded, the lyric pass; the bake stays free of the layer
-        if tone, model.lyrics != nil, let presentCdg, let lyrics, let layerSampler, let size = history.first {
+        if tone, model.lyrics != nil, let presentCdg = hdr == nil ? presentCdg : hdr?.presentCdg, let lyrics, let layerSampler, let size = history.first {
             enc.setRenderPipelineState(presentCdg)
             layerBlock[0] = Float(size.width)
             layerBlock[1] = Float(size.height)
@@ -713,12 +770,62 @@ final class Renderer: NSObject, MTKViewDelegate {
         enc.endEncoding()
     }
 
+    /// The HDR passes (shaders/hdr/): demand and cells, then compose into the drawable's pass.
+    private func composeHDR(_ command: MTLCommandBuffer, _ pass: MTLRenderPassDescriptor) {
+        guard let hdr, let shown = hdr.shown, let highlight = hdr.highlight, let light = hdr.light else { return }
+        let onto = { (texture: MTLTexture) in
+            let target = MTLRenderPassDescriptor()
+            target.colorAttachments[0].texture = texture
+            target.colorAttachments[0].loadAction = .dontCare
+            target.colorAttachments[0].storeAction = .store
+            return target
+        }
+        // HdrBlock: headroom, seconds since the last frame, linear output
+        let block: [Float] = [headroom, presentSeconds, 0, 0]
+        let passes: [(MTLRenderPassDescriptor, MTLRenderPipelineState, [MTLTexture])] = [
+            (onto(light), hdr.demand, [shown, shown, highlight]),
+            (onto(hdr.state[1]), hdr.cells, [light, hdr.state[0]]),
+            (pass, hdr.compose, [shown, shown, highlight, hdr.state[1]]),
+        ]
+        for (target, pipeline, textures) in passes {
+            guard let enc = command.makeRenderCommandEncoder(descriptor: target) else { return }
+            enc.setRenderPipelineState(pipeline)
+            block.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0) }
+            for (i, t) in textures.enumerated() { enc.setFragmentTexture(t, index: i) }
+            enc.setFragmentSamplerState(sampler, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            enc.endEncoding()
+        }
+        self.hdr?.state.swapAt(0, 1)
+    }
+
+    /// How far above SDR white the view's display goes now: it changes with the display's
+    /// brightness, and with the display the window is on.
+    private func displayHeadroom(_ view: MTKView) -> Double {
+        if case .fixed(let headroom) = model.hdr { return headroom }
+        #if os(macOS)
+        return Double(view.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1)
+        #else
+        return Double(view.window?.screen.currentEDRHeadroom ?? 1)
+        #endif
+    }
+
+    private func clear(_ command: MTLCommandBuffer, _ texture: MTLTexture) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        command.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+    }
+
     /// Packs the OverlayUniforms after present0 for a w×h drawable presented at
     /// now: the tracked regions and the reduce-motion preference through
     /// oscillux_overlay_pack.
     private func packOverlay(_ w: Int, _ h: Int, _ now: CFTimeInterval) {
         let interval = lastPresent.map { min(max((now - $0) * 1000, 1e-3), 1000) } ?? 1000 / 60
         lastPresent = now
+        presentSeconds = Float(interval / 1000)
         let state = model.overlay
         var cfg = overlayConfig()
         cfg.viewport_width = Double(w)
@@ -777,8 +884,23 @@ final class Renderer: NSObject, MTKViewDelegate {
         return try device.makeRenderPipelineState(descriptor: desc)
     }
 
-    private func makeTarget(_ w: Int, _ h: Int) -> MTLTexture {
-        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: w, height: h, mipmapped: false)
+    /// An HDR present pass: the 8-bit frame, the next history and the highlight.
+    private static func makeHDRPresent(_ device: MTLDevice, _ pass: VisualBundle.Present) throws -> MTLRenderPipelineState {
+        let library = try device.makeLibrary(source: pass.metal + vertexSource, options: nil)
+        let desc = MTLRenderPipelineDescriptor()
+        desc.vertexFunction = library.makeFunction(name: "oscillux_vertex")
+        guard let fragment = library.makeFunction(name: pass.metalFunction) else {
+            throw HostError("no Metal function \(pass.metalFunction)")
+        }
+        desc.fragmentFunction = fragment
+        for (i, format) in [MTLPixelFormat.bgra8Unorm, .rgba16Float, .r16Float].enumerated() {
+            desc.colorAttachments[i].pixelFormat = format
+        }
+        return try device.makeRenderPipelineState(descriptor: desc)
+    }
+
+    private func makeTarget(_ w: Int, _ h: Int, _ format: MTLPixelFormat = .rgba16Float) -> MTLTexture {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: false)
         desc.usage = [.renderTarget, .shaderRead]
         desc.storageMode = .private
         return device.makeTexture(descriptor: desc)!

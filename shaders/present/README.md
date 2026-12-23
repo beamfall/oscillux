@@ -18,6 +18,8 @@ Each frame, after the visual has drawn its scene in linear light:
    (TPDF) or text-region rounding onto the output grid.
 4. **Limiter** (`shaders/limiter/`): six passes on the RGBA8 sRGB output, measured linearized.
    It is last, so grain and dither are inside what it measures.
+5. **HDR** (`shaders/hdr/`), only on a host with an HDR display: three passes that add the present
+   pass's highlight (its `OSCILLUX_PRESENT_HDR` option, colour 2) to the limiter's output.
 
 ## Bindings
 

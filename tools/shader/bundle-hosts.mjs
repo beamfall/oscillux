@@ -19,6 +19,8 @@
 // `transitions`, with their GLSL ES 3.00 and Metal sources; their ids must be
 // unique across the manifests. `present` is the shared present pass (present.mjs) for
 // both hosts, and `presentCdg` the same pass with the CD+G lyric layer (cdg-layer.mjs).
+// `hdr` carries what an HDR surface adds: both present passes with their highlight output, and
+// the `demand`, `cells` and `compose` passes (hdr.mjs).
 // Every visual gets its `type` and `intensity` from the categories file
 // (categories.mjs), and `types` and `intensities` carry their ordered labels.
 // `collections` carries the curated visual collections (collections.mjs); every
@@ -31,6 +33,7 @@ import { COLLECTIONS_PATH, checkCollections, loadCollections } from './collectio
 import { assertShaderToolchain, mslEntryPoint } from './glsl2msl.mjs';
 import { loadManifest, mergeVisualSets, transitionEntryId } from './manifest.mjs';
 import { cdgPresentLayer } from './cdg-layer.mjs';
+import { HDR_PASSES, hdrFunction, hdrGLSL300, hdrMSL } from './hdr.mjs';
 import { PRESENT_FUNCTION, presentGLSL300, presentMSL } from './present.mjs';
 import { VERTEX_300 } from './wrap.mjs';
 
@@ -104,9 +107,16 @@ mkdirSync(out, { recursive: true });
 const present = { web: presentGLSL300(), metal: presentMSL(), metalFunction: PRESENT_FUNCTION };
 const layer = cdgPresentLayer();
 const presentCdg = { web: presentGLSL300({ layer }), metal: presentMSL({ layer }), metalFunction: PRESENT_FUNCTION };
+const hdrPresent = options => ({
+  web: presentGLSL300({ ...options, hdr: true }), metal: presentMSL({ ...options, hdr: true }), metalFunction: PRESENT_FUNCTION,
+});
+const hdr = {
+  present: hdrPresent({}), presentCdg: hdrPresent({ layer }),
+  ...Object.fromEntries(HDR_PASSES.map(p => [p.name, { web: hdrGLSL300(p), metal: hdrMSL(p), metalFunction: hdrFunction(p) }])),
+};
 writeFileSync(join(out, 'visuals.json'),
   JSON.stringify({
     vertex: VERTEX_300, visuals, types: categories.types, intensities: categories.intensities,
-    collections, transitions, present, presentCdg,
+    collections, transitions, present, presentCdg, hdr,
   }) + '\n');
 console.log(`${visuals.length} visuals and ${transitions.length} transitions bundled to ${join(out, 'visuals.json')}`);

@@ -130,8 +130,10 @@ test('import-visuals leaves the locally owned library alone', () => {
 test('reference catalog wraps for every target and stays host data', () => {
   const m = loadManifest(CATALOG);
   const want = declarations(loadSchema());
-  assert.equal(m.visuals.length, 63);
-  const sources = ['library.glsl', ...m.visuals.map(v => `visuals/${v.id}.glsl`)]
+  assert.equal(m.visuals.length, 65);
+  // Two entries may share one body with different defaults, so read the paths the manifest names.
+  const bodies = new Set(JSON.parse(readFileSync(CATALOG, 'utf8')).visuals.map(v => v.body));
+  const sources = ['library.glsl', ...bodies]
     .map(name => [name, readFileSync(join(ROOT, 'shaders', name), 'utf8')]);
   for (const [name, text] of sources) {
     assert.ok(text.startsWith('// SPDX-License-Identifier: AGPL-3.0-only\n'), `${name}: SPDX header`);
@@ -143,13 +145,13 @@ test('reference catalog wraps for every target and stays host data', () => {
     assert.deepEqual(declared(m.wrapper.wrapGLSL300(v.body, v.imageInput), 'struct VisualUniforms'), want, v.id);
     assert.deepEqual(declared(m.wrapper.wrapGLSL450MSL(v.body, v.imageInput), 'uniform VisualUniformBlock'), want, v.id);
   }
-  assert.equal(emitManifest(m).size, 1 + 63 * 4);
+  assert.equal(emitManifest(m).size, 1 + 65 * 4);
   // Every reference visual carries its own post tuning (in range: loadManifest checks it).
   const raw = JSON.parse(readFileSync(CATALOG, 'utf8'));
   for (const v of raw.visuals) assert.deepEqual(Object.keys(v.post ?? {}), POST_KEYS, `${v.id}: post`);
   // Every reference visual carries the catalog fields the release legs' catalog.json lists.
   for (const v of m.visuals) assert.ok(v.catalog, `${v.id}: catalog fields`);
-  assert.equal(raw.catalogOrder.length, 63);
+  assert.equal(raw.catalogOrder.length, 65);
   const speechCalm = m.visuals.filter(v => v.catalog.speechCalm);
   assert.deepEqual(
     speechCalm.map(v => v.id),

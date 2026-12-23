@@ -53,6 +53,8 @@
     "starlit-haze": ["sky", "calm"],
 
     "bloom": ["light", "intense"],
+    "fireplace": ["light", "calm"],
+    "fireplace-festive": ["light", "calm"],
     "chrome": ["light", "lively"],
     "crystal": ["light", "lively"],
     "ember-glow": ["light", "calm"],
