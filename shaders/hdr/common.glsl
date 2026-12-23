@@ -5,10 +5,12 @@
 // tools/shader/hdr-model.mjs models them.
 //
 // The wrapper declares hu.hdr0 = (headroom, seconds since the last frame, encoding, 0) with
-// encoding 0 for extended linear sRGB and 1 for extended sRGB, and HDR_TEX and HDR_FETCH.
+// encoding 0 for extended linear sRGB and 1 for extended sRGB, and HDR_TEX, HDR_FETCH and
+// HDR_SIZE.
 
 const vec3 HDR_LUMA = vec3(0.2126, 0.7152, 0.0722);
 const ivec2 HDR_GRID = ivec2(32, 18);
+const int HDR_BLOCKS = 12;  // of the demand target, per part and axis; even
 
 float hdrLuma(vec3 c) { return dot(c, HDR_LUMA); }
 

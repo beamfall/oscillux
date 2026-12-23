@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // GPU check for HDR output (OSC-0061, openspec/changes/hdr-output/): draws the present pass with
-// its HDR option and both HDR passes (shaders/hdr/) through their GLSL ES 3.00 leg on WebGL2, in
+// its HDR option and the HDR passes (shaders/hdr/) through their GLSL ES 3.00 leg on WebGL2, in
 // the pinned Playwright Chromium, and compares every target with hdr-model.mjs. It also checks on
 // the drawn pixels that the option leaves the SDR picture as it was, that nothing passes the
 // headroom, that overlay regions, a host layer and saturated reds get no highlight, and that a
@@ -12,18 +12,21 @@
 // source in `hdr.mjs --check`; no display is needed, the targets are read back as floats.
 import { parseArgs } from 'node:util';
 import { DEFAULT_CONFIG, packOverlay } from '../../hosts/web/overlay.js';
-import { HDR_LIMITS, cellDemand, cellStep, composePixel, opposingPairs, presentHighlight } from './hdr-model.mjs';
+import { HDR_LIMITS, cellDemand, cellStep, composePixel, luminance, opposingPairs, partWeights, presentHighlight } from './hdr-model.mjs';
 import { HDR_BLOCK_SIZE, HDR_PASSES, hdrGLSL300 } from './hdr.mjs';
 import { srgbDecode } from './present-model.mjs';
-import { HDR_GRID, hdrBlock } from './present-post.mjs';
+import { HDR_BLOCKS, HDR_GRID, hdrBlock } from './present-post.mjs';
 import { PRESENT_HEAD, PRESENT_POST_OFFSET, presentBlockSize, presentGLSL300, presentPost } from './present.mjs';
 import { VERTEX_300 } from './wrap.mjs';
 
 const { values: opts } = parseArgs({ options: { gpu: { type: 'boolean', default: false } } });
-const W = 320, H = 180;
-// A light-text region without feather over the bright field, and a layer that repaints one strip.
+const H = 180;
+const wide = c => c.width ?? 320;
+// A light-text region without feather over the bright field, and layers that repaint one strip: in
+// grey, and in the white the scene under it already is, which only the layer's coverage shows.
 const REGION = { x: 0.1, y: 0.55, width: 0.3, height: 0.25, corner_radius: 0, feather: 0, strength: 1, mode: 1 };
-const LAYER = 'vec3 oscillux_present_layer(vec2 uv, vec3 c) { return uv.y > 0.8 ? vec3(0.2) : c; }';
+const LAYERS = Object.fromEntries(Object.entries({ Grey: 'vec3(0.2)', White: 'vec3(1.0)', Faint: 'mix(c, vec3(1.0), 0.02)' }).map(([name, paint]) =>
+  [name, `vec3 oscillux_present_layer(vec2 uv, vec3 c) { return uv.y > 0.8 ? ${paint} : c; }`]));
 
 // Top half: hues over exposure, 2^-3 to 2^6. Bottom half: a field far above white with a dark
 // gap, and a dim right-hand side.
@@ -38,6 +41,10 @@ const SCENES = {
   },
   spot: (u, v) => { const k = 30 * Math.exp(-((u - 0.3) ** 2 + (v - 0.4) ** 2) / 0.004); return [k + 0.02, 0.8 * k + 0.02, 0.5 * k + 0.02]; },
   field: () => [40, 34, 24],
+  // One-pixel lines 25 times brighter than the glow around them, on a frame of 1920 pixels, and the
+  // same lines moved: a pass that skips pixels misses one of the two.
+  lines: (u, v) => (v > 0.3 && v < 0.7 && Math.floor(u * 1920) % 20 === 0 ? [40, 33, 22] : [1.5, 1.3, 1]),
+  linesMoved: (u, v) => (v > 0.3 && v < 0.7 && Math.floor(u * 1920) % 20 === 12 ? [40, 33, 22] : [1.5, 1.3, 1]),
   dark: () => [0.01, 0.01, 0.01],
 };
 
@@ -45,32 +52,37 @@ const CASES = [
   ...[1, 2, 4, 8].map(headroom => ({ name: `headroom ${headroom}`, scene: 'mixed', headroom, frames: 30 })),
   { name: 'limiter holding', scene: 'spot', headroom: 4, frames: 40, dim: 0.7 },
   { name: 'text region', scene: 'mixed', headroom: 4, frames: 60, region: true },
-  { name: 'host layer', scene: 'mixed', headroom: 4, frames: 60, layer: true },
+  { name: 'host layer', scene: 'mixed', headroom: 4, frames: 60, layer: 'Grey' },
+  { name: 'white layer', scene: 'mixed', headroom: 4, frames: 60, layer: 'White' },
+  { name: 'white on white', scene: 'field', headroom: 4, frames: 60, layer: 'White' },
+  { name: 'faint layer', scene: 'mixed', headroom: 4, frames: 60, layer: 'Faint' },
   { name: 'bright field', scene: 'field', headroom: 8, frames: 60 },
   { name: 'strobe', scene: 'spot', headroom: 8, frames: 60, half: 1 },
+  { name: 'thin lines', scene: 'lines', headroom: 8, frames: 20, width: 1920 },
+  { name: 'moving lines', scene: 'lines', other: 'linesMoved', headroom: 8, frames: 20, half: 2, width: 1920 },
   { name: 'slow strobe', scene: 'spot', headroom: 8, frames: 60, half: 10 },
 ];
 
 const b64 = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
 const floats = s => { const b = Buffer.from(s, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 
-function presentBlock({ headroom, region }) {
+function presentBlock({ headroom, region, width }) {
   const f = new Float32Array(presentBlockSize() / 4);
   f.set([1, 1, 1, 0]);
-  packOverlay({ ...DEFAULT_CONFIG, viewport_width: W, viewport_height: H }, region ? [REGION] : [],
+  packOverlay({ ...DEFAULT_CONFIG, viewport_width: wide({ width }), viewport_height: H }, region ? [REGION] : [],
     new Uint8Array(f.buffer, PRESENT_HEAD, PRESENT_POST_OFFSET - PRESENT_HEAD));
   f.set(presentPost({ headroom, dither: 1, frame: 3 }), PRESENT_POST_OFFSET / 4);
   return f;
 }
 
-function sceneImage(scene) {
+function sceneImage(scene, W) {
   const f = new Float32Array(W * H * 4);
   for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) f.set([...scene((x + 0.5) / W, (y + 0.5) / H), 1], o);
   return f;
 }
 
 // Runs in the page. Every pass draws top row first, so a target's row y is vUV.y = (y + 0.5) / h.
-function hdrPage({ vertex, programs, scenes, cases, W, H, grid, sizes }) {
+function hdrPage({ vertex, programs, cases, H, grid, blocks, sizes }) {
   const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const out = a => {
     const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -89,7 +101,7 @@ function hdrPage({ vertex, programs, scenes, cases, W, H, grid, sizes }) {
     return s;
   };
   const vs = compile(gl.VERTEX_SHADER, vertex.replace('vec4(aPos, 0.0, 1.0)', 'vec4(aPos.x, -aPos.y, 0.0, 1.0)'));
-  const units = { uA: 0, uB: 1, uH: 2, uL: 3, uBloom: 4, uShown: 0, uPresent: 1, uHighlight: 2, uCells: 3 };
+  const units = { uA: 0, uB: 1, uH: 2, uL: 3, uBloom: 4, uShown: 0, uPresent: 1, uHighlight: 2 };
   const prog = Object.fromEntries(Object.entries(programs).map(([name, { source, block }]) => {
     const p = gl.createProgram();
     gl.attachShader(p, vs); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, source)); gl.linkProgram(p);
@@ -97,6 +109,8 @@ function hdrPage({ vertex, programs, scenes, cases, W, H, grid, sizes }) {
     gl.uniformBlockBinding(p, gl.getUniformBlockIndex(p, block), 0);
     gl.useProgram(p);
     for (const [n, unit] of Object.entries(units)) { const l = gl.getUniformLocation(p, n); if (l) gl.uniform1i(l, unit); }
+    const held = gl.getUniformLocation(p, 'uCells'), demand = gl.getUniformLocation(p, 'uDemand');
+    if (held) gl.uniform1i(held, demand ? 1 : 3);
     return [name, p];
   }));
   const texture = (internal, w, h, format, type, data = null) => {
@@ -142,13 +156,11 @@ function hdrPage({ vertex, programs, scenes, cases, W, H, grid, sizes }) {
     gl.viewport(0, 0, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
-  const input = Object.fromEntries(Object.entries(scenes).map(([k, s]) =>
-    [k, texture(gl.RGBA16F, W, H, gl.RGBA, gl.FLOAT, new Float32Array(bytes(s).buffer))]));
-  const none = target(W, H), hist = target(W, H);
   const results = cases.map(c => {
-    const block = bytes(c.presentBlock), hdr = bytes(c.hdrBlock), layer = c.layer ? 'Layer' : '';
-    const scene = name => {
-      const a = input[name], color = target(W, H, true), highlight = target(W, H), sdr = target(W, H, true);
+    const W = c.width, none = target(W, H), hist = target(W, H);
+    const block = bytes(c.presentBlock), hdr = bytes(c.hdrBlock), layer = c.layer ?? '';
+    const scene = image => {
+      const a = texture(gl.RGBA16F, W, H, gl.RGBA, gl.FLOAT, new Float32Array(bytes(image).buffer)), color = target(W, H, true), highlight = target(W, H), sdr = target(W, H, true);
       const f = framebuffer([color, hist, highlight]);
       draw(`hdr${layer}`, 'present', block, [a, a, none, none, a], f, W, H);
       const present = read(f, 0, W, H, true), fs = framebuffer([sdr, hist]);
@@ -159,16 +171,18 @@ function hdrPage({ vertex, programs, scenes, cases, W, H, grid, sizes }) {
         data: { present: out(present), shown: out(shown), sdr: out(read(fs, 0, W, H, true)), highlight: out(read(f, 2, W, H)) },
       };
     };
-    const lit = scene(c.scene), off = c.half ? scene('dark') : null;
+    const lit = scene(c.image), off = c.half ? scene(c.otherImage) : null;
     let cells = [0, 1].map(() => { const t = target(...grid); return { t, f: framebuffer([t]) }; });
     for (const { f } of cells) { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     const history = [];
     let composed;
+    const demand = target(...blocks), fd = framebuffer([demand]);
     const o = target(W, H), fo = framebuffer([o]);
     for (let i = 0; i < c.frames; i++) {
       const s = c.half && Math.floor(i / c.half) % 2 ? off : lit;
       const [last, next] = cells;
-      draw('cells', 'hdr', hdr, [s.shown, s.color, s.highlight, last.t], next.f, ...grid);
+      draw('demand', 'hdr', hdr, [s.shown, s.color, s.highlight], fd, ...blocks);
+      draw('cells', 'hdr', hdr, [demand, last.t], next.f, ...grid);
       history.push(out(read(next.f, 0, ...grid)));
       if (s === lit) {
         draw('compose', 'hdr', hdr, [s.shown, s.color, s.highlight, next.t], fo, W, H);
@@ -178,7 +192,7 @@ function hdrPage({ vertex, programs, scenes, cases, W, H, grid, sizes }) {
       cells = [next, last];
     }
     if (!composed.pixels) composed.pixels = out(read(fo, 0, W, H));
-    return { name: c.name, ...lit.data, history, composed };
+    return { name: c.name, ...lit.data, other: off?.data, history, composed };
   });
   const error = gl.getError();
   if (error) return { fatal: `GL error 0x${error.toString(16)}` };
@@ -187,13 +201,16 @@ function hdrPage({ vertex, programs, scenes, cases, W, H, grid, sizes }) {
 
 const SECONDS = 1 / 60;
 const cases = CASES.map(c => ({
-  dim: 1, ...c, presentBlock: b64(presentBlock(c)), hdrBlock: b64(hdrBlock({ headroom: c.headroom, seconds: SECONDS })),
+  dim: 1, ...c, width: wide(c), image: b64(sceneImage(SCENES[c.scene], wide(c))),
+  otherImage: c.half ? b64(sceneImage(SCENES[c.other ?? 'dark'], wide(c))) : null, presentBlock: b64(presentBlock(c)), hdrBlock: b64(hdrBlock({ headroom: c.headroom, seconds: SECONDS })),
 }));
 const programs = {
   sdr: { source: presentGLSL300(), block: 'PresentBlock' },
   hdr: { source: presentGLSL300({ hdr: true }), block: 'PresentBlock' },
-  sdrLayer: { source: presentGLSL300({ layer: LAYER }), block: 'PresentBlock' },
-  hdrLayer: { source: presentGLSL300({ layer: LAYER, hdr: true }), block: 'PresentBlock' },
+  ...Object.fromEntries(Object.entries(LAYERS).flatMap(([name, layer]) => [
+    [`sdr${name}`, { source: presentGLSL300({ layer }), block: 'PresentBlock' }],
+    [`hdr${name}`, { source: presentGLSL300({ layer, hdr: true }), block: 'PresentBlock' }],
+  ])),
   ...Object.fromEntries(HDR_PASSES.map(p => [p.name, { source: hdrGLSL300(p), block: 'HdrBlock' }])),
 };
 
@@ -205,8 +222,7 @@ let reply;
 try {
   const page = await browser.newPage();
   reply = await page.evaluate(hdrPage, {
-    vertex: VERTEX_300, programs, cases, W, H, grid: HDR_GRID,
-    scenes: Object.fromEntries(Object.entries(SCENES).map(([k, s]) => [k, b64(sceneImage(s))])),
+    vertex: VERTEX_300, programs, cases, H, grid: HDR_GRID, blocks: HDR_GRID.map(n => n * HDR_BLOCKS),
     sizes: { present: presentBlockSize(), hdr: HDR_BLOCK_SIZE },
   });
 } finally {
@@ -221,39 +237,42 @@ const failures = [];
 const check = (ok, message) => { if (!ok) failures.push(message); };
 // Half-float targets and the GPU's pow keep a composed channel within this of the model.
 const near = (a, b) => Math.abs(a - b) <= 0.004 + 0.01 * Math.abs(b);
-const inRegion = (x, y) => {
+const inRegion = (x, y, W) => {
   const u = (x + 0.5) / W, v = (y + 0.5) / H;
   return u > REGION.x && u < REGION.x + REGION.width && v > REGION.y && v < REGION.y + REGION.height;
 };
 
+// The frame the passes saw, for the model.
+function passFrame(data, W) {
+  const codes = s => { const b = Buffer.from(s, 'base64'); return Float64Array.from({ length: W * H * 3 }, (_, i) => b[Math.floor(i / 3) * 4 + i % 3] / 255); };
+  const e = floats(data.highlight);
+  return { w: W, h: H, shown: codes(data.shown), present: codes(data.present), highlight: Float64Array.from({ length: W * H }, (_, i) => e[i * 4]) };
+}
+
 console.log(`hdr-check on ${reply.renderer}`);
 for (const [n, r] of reply.results.entries()) {
-  const c = cases[n], scene = SCENES[c.scene];
-  const present = Buffer.from(r.present, 'base64'), shown = Buffer.from(r.shown, 'base64'), sdr = Buffer.from(r.sdr, 'base64');
-  const highlight = floats(r.highlight), out = floats(r.composed.pixels), history = r.history.map(floats);
+  const c = cases[n], scene = SCENES[c.scene], W = c.width;
+  const present = Buffer.from(r.present, 'base64'), sdr = Buffer.from(r.sdr, 'base64');
+  const frame = passFrame(r, W), out = floats(r.composed.pixels), history = r.history.map(floats);
   check(present.equals(sdr), `${c.name}: the HDR option changed the SDR picture`);
 
-  // The frame the passes saw, for the model.
-  const frame = { w: W, h: H, shown: new Float64Array(W * H * 3), present: new Float64Array(W * H * 3), highlight: new Float64Array(W * H) };
   let lit = 0, worstHighlight = 0;
   for (let i = 0; i < W * H; i++) {
-    for (let k = 0; k < 3; k++) { frame.shown[i * 3 + k] = shown[i * 4 + k] / 255; frame.present[i * 3 + k] = present[i * 4 + k] / 255; }
-    const e = highlight[i * 4], x = i % W, y = (i - x) / W, u = (x + 0.5) / W, v = (y + 0.5) / H;
-    frame.highlight[i] = e;
+    const e = frame.highlight[i], x = i % W, y = (i - x) / W, u = (x + 0.5) / W, v = (y + 0.5) / H;
     if (e > 0) lit++;
     // Region edges are dilated by three quarters of a pixel, so the model leaves out a border.
     const skip = (c.region && REGION.x - 0.01 < u && u < REGION.x + REGION.width + 0.01 && REGION.y - 0.01 < v && v < REGION.y + REGION.height + 0.01)
       || (c.layer && v > 0.8);
     const want = skip ? 0 : presentHighlight(scene(u, v), c.headroom);
     if (!skip) worstHighlight = Math.max(worstHighlight, Math.abs(e - want) / Math.max(want, 0.5));
-    if (c.region && inRegion(x, y)) check(e === 0, `${c.name}: highlight ${e} inside the region at ${x},${y}`);
+    if (c.region && inRegion(x, y, W)) check(e === 0, `${c.name}: highlight ${e} inside the region at ${x},${y}`);
     if (c.layer && v > 0.81) check(e === 0, `${c.name}: highlight ${e} under the layer at ${x},${y}`);
   }
   check(worstHighlight < 0.01, `${c.name}: highlight ${worstHighlight} from the model`);
   check(c.headroom > 1 ? lit > 0 : lit === 0, `${c.name}: ${lit} pixels with a highlight`);
 
   // The cells pass, every frame.
-  const on = cellDemand(frame, c.headroom), off = on.map(() => 0);
+  const on = cellDemand(frame, c.headroom), off = r.other ? cellDemand(passFrame(r.other, W), c.headroom) : null;
   let last = null, atCompose = null, worstCell = 0, worstRise = 0;
   history.forEach((h, i) => {
     last = cellStep(c.half && Math.floor(i / c.half) % 2 ? off : on, last, SECONDS);
@@ -271,10 +290,18 @@ for (const [n, r] of reply.results.entries()) {
   const mean = Array.from({ length: parts }, (_, j) => end[j * 4]).reduce((a, b) => a + b, 0) / parts;
   check(mean <= HDR_LIMITS.frameCap + 0.002, `${c.name}: mean highlight ${mean}`);
 
-  // The composed frame.
+  // The composed frame. What each part shows is summed from the pixels, not taken from the model.
   let top = 0, worstPixel = 0;
+  const drawn = new Float64Array(parts);
   for (let i = 0; i < W * H; i++) {
     const x = i % W, y = (i - x) / W;
+    if (frame.highlight[i] > 0) {
+      const light = luminance([0, 1, 2].map(k => out[i * 4 + k] - srgbDecode(frame.shown[i * 3 + k])));
+      // Parts overlap: each gave the pixel light by its weight times its scale.
+      const from = partWeights((x + 0.5) / W, (y + 0.5) / H).map(([p, weight]) => [p, weight * history[r.composed.frame][p * 4 + 2]]);
+      const all = from.reduce((sum, [, share]) => sum + share, 0);
+      if (all > 0) for (const [p, share] of from) drawn[p] += share / all * light * parts / (W * H);
+    }
     const want = composePixel(frame, atCompose, (x + 0.5) / W, (y + 0.5) / H, c.headroom);
     for (let k = 0; k < 3; k++) {
       const got = out[i * 4 + k];
@@ -284,8 +311,10 @@ for (const [n, r] of reply.results.entries()) {
     }
   }
   check(worstPixel === 0, `${c.name}: a pixel is ${worstPixel} from the model`);
+  const over = Math.max(...drawn.map((d, p) => d - history[r.composed.frame][p * 4]));
+  check(over < 0.002, `${c.name}: a part shows ${over} more light than it allows`);
   check(top <= c.headroom + 0.004 * c.headroom, `${c.name}: ${top} passes the headroom`);
-  console.log(`  ${c.name.padEnd(16)} highlight off by ${worstHighlight.toFixed(4)}, parts ${worstCell.toFixed(4)}; peak ${top.toFixed(2)}, mean highlight ${mean.toFixed(3)}, pairs ${pairs}`);
+  console.log(`  ${c.name.padEnd(16)} highlight off by ${worstHighlight.toFixed(4)}, parts ${worstCell.toFixed(4)}, drawn over ${over.toFixed(4)}; peak ${top.toFixed(2)}, mean highlight ${mean.toFixed(3)}, pairs ${pairs}`);
 }
 
 if (failures.length) {

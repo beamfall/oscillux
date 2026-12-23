@@ -365,7 +365,7 @@ adds timing at 1920x1080 and writes contact sheets to `out/present-v2`.
 The visuals and the present pass work in linear light above 1, and the tone map folds it into SDR.
 A host with an HDR display compiles the present pass with `{ hdr: true }`: colour 2 then holds the
 luminance that went above SDR white, and `post1.z` is the display's headroom (its brightest value,
-with SDR white at 1). After the limiter, the two passes in `shaders/hdr/` add that light back into a
+with SDR white at 1). After the limiter, the three passes in `shaders/hdr/` add that light back into a
 float target. Its [README](../shaders/hdr/README.md) has the pass order, the bindings and the
 bounds. Without the option the pass has the same outputs and result as before.
 

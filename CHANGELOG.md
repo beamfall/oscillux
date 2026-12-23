@@ -16,7 +16,7 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
   `fireplace-festive`, the same fire with fir, fairy lights and stockings. Both have Fire size, Room
   light and Decorations controls, and move on their own without music. The catalogue now has 65
   visuals, so hosts that pin the count must update it.
-- HDR output for hosts that ask for it. The present pass has an optional highlight output, and two
+- HDR output for hosts that ask for it. The present pass has an optional highlight output, and three
   passes after the flash limiter (`shaders/hdr/`) add it back in extended linear or extended sRGB,
   up to the display's headroom. The highlight fades with the limiter, brightens slowly, and is off
   over text, over saturated reds and under reduced motion. The web and Apple reference hosts use

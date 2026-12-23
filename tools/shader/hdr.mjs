@@ -7,7 +7,7 @@
 // block binding 0); its textures at textures 0.. in HDR_PASSES order; one linear, clamped sampler
 // at sampler 0; colour 0 is RGBA16F (rgba16Float).
 //
-//   node tools/shader/hdr.mjs --check   compiles both passes and the present pass's HDR option as
+//   node tools/shader/hdr.mjs --check   compiles the passes and the present pass's HDR option as
 //                                       GLSL ES 3.00 and as Metal, with the pinned toolchain on PATH
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -19,11 +19,12 @@ import { cdgPresentLayer } from './cdg-layer.mjs';
 const DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shaders', 'hdr');
 export const HDR_BLOCK_SIZE = 16;
 
-/** Pass order, target size ('cells' is HDR_GRID) and textures. uShown is the limiter's output (the
+/** Pass order, target size ('demand' is HDR_GRID times HDR_BLOCKS, 'cells' HDR_GRID) and textures. uShown is the limiter's output (the
  * present pass's on a host without the limiter), uPresent the present pass's colour, uHighlight
- * its colour 2 and uCells the cells target: the last frame's in cells, this frame's in compose. */
+ * its colour 2, uDemand the demand target and uCells the cells target: the last frame's in cells, this frame's in compose. */
 export const HDR_PASSES = Object.freeze([
-  { name: 'cells', size: 'cells', textures: ['uShown', 'uPresent', 'uHighlight', 'uCells'] },
+  { name: 'demand', size: 'demand', textures: ['uShown', 'uPresent', 'uHighlight'] },
+  { name: 'cells', size: 'cells', textures: ['uDemand', 'uCells'] },
   { name: 'compose', size: 'frame', textures: ['uShown', 'uPresent', 'uHighlight', 'uCells'] },
 ]);
 export const hdrFunction = pass => `oscillux_hdr_${pass.name}`;
@@ -41,6 +42,7 @@ in vec2 vUV;
 layout(location = 0) out vec4 oColor;
 #define HDR_TEX(t, uv) textureLod(t, uv, 0.0)
 #define HDR_FETCH(t, px) texelFetch(t, px, 0)
+#define HDR_SIZE(t) textureSize(t, 0)
 ${body(pass)}`;
 }
 
@@ -53,6 +55,7 @@ layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 oColor;
 #define HDR_TEX(t, uv) textureLod(sampler2D(t, uSamp), uv, 0.0)
 #define HDR_FETCH(t, px) texelFetch(sampler2D(t, uSamp), px, 0)
+#define HDR_SIZE(t) textureSize(sampler2D(t, uSamp), 0)
 ${body(pass)}`;
 }
 

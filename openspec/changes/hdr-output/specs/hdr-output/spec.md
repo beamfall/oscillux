@@ -43,12 +43,17 @@ luminance the present pass wrote.
 
 The highlight SHALL be split into 32 by 18 overlapping parts whose weights sum to 1 at every pixel.
 The mean highlight luminance of each part SHALL rise by at most 0.2 SDR white per second, at any
-frame rate, and MAY fall at any rate.
+frame rate, and MAY fall at any rate. The mean SHALL count every pixel of the composed frame.
 
 #### Scenario: A strobing highlight
 
 - **WHEN** a highlight switches between zero and full on alternate frames for one second
 - **THEN** no part completes more than two pairs of opposing changes of 0.1 SDR white or more
+
+#### Scenario: Thin moving lights
+
+- **WHEN** lights one pixel wide move across a frame with more pixels than the demand target
+- **THEN** the light summed from the composed pixels stays within what each part allows
 
 #### Scenario: First frame
 
@@ -66,10 +71,16 @@ The mean highlight luminance over the frame SHALL settle at or below 0.1 SDR whi
 
 ### Requirement: Text and saturated reds get no highlight
 
-The highlight SHALL be zero inside every overlay region and wherever the host layer changed the
-picture, and SHALL fade to zero before the red share `R / (R + G + B)` reaches 0.8.
+The highlight SHALL be zero inside every overlay region and wherever the host layer covers or
+changes the picture, whatever the layer's colour, and SHALL fade to zero before the red share
+`R / (R + G + B)` reaches 0.8.
 
 #### Scenario: Lyrics over a bright scene
 
 - **WHEN** a light-text region covers part of a scene far above SDR white
 - **THEN** every pixel in the region equals the SDR output
+
+#### Scenario: White lyrics over a white scene
+
+- **WHEN** the host layer paints the colour the picture already has
+- **THEN** every pixel the layer covers equals the SDR output

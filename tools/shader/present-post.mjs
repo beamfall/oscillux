@@ -33,6 +33,8 @@ export function presentPost({
 /** The largest headroom the HDR passes take, and the size of their cell target. */
 export const HDR_MAX_HEADROOM = 16;
 export const HDR_GRID = Object.freeze([32, 18]);
+/** Blocks of the demand target per part and axis. */
+export const HDR_BLOCKS = 12;
 
 /**
  * The 16-byte HdrBlock (shaders/hdr/): headroom as given to presentPost, seconds since the last

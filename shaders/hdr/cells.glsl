@@ -11,23 +11,25 @@
 
 const float HDR_RISE = 0.2;       // SDR white per second
 const float HDR_FRAME_CAP = 0.1;  // mean highlight over the frame, SDR white
-const int HDR_TAPS = 12;          // per cell and axis, each a linear sample
 
 void main() {
     ivec2 cell = ivec2(gl_FragCoord.xy);
+    // A part reaches the next centre each way: 2 * HDR_BLOCKS blocks per axis.
     float sum = 0.0;
-    for (int j = 0; j < 2 * HDR_TAPS; j++) {
-        for (int i = 0; i < 2 * HDR_TAPS; i++) {
-            vec2 g = vec2(cell) - 1.0 + (vec2(float(i), float(j)) + 0.5) / float(HDR_TAPS);
-            vec2 uv = (g + 0.5) / vec2(HDR_GRID);
-            if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
-            // Past the outermost centres the edge part takes the whole weight.
-            vec2 w = max(1.0 - abs(clamp(g, vec2(0.0), vec2(HDR_GRID - 1)) - vec2(cell)), 0.0);
-            vec3 s = hdrDecode(HDR_TEX(uShown, uv).rgb), p = hdrDecode(HDR_TEX(uPresent, uv).rgb);
-            sum += w.x * w.y * hdrLuma(hdrHighlight(s, p, HDR_TEX(uHighlight, uv).r, hu.hdr0.x));
+    for (int j = 0; j < 2 * HDR_BLOCKS; j++) {
+        for (int i = 0; i < 2 * HDR_BLOCKS; i++) {
+            ivec2 block = cell * HDR_BLOCKS - HDR_BLOCKS / 2 + ivec2(i, j);
+            if (any(lessThan(block, ivec2(0))) || any(greaterThanEqual(block, HDR_GRID * HDR_BLOCKS))) continue;
+            vec2 g = (vec2(block) + 0.5) / float(HDR_BLOCKS) - 0.5 - vec2(cell);
+            // The weight at the block's centre and its slope across the block. Past the outermost
+            // centres the edge part takes the whole weight.
+            vec2 near = clamp(g, -vec2(cell), vec2(HDR_GRID - 1 - cell));
+            vec2 w = 1.0 - abs(near), k = -sign(g) * vec2(equal(near, g)) / float(HDR_BLOCKS);
+            vec4 d = HDR_FETCH(uDemand, block);
+            sum += dot(d, vec4(w.x * w.y, k.x * w.y, w.x * k.y, k.x * k.y));
         }
     }
-    float want = sum / float(HDR_TAPS * HDR_TAPS);
+    float want = max(sum / float(HDR_BLOCKS * HDR_BLOCKS), 0.0);
 
     // The frame cap uses last frame's demand, so it needs no pass of its own.
     float total = 0.0;

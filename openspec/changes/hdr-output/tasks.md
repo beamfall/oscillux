@@ -4,7 +4,7 @@
 ## 1. Shaders
 
 - [x] 1.1 `OSCILLUX_PRESENT_HDR` output in `shaders/present/present.glsl`, `post1.z` headroom
-- [x] 1.2 `shaders/hdr/` cells and compose passes
+- [x] 1.2 `shaders/hdr/` demand, cells and compose passes
 - [x] 1.3 Wrappers for GLSL ES 3.00 and Metal, with the ABI checked
 
 ## 2. Hosts and legs

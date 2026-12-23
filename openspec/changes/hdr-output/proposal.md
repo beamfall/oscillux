@@ -16,9 +16,10 @@ picture, and light added after it needs a bound of its own.
 - The present pass gains an opt-in third output: the highlight, the light above SDR white that the
   tone map compressed. It is compiled in only with the wrapper option `{ hdr: true }`. Without the
   option the compiled pass does not change.
-- A new stage after the limiter, `shaders/hdr/`, in two passes. `cells` splits the highlight into
-  32 by 18 overlapping parts and bounds how fast each part may rise. `compose` adds the bounded highlight to the
-  limiter's output and writes float values where 1.0 is SDR white.
+- A new stage after the limiter, `shaders/hdr/`, in three passes. `demand` adds up every pixel's
+  highlight. `cells` splits it into 32 by 18 overlapping parts and bounds how fast each part may
+  rise. `compose` adds the bounded highlight to the limiter's output and writes float values where
+  1.0 is SDR white.
 - `post1.z` carries the display headroom. 1 or less turns the highlight off, as does reduced motion.
 - The Apple reference host presents extended linear sRGB when the display has headroom. The web
   reference host presents through a WebGPU canvas with extended tone mapping when the browser

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Standard-library model of the HDR output path: the present pass's highlight
-// (OSCILLUX_PRESENT_HDR in shaders/present/present.glsl) and the two passes after the flash
+// (OSCILLUX_PRESENT_HDR in shaders/present/present.glsl) and the three passes after the flash
 // limiter (shaders/hdr/). test-hdr.mjs checks its behaviour and hdr-check.mjs compares the real
 // passes with it. Frames are { w, h, shown, present, highlight }: shown and present are encoded
 // sRGB, three values per pixel, top row first; highlight is one luminance per pixel.
 import { LUMA, srgbDecode, tonemapV2 } from './present-model.mjs';
 import { HDR_GRID } from './present-post.mjs';
 
-export const HDR_LIMITS = Object.freeze({ rise: 0.2, frameCap: 0.1, taps: 12, darkest: 0.02, redStart: 0.7, redEnd: 0.8 });
+export const HDR_LIMITS = Object.freeze({ rise: 0.2, frameCap: 0.1, darkest: 0.02, redStart: 0.7, redEnd: 0.8 });
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const smoothstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -54,18 +54,20 @@ function added(frame, u, v, headroom) {
   return { s, add: highlightColour(s, sample(frame.present, w, h, 3, u, v).map(srgbDecode), e, headroom) };
 }
 
-/** The mean highlight luminance each part asks for (cells.glsl's want), row by row. */
+/** The mean highlight luminance each part asks for (demand.glsl and cells.glsl's want), row by row. */
 export function cellDemand(frame, headroom) {
-  const [gw, gh] = HDR_GRID, taps = HDR_LIMITS.taps, out = new Float64Array(gw * gh);
-  // Each tap spreads over the two nearest parts per axis; past the outer centres the edge takes all.
-  for (let j = 0; j < gh * taps; j++) {
-    for (let i = 0; i < gw * taps; i++) {
-      const u = (i + 0.5) / (gw * taps), v = (j + 0.5) / (gh * taps);
-      const y = luminance(added(frame, u, v, headroom).add);
-      if (y > 0) for (const [c, weight] of partWeights(u, v)) out[c] += weight * y;
+  const [gw, gh] = HDR_GRID, { w, h } = frame, out = new Float64Array(gw * gh);
+  // Every pixel counts, spread over the two nearest parts per axis; past the outer centres the
+  // edge takes all.
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (frame.highlight[y * w + x] <= 0) continue;
+      const u = (x + 0.5) / w, v = (y + 0.5) / h;
+      const light = luminance(added(frame, u, v, headroom).add);
+      for (const [c, weight] of partWeights(u, v)) out[c] += weight * light;
     }
   }
-  return out.map(t => t / (taps * taps));
+  return out.map(t => t * gw * gh / (w * h));
 }
 
 /** The four parts around (u, v) and their weights, which sum to 1. */

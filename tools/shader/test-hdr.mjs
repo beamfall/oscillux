@@ -14,7 +14,7 @@ import {
 } from './hdr-model.mjs';
 import { srgbEncode } from './present-model.mjs';
 import { presentGLSL300, presentPost } from './present.mjs';
-import { HDR_GRID, HDR_MAX_HEADROOM, hdrBlock } from './present-post.mjs';
+import { HDR_BLOCKS, HDR_GRID, HDR_MAX_HEADROOM, hdrBlock } from './present-post.mjs';
 
 const read = f => readFileSync(new URL(`../../shaders/${f}`, import.meta.url), 'utf8');
 const W = 64, H = 36;
@@ -63,14 +63,14 @@ test('what the parts allow is the light on screen', () => {
   const f = frame((u, v) => (Math.hypot(u - 0.4, v - 0.6) < 0.15 ? [9, 7, 5] : [0.1, 0.1, 0.1]), 4);
   const cells = cellStep(cellDemand(f, 4), null, 0.1);
   let shown = 0, n = 0;
-  for (let y = 0; y < H * 4; y++) {
-    for (let x = 0; x < W * 4; x++, n++) {
-      const u = (x + 0.5) / (W * 4), v = (y + 0.5) / (H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++, n++) {
+      const u = (x + 0.5) / W, v = (y + 0.5) / H;
       shown += luminance(composePixel(f, cells, u, v, 4)) - luminance(composePixel(f, { scale: cells.scale.map(() => 0) }, u, v, 4));
     }
   }
   const allowed = mean(cells.allowed);
-  assert.ok(allowed > 0 && Math.abs(shown / n - allowed) < 0.05 * allowed, `${shown / n} against ${allowed}`);
+  assert.ok(allowed > 0 && Math.abs(shown / n - allowed) < 1e-9, `${shown / n} against ${allowed}`);
 });
 
 test('the rise is bounded at any frame rate and the average settles under the cap', () => {
@@ -111,8 +111,7 @@ test('the shaders carry the model\'s constants', () => {
   const cells = read('hdr/cells.glsl'), common = read('hdr/common.glsl'), present = read('present/present.glsl');
   assert.match(cells, new RegExp(`HDR_RISE = ${HDR_LIMITS.rise};`));
   assert.match(cells, new RegExp(`HDR_FRAME_CAP = ${HDR_LIMITS.frameCap};`));
-  assert.match(cells, new RegExp(`HDR_TAPS = ${HDR_LIMITS.taps};`));
-  assert.ok(common.includes(`HDR_GRID = ivec2(${HDR_GRID.join(', ')});`) && common.includes(`hdrLuma(p), ${HDR_LIMITS.darkest})`));
+  assert.ok(common.includes(`HDR_GRID = ivec2(${HDR_GRID.join(', ')});`) && common.includes(`HDR_BLOCKS = ${HDR_BLOCKS};`) && common.includes(`hdrLuma(p), ${HDR_LIMITS.darkest})`));
   assert.ok(present.includes(`smoothstep(${HDR_LIMITS.redStart}, ${HDR_LIMITS.redEnd}, redShare)`));
 });
 

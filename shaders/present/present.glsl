@@ -52,8 +52,9 @@
 // Optional highlight output (OSCILLUX_PRESENT_HDR, wrapper option { hdr: true }): oHdr holds the
 // luminance above SDR white that the tone map compressed, in SDR-white units and at most
 // post1.z - 1. The passes in shaders/hdr/ add it back after the flash limiter. It is zero in
-// overlay regions and their feather, where the host layer changed the picture, and for saturated
-// reds; damping, desaturation and vignette dim it. Without the define the pass is unchanged.
+// overlay regions and wherever the host layer covers or changes the picture, fades in over a
+// region's feather, and is zero for saturated reds; damping and vignette dim it. The layer is
+// evaluated twice. Without the define the pass is unchanged.
 
 const vec3 PRESENT_LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -296,8 +297,11 @@ void main() {
 
 #ifdef OSCILLUX_PRESENT_HDR
 #ifdef OSCILLUX_PRESENT_LAYER
-    vec3 layered = abs(s - c);
-    highlight *= 1.0 - smoothstep(0.0, 0.05, max(layered.r, max(layered.g, layered.b)));
+    // What the layer changed here, or would change were the picture the opposite colour: a white
+    // glyph over white leaves the picture as it was, and only the second shows that it covers it.
+    vec3 other = 1.0 - step(0.5, c);
+    vec3 layered = max(abs(s - c), abs(clamp(oscillux_present_layer(vUV, other), 0.0, 1.0) - other));
+    highlight *= 1.0 - step(0.0005, max(layered.r, max(layered.g, layered.b)));
 #endif
     oHdr = vec4(highlight, 0.0, 0.0, 1.0);
 #endif

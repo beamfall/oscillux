@@ -33,9 +33,11 @@ import { looksLikeZip, openKaraokeZip, ZIP_LIMITS } from './karaoke-zip.js';
 import { paletteTour, VIVID_SATURATION, VIVID_VIBRANCE } from '../../tools/shader/palette-tour.mjs';
 import { Governor } from '../../tools/shader/governor.mjs';
 import { defaultPreset, evaluateModulations } from '../../tools/shader/preset.mjs';
-import { hdrBlock, HDR_GRID, presentPostFromVisual, presentTrailDecay } from '../../tools/shader/present-post.mjs';
+import { hdrBlock, HDR_BLOCKS, HDR_GRID, presentPostFromVisual, presentTrailDecay } from '../../tools/shader/present-post.mjs';
 import { TransitionDirector, QUANTISE_NONE, QUANTISE_BEAT, QUANTISE_BAR, STATE_BLENDING, STATE_DONE } from './transition.js';
 import { DEFAULT_CONFIG, packOverlay, trackOverlay } from './overlay.js';
+
+const HDR_DEMAND = HDR_GRID.map(n => n * HDR_BLOCKS);
 
 const DT = 1 / 60;
 const AUDIO_KEYS = ['amplitude', 'bass', 'mid', 'treble', 'beat', 'beatPhase', 'onset', 'bassImpact',
@@ -112,7 +114,8 @@ try {
   if (!res.ok) throw new Error(`visuals.json: HTTP ${res.status}; run make host-bundle`);
   const [bundle, audio] = [await res.json(), await Audio.create()];
   if (gl.isContextLost()) await new Promise(r => canvas.addEventListener('webglcontextrestored', r, { once: true }));
-  if (hdrQuery !== 0 && bundle.hdr) sink = await HdrSink.create(canvas, gl);
+  // Only for HDR output: an SDR display or a capture run opens no WebGPU device.
+  if (bundle.hdr && wantedHeadroom() > 1) sink = await HdrSink.create(canvas, gl);
   start(bundle, audio);
 } catch (e) {
   $('err').textContent = String(e.message || e);
@@ -132,6 +135,35 @@ function start(bundle, audio) {
   let quad, vs, vsFbo, present, presentFbo, presentCdg, layerUbo, ubo, image, parallel, gpuQuery;
   let hdr = null, hdrUbo = null, frameSeconds = DT;
   let picture = null, cdg = null;
+  // The HDR programs, once there is a sink to show them. The present pass draws top-down here, so
+  // vUV addresses its targets the same way in the cells pass and in compose, which draws the canvas.
+  function buildHdr() {
+    hdr = null;
+    if (!sink || feedback.internal !== gl.RGBA16F) return;
+    try {
+      hdr = {
+        present: presentProgram(vsFbo, bundle.hdr.present.web),
+        presentCdg: presentCdg && presentProgram(vsFbo, bundle.hdr.presentCdg.web, true),
+        demand: hdrProgram(vsFbo, bundle.hdr.demand.web), cells: hdrProgram(vsFbo, bundle.hdr.cells.web),
+        compose: hdrProgram(vs, bundle.hdr.compose.web),
+      };
+      hdrUbo = gl.createBuffer();
+      gl.bindBuffer(gl.UNIFORM_BUFFER, hdrUbo);
+      gl.bufferData(gl.UNIFORM_BUFFER, 16, gl.DYNAMIC_DRAW);
+    } catch (e) {
+      hdr = null;
+      console.warn(`hdr: the passes did not build, output stays SDR (${e.message || e})`);
+    }
+  }
+  // The window can move to a high dynamic range display after start.
+  let opening = false;
+  highRange.addEventListener('change', async () => {
+    if (sink || opening || !bundle.hdr || wantedHeadroom() <= 1) return;
+    opening = true;
+    sink = await HdrSink.create(canvas, gl);
+    opening = false;
+    if (sink && !gl.isContextLost()) buildHdr();   // a restored context builds them itself
+  });
   function build() {
     feedback = feedbackFormat();
     timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -165,24 +197,7 @@ function start(bundle, audio) {
     } catch (e) {
       console.warn(`cdg: the lyric pass did not build, lyrics stay hidden (${e.message || e})`);
     }
-    // The HDR programs. The present pass draws top-down here, so vUV addresses its targets the
-    // same way in the cells pass and in compose, which draws the canvas.
-    hdr = null;
-    if (sink && feedback.internal === gl.RGBA16F) {
-      try {
-        hdr = {
-          present: presentProgram(vsFbo, bundle.hdr.present.web),
-          presentCdg: presentCdg && presentProgram(vsFbo, bundle.hdr.presentCdg.web, true),
-          cells: hdrProgram(vsFbo, bundle.hdr.cells.web), compose: hdrProgram(vs, bundle.hdr.compose.web),
-        };
-        hdrUbo = gl.createBuffer();
-        gl.bindBuffer(gl.UNIFORM_BUFFER, hdrUbo);
-        gl.bufferData(gl.UNIFORM_BUFFER, 16, gl.DYNAMIC_DRAW);
-      } catch (e) {
-        hdr = null;
-        console.warn(`hdr: the passes did not build, output stays SDR (${e.message || e})`);
-      }
-    }
+    buildHdr();
     layerUbo = gl.createBuffer();
     gl.bindBuffer(gl.UNIFORM_BUFFER, layerUbo);
     gl.bufferData(gl.UNIFORM_BUFFER, layerBlock.byteLength, gl.DYNAMIC_DRAW);
@@ -639,12 +654,13 @@ function start(bundle, audio) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
   }
 
-  // The HDR passes (shaders/hdr/): the cells pass bounds how fast the highlight brightens, and
-  // compose adds it to the presented frame in the canvas's float drawing buffer, which the sink
-  // shows. This host has no flash limiter, so the presented frame stands in for its output.
+  // The HDR passes (shaders/hdr/): the demand pass adds up the highlight, the cells pass bounds how
+  // fast it brightens, and compose adds it to the presented frame in the canvas's float drawing
+  // buffer, which the sink shows. This host has no flash limiter, so the presented frame stands in
+  // for its output.
   function composeHdr(W, H, headroom) {
-    const { highlight, cells } = screen.hdr;
-    const bind = held => [screen.color, screen.color, highlight, held].forEach((t, i) => {
+    const { highlight, demand, cells } = screen.hdr;
+    const bind = textures => textures.forEach((t, i) => {
       gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
     });
     gl.bindBuffer(gl.UNIFORM_BUFFER, hdrUbo);
@@ -652,15 +668,20 @@ function start(bundle, audio) {
       hdrBlock({ headroom, seconds: frameSeconds, encoding: 'srgb', reducedMotion: overlay.reducedMotion }));
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, hdrUbo);
     const [next, prev] = cells;
+    gl.useProgram(hdr.demand);
+    bind([screen.color, screen.color, highlight]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, demand.f);
+    gl.viewport(0, 0, ...HDR_DEMAND);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.useProgram(hdr.cells);
-    bind(prev.t);
+    bind([demand.t, prev.t]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, next.f);
     gl.viewport(0, 0, ...HDR_GRID);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // a canvas size change may put the drawing buffer back to 8 bits
     if (gl.drawingBufferFormat !== gl.RGBA16F) sink.setFloat(true);
     gl.useProgram(hdr.compose);
-    bind(next.t);
+    bind([screen.color, screen.color, highlight, next.t]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, W, H);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -689,12 +710,13 @@ function start(bundle, audio) {
   // history targets, each with a framebuffer that writes the colour and its
   // history. A new history starts empty (alpha 0), so nothing is damped
   // against a frame of another size. In HDR the present pass's highlight goes to a third
-  // attachment, and `hdr` also has the two cell targets, which start with no history (alpha 0).
+  // attachment, and `hdr` also has the demand target and the two cell targets, which start with no
+  // history (alpha 0).
   function screenTargets(old, W, H, high) {
     if (old) {
       if (old.hdr) {
         gl.deleteTexture(old.hdr.highlight);
-        for (const c of old.hdr.cells) { gl.deleteTexture(c.t); gl.deleteFramebuffer(c.f); }
+        for (const c of [old.hdr.demand, ...old.hdr.cells]) { gl.deleteTexture(c.t); gl.deleteFramebuffer(c.f); }
       }
       gl.deleteTexture(old.color);
       for (const h of old.hist) { gl.deleteTexture(h.t); gl.deleteFramebuffer(h.f); }
@@ -719,7 +741,7 @@ function start(bundle, audio) {
       gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
       return c;
     });
-    return { w: W, h: H, color, hist, hdr: { highlight, cells } };
+    return { w: W, h: H, color, hist, hdr: { highlight, demand: target(...HDR_DEMAND), cells } };
   }
 
   function hdrProgram(v, source) {
