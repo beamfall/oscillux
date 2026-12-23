@@ -408,9 +408,10 @@ impl PitchTempoProcessor {
         }
         let max_frames = output.len() / self.channels;
         let mut written = 0usize;
-        let lookahead = self.resample_lookahead();
 
         while written < max_frames {
+            // Pitch smoothing can switch the interpolation kernel between frames.
+            let lookahead = self.resample_lookahead();
             let i0 = libm::floor(self.resample_pos) as u64;
             while i0 + lookahead >= self.wsola_completed_end {
                 if !self.synthesize_wsola_frame(self.flushing) {
@@ -962,6 +963,31 @@ mod tests {
             .validate(),
             Err(PitchTempoError::InvalidCapacity)
         );
+    }
+
+    #[test]
+    fn smoothed_pitch_up_is_independent_of_pull_size_across_wsola_boundary() {
+        let render = |chunk_size| {
+            let mut proc = PitchTempoProcessor::new(PitchTempoConfig {
+                channels: 1,
+                ..Default::default()
+            })
+            .unwrap();
+            let input = vec![0.5; 4 * proc.hop_s];
+            assert_eq!(proc.push(&input).unwrap(), input.len());
+            proc.set_semitones(4.0).unwrap();
+            let mut output = vec![0.0; proc.hop_s + 1];
+            for chunk in output.chunks_mut(chunk_size) {
+                assert_eq!(proc.pull(chunk).unwrap(), chunk.len());
+            }
+            output
+        };
+
+        let single = render(1);
+        let batch = render(single.len());
+        for (frame, (a, b)) in single.iter().zip(batch).enumerate() {
+            assert_eq!(*a, b, "frame {frame}");
+        }
     }
 
     #[test]
