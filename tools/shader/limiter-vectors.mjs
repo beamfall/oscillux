@@ -49,10 +49,31 @@ const reversingChecker = (on, off) => ({ kind: 'bands', period: 16, bg: G, bands
   const cx = i % 6, cy = Math.floor(i / 6), a = (cx + cy) % 2 ? on : off, b = (cx + cy) % 2 ? off : on;
   return { rect: [(105.5 + 7 * cx) / 320, (9 * cy + 0.5) / 180, (112.5 + 7 * cx) / 320, (9 * cy + 9.5) / 180], keys: [[0, a], [8, b]] };
 }) });
-const reversingHorizontalStripes = (on, off) => ({ kind: 'bands', period: 16, bg: G, bands: Array.from({ length: 20 }, (_, cy) => {
-  const a = cy % 2 ? on : off, b = cy % 2 ? off : on;
-  return { rect: [105.5 / 320, (9 * cy + 0.5) / 180, 147.5 / 320, (9 * cy + 9.5) / 180], keys: [[0, a], [8, b]] };
-}) });
+// CORE-5079: 480 pixels reverse, 240 each way (limit 258). Offset the horizontal stripes
+// by one row so every 2x2 sub-block splits evenly. Only the vertical edge floor catches
+// them: the nine-row regular scan sees at most four boundaries. For either diagonal,
+// encode four-pixel runs one row at a time using the same portable rectangle signal.
+function reversingStripes(on, slope) {
+  const bands = [];
+  const add = (x, y, right, bottom, odd) => bands.push({
+    rect: [(x + 0.5) / 128, (y + 0.5) / 72, (right + 0.5) / 128, (bottom + 0.5) / 72],
+    keys: [[0, odd ? on : K], [8, odd ? K : on]],
+  });
+  if (slope === 0) {
+    for (let y = 23; y < 48; y += 2) add(54, Math.max(24, y), 74, Math.min(48, y + 2), (y + 1) % 4);
+  } else {
+    for (let y = 24; y < 48; y++) {
+      const shift = slope * (y - 24);
+      for (let x = 54; x < 74;) {
+        const stripe = Math.floor((x - shift) / 4);
+        const right = Math.min(74, (stripe + 1) * 4 + shift);
+        add(x, y, right, y + 1, stripe % 2);
+        x = right;
+      }
+    }
+  }
+  return { kind: 'bands', period: 16, bg: G, bands };
+}
 // A white bar 96 px wide moving 4 px every 4 frames to and fro across a black 192 px track
 // (0.3 Hz): high-contrast edges in motion over a constant mean, which no window may count as
 // over. Each 4 px column of the track is a band.
@@ -95,8 +116,11 @@ export const CASES = [
   { name: 'luma-4hz', frames: 120, signal: { kind: 'square', hz: 4, on: W, off: K } },
   { name: 'coarse-checker-reversal', frames: 96, signal: reversingChecker(W, K) },
   { name: 'red-coarse-checker-reversal', frames: 96, signal: reversingChecker(RED, K) },
-  { name: 'coarse-hstripes-reversal', frames: 96, signal: reversingHorizontalStripes(W, K) },
-  { name: 'red-coarse-hstripes-reversal', frames: 96, signal: reversingHorizontalStripes(RED, K) },
+  ...[['h', 0], ['diag45', 1], ['diag135', -1]].flatMap(([axis, slope]) =>
+    [W, RED].map(on => ({
+      name: `${on === RED ? 'red-' : ''}coarse-${axis}stripes-reversal`,
+      width: 128, height: 72, frames: 96, signal: reversingStripes(on, slope),
+    }))),
   { name: 'moving-bar-constant-mean', frames: 192, signal: MOVING_BAR },
   { name: 'luma-settle', frames: 120, signal: { kind: 'square', hz: 10, on: W, off: K, until: 60, after: 'on' } },
   { name: 'red-3hz', frames: 120, signal: { kind: 'square', hz: 3, on: RED, off: K } },

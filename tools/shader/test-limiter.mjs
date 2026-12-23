@@ -156,10 +156,12 @@ test('a one-pixel checker drifting a pixel a frame is limited like one reversing
 //   previous frame (luma by 0.1 with the darker side under 0.8; red by 20 of 320 max(0, R - G - B),
 //   linear, with R / (R + G + B) >= 0.8 on one side). Pixels changing the other way at the same
 //   frame do not count, so this undercounts WCAG's combined area and cannot fault a limiter that
-//   meets it.
+//   meets it. For known patterns reversing in place, combine both directions to measure
+//   the whole reversing area even when each direction alone is below a quarter.
 const lin8 = k => (k / 255 <= 0.04045 ? k / 255 / 12.92 : ((k / 255 + 0.055) / 1.055) ** 2.4);
 const greyOf = y => { let k = 0; while (k < 255 && lin8(k + 1) <= y) k++; return k; };
-function createTileAuditor(width, height) {
+function createTileAuditor(width, height, { combineDirections = false } = {}) {
+  const area = combineDirections ? (up, down) => up + down : Math.max;
   const tw = Math.floor(width / 3), th = Math.floor(height / 3), N = width * height;
   const lumaOf = new Float64Array(N), redOf = new Float64Array(N);
   const prevLuma = new Float64Array(N), prevRed = new Float64Array(N);
@@ -187,8 +189,8 @@ function createTileAuditor(width, height) {
             if (Math.abs(dr) >= 20 && (satOf[j] || prevSat[j])) (dr > 0 ? up : down)[1]++;
           }
         }
-        if (Math.max(up[0], down[0]) > tw * th / 4) tile.times.luma.push(frame);
-        if (Math.max(up[1], down[1]) > tw * th / 4) tile.times.red.push(frame);
+        if (area(up[0], down[0]) > tw * th / 4) tile.times.luma.push(frame);
+        if (area(up[1], down[1]) > tw * th / 4) tile.times.red.push(frame);
         const v = sum / (tw * th), s = tile.mean;
         if (!s) tile.mean = { dir: -1, ext: v };
         else if (s.dir > 0 ? v > s.ext : v < s.ext) s.ext = v;
@@ -386,17 +388,23 @@ test('a saturated-red coarse checker reversing over part of the field is limited
   assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
 });
 
-test('coarse horizontal stripes reversing across a vertical sub-block boundary are limited (CORE-5079)', () => {
-  const { held, tiles } = runVector('coarse-hstripes-reversal');
-  assert.ok(held.some(h => h > 0), 'nothing was held');
-  assert.ok(tiles.maxPerWindow('luma') <= 6, `in-phase luma ${tiles.maxPerWindow('luma')} per 1 s`);
-});
-
-test('saturated-red coarse horizontal stripes reversing across a vertical sub-block boundary are limited (CORE-5079)', () => {
-  const { held, tiles } = runVector('red-coarse-hstripes-reversal');
-  assert.ok(held.some(h => h > 0), 'nothing was held');
-  assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
-});
+for (const axis of ['h', 'diag45', 'diag135']) {
+  for (const [channel, limit] of [['luma', 6], ['red', 1]]) {
+    const name = `${channel === 'red' ? 'red-' : ''}coarse-${axis}stripes-reversal`;
+    test(`${name} limits reversing stripes (CORE-5079)`, () => {
+      const { width, height, frames, signal } = VECTOR_CASES.find(v => v.name === name);
+      const input = createTileAuditor(width, height, { combineDirections: true });
+      const output = createTileAuditor(width, height, { combineDirections: true });
+      const { held } = run(signal, { width, height, frames, onFrame(t, px, r) {
+        input.push(px);
+        output.push(r.out);
+      } });
+      assert.ok(input.maxPerWindow(channel) > limit, 'input did not exceed the limit');
+      assert.ok(held.some(h => h > 0), 'nothing was held');
+      assert.ok(output.maxPerWindow(channel) <= limit, `${channel} ${output.maxPerWindow(channel)} per 1 s`);
+    });
+  }
+}
 
 test('a wide bar moving over a constant mean is never held (CORE-3327 r4)', () => {
   const { held, same } = runVector('moving-bar-constant-mean');
