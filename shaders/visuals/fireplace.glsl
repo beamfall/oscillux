@@ -4,8 +4,8 @@
 // throw on the firebox, the hearth stone, the mantel and the brick. Decorations hang a fir
 // garland with fairy lights and baubles on the mantel, with stockings, candles and presents.
 // Two catalogue entries share this body: fireplace (Decorations 0) and fireplace-festive
-// (Decorations 1). The scene is ray traced once per pixel; only the logs and the bed of embers
-// are sphere traced.
+// (Decorations 1). The scene is ray traced once per pixel; only the logs, the andirons
+// and the bed of embers are sphere traced.
 // Calm by design: no beat pulse. The smoothed level breathes the height of the fire a little.
 // The colours are those of a fire, so the palette is not read.
 // param0 = Fire size ; param1 = Room light ; param2 = Decorations
@@ -247,7 +247,10 @@ float fpLogDist(vec3 q, int i, bool fine) {
 float fpBedBase(vec2 xz) {
     float m = exp(-sq(xz.x / 0.50) * 1.6 - sq((xz.y - 0.25) / 0.25) * 1.3);
     m *= smoothstep(-0.01, 0.10, xz.y);
-    return 0.090 * m + 0.030 * m * vnoise(xz * 11.0) - 0.004;
+    float n = vnoise(xz * 11.0);
+    // It sinks under the hearth along a ragged line, short of where the march stops at the sides.
+    float out0 = smoothstep(0.58, 0.66, abs(xz.x) + 0.06 * (n - 0.5));
+    return 0.090 * m + 0.030 * m * n - 0.004 - 0.014 * out0;
 }
 
 // The lumps of coal on the bed. x = height of the lump, y = how far into a gap (1 at its bottom),
@@ -348,6 +351,7 @@ vec3 fpShadeLog(vec3 q, vec3 n, int i, float t, float power) {
     float under = fpFall(-0.75, 0.45, n.y) * fpFall(0.10, 0.44, q.y);
     float patchy = smoothstep(0.40, 0.72, 0.6 * fpDrift(vec2(c.x * 7.0 + seed, c.y * 9.0 - t * 0.06), 0.06) + 0.4 * flake + 0.10 * (cell.y - 0.5));
     float live = smoothstep(0.30, 0.80, burn) * patchy * (0.22 + 0.95 * under);
+    if (sawn) live = 0.0;      // the cracks follow the bark, and would be spokes on a cut end
     float crack = fpFall(0.0, 0.20 + 0.25 * grit, cell.x);
     col += fpHeat(live * (0.34 + 0.52 * crack)) * live * (0.16 + 0.95 * crack) * (0.55 + 0.9 * grit) * (1.0 - 0.7 * ash);
     return col;
@@ -411,7 +415,8 @@ vec2 fpSheet(vec2 p, float seed, float t, float tall, float wide, float veil) {
     // Smaller tongues split a broad crest, so no flame ends in a round top.
     reach *= 0.62 + 0.76 * fpDrift(vec2(x * 11.0 - seed, t * 0.60 + seed), 0.60);
     reach *= exp(-sq(x / wide) * sq(x / wide) * 2.2);
-    reach *= fpFall(0.70, 1.0, abs(p.x) / wide);      // no tongue starts beyond the logs
+    // No tongue starts beyond the logs, and the outer ones lean in as they climb.
+    reach *= fpFall(0.70, 1.0, abs(p.x) / wide + 0.24 * y / tall);
     float k = y / max(reach, 0.02);
     // Long filaments, finer and more broken towards the tips, where they pinch off and fly.
     float n1 = fpDrift(vec2(x * 8.0 + seed, rise * 1.38), 1.38 * FP_RISE);
