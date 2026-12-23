@@ -10,6 +10,14 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+### Added
+
+- HDR output for hosts that ask for it. The present pass has an optional highlight output, and two
+  passes after the flash limiter (`shaders/hdr/`) add it back in extended linear or extended sRGB,
+  up to the display's headroom. The highlight fades with the limiter, brightens slowly, and is off
+  over text, over saturated reds and under reduced motion. The web and Apple reference hosts use
+  it. SDR output and the C ABI are unchanged.
+
 ## [0.2.30] - 2026-12-18
 
 ### Changed

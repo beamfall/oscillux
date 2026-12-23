@@ -558,5 +558,16 @@ cdg-host-check: tools/shader/node_modules host-bundle host-wasm
 web-host-check: tools/shader/node_modules host-bundle host-wasm
 	node tools/shader/web-host-check.mjs $(WEB_HOST_ARGS)
 
+# hdr-check (OSC-0061, openspec/changes/hdr-output/): the HDR highlight's bounds in the
+# standard-library model, the present pass's HDR option and the HDR passes compiled as GLSL ES 3.00
+# and Metal, then the real passes on WebGL2 against the model (pinned Playwright Chromium).
+.PHONY: hdr-check
+hdr-check: tools/shader/node_modules
+	node tools/shader/test-hdr.mjs
+	$(SHADER_PATH)node tools/shader/hdr.mjs --check
+	node tools/shader/hdr-check.mjs $(HDR_CHECK_ARGS)
+
+GATE_BODY += hdr-check
+
 # Declared after every GATE_BODY += line so Make expands the full prerequisite list.
 gate-body: $(GATE_BODY)
