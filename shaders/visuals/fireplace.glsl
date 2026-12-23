@@ -420,6 +420,7 @@ vec2 fpSheet(vec2 p, float seed, float t, float tall, float wide, float veil) {
     float body = 0.98 - 0.86 * k + (n1 - 0.5) * (0.55 + 0.90 * saturate(k)) + (n2 - 0.5) * (0.16 + 0.34 * saturate(k));
     body -= 0.85 * sq(saturate(pinch * 1.5 - 0.5)) * smoothstep(0.35, 0.9, k);
     body -= 0.9 * sq(saturate(y / 0.86));          // the tips thin out before the lintel
+    body -= 2.0 * sq(saturate((y / tall - 1.10) / 0.55));   // and before the cut at 1.7 above
     float in0 = body - 0.24;                        // 0 at the skin of the flame
     if (in0 <= 0.0) return vec2(0.0);
     float edge = smoothstep(0.0, 0.10 + 0.16 * saturate(k), in0) * smoothstep(0.04, 0.16, reach);
