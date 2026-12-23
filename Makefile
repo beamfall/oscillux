@@ -558,6 +558,13 @@ cdg-host-check: tools/shader/node_modules host-bundle host-wasm
 web-host-check: tools/shader/node_modules host-bundle host-wasm
 	node tools/shader/web-host-check.mjs $(WEB_HOST_ARGS)
 
+# hdr-sink-check (OSC-0061): the web host's HDR canvas against the drawing buffer it is copied
+# from, through a resize, reduced motion, and a lost WebGL context and WebGPU device. Skips where
+# the browser cannot make the copy; HDR_SINK_ARGS=--require fails instead.
+.PHONY: hdr-sink-check
+hdr-sink-check: tools/shader/node_modules host-bundle host-wasm
+	node tools/shader/hdr-sink-check.mjs $(HDR_SINK_ARGS)
+
 # hdr-check (OSC-0061, openspec/changes/hdr-output/): the HDR highlight's bounds in the
 # standard-library model, the present pass's HDR option and the HDR passes compiled as GLSL ES 3.00
 # and Metal, then the real passes on WebGL2 against the model (pinned Playwright Chromium).

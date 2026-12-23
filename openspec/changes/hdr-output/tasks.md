@@ -18,4 +18,5 @@
 - [x] 3.1 Standard-library model and its tests
 - [x] 3.2 WebGL2 check of the passes against the model, in `make gate`
 - [x] 3.3 Docs and CHANGELOG
-- [ ] 3.4 Owner review on a real HDR display
+- [x] 3.4 Check of the web host's HDR canvas (`make hdr-sink-check`)
+- [ ] 3.5 Owner review on a real HDR display

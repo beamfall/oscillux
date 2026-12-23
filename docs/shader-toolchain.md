@@ -374,6 +374,10 @@ bounds. Without the option the pass has the same outputs and result as before.
 with `hdr-model.mjs`. It reads float targets back, so it needs no HDR display and says nothing
 about how one looks.
 
+`make hdr-sink-check` (not in `make gate`: it needs a real GPU, and skips without one) runs the web
+host and compares its WebGPU canvas with the WebGL frame it was copied from, also after a resize, a
+return to SDR, and a lost WebGL context or WebGPU device.
+
 ## Commands
 
 | Command | Needs | Does |
