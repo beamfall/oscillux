@@ -285,6 +285,7 @@ function main() {
   }
   const library = readFileSync(join(ROOT, 'shaders', 'library.glsl'), 'utf8');
   const common = readFileSync(join(ROOT, 'shaders', 'originals', 'common.glsl'), 'utf8');
+  const originalsPrelude = `${library}\n${common}`;
   const originalsDir = join(ROOT, 'shaders', 'originals', 'visuals');
   const transitionsDir = join(ROOT, 'shaders', 'originals', 'transitions');
   const catalogManifest = JSON.parse(readFileSync(join(ROOT, 'shaders', 'manifest.json'), 'utf8'));
@@ -301,9 +302,9 @@ function main() {
     ['library', 'shaders/library.glsl', library, ''],
     ['common', 'shaders/originals/common.glsl', common, library],
     ...readdirSync(originalsDir).filter(n => n.endsWith('.glsl')).sort()
-      .map(n => [n.slice(0, -5), `shaders/originals/visuals/${n}`, readFileSync(join(originalsDir, n), 'utf8'), library]),
+      .map(n => [n.slice(0, -5), `shaders/originals/visuals/${n}`, readFileSync(join(originalsDir, n), 'utf8'), originalsPrelude]),
     ...readdirSync(transitionsDir).filter(n => n.endsWith('.glsl')).sort()
-      .map(n => [`transition-${n.slice(0, -5)}`, `shaders/originals/transitions/${n}`, readFileSync(join(transitionsDir, n), 'utf8'), `${library}\n${common}`]),
+      .map(n => [`transition-${n.slice(0, -5)}`, `shaders/originals/transitions/${n}`, readFileSync(join(transitionsDir, n), 'utf8'), originalsPrelude]),
     ...catalogFiles,
   ];
   const matched = new Set();

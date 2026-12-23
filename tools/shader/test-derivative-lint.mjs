@@ -2,6 +2,9 @@
 // Tests for tools/shader/derivative-lint.mjs (CORE-4169).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { lintSource } from './derivative-lint.mjs';
@@ -183,6 +186,31 @@ vec3 transition(vec2 uv, float p, VisualUniforms u) {
   assert.equal(hits[0].line, 3);
   assert.equal(hits[0].call, 'trEdge');
   assert.match(hits[0].condition, /uv\.x > p/);
+});
+
+test('CLI follows original visual calls through common.glsl into library.glsl', t => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'derivative-lint-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['tools/shader', 'conformance/packing', 'conformance/shaders',
+    'shaders/originals/visuals', 'shaders/originals/transitions']) {
+    mkdirSync(join(root, dir), { recursive: true });
+  }
+  const cli = join(root, 'tools/shader/derivative-lint.mjs');
+  copyFileSync(LINT_CLI, cli);
+  const schema = 'conformance/packing/visual-uniforms.schema.json';
+  copyFileSync(new URL(`../../${schema}`, import.meta.url), join(root, schema));
+  writeFileSync(join(root, 'conformance/shaders/derivative-lint.json'), '{"known":[]}');
+  writeFileSync(join(root, 'shaders/manifest.json'), '{"visuals":[]}');
+  writeFileSync(join(root, 'shaders/originals/manifest.json'), '{"visuals":[{"id":"edge"}]}');
+  writeFileSync(join(root, 'shaders/library.glsl'), 'float widthOf(float d) { return fwidth(d); }');
+  writeFileSync(join(root, 'shaders/originals/common.glsl'), 'float osEdge(float d) { return widthOf(d); }');
+  writeFileSync(join(root, 'shaders/originals/visuals/edge.glsl'), `vec3 visual(vec2 uv, VisualUniforms u) {
+    if (uv.x > 0.5) return vec3(osEdge(uv.y));
+    return vec3(0.0);
+}`);
+  const res = spawnSync(process.execPath, [cli], { encoding: 'utf8' });
+  assert.equal(res.status, 2, res.stderr || res.stdout);
+  assert.match(res.stdout, /FAIL shaders\/originals\/visuals\/edge\.glsl:2 osEdge under varying control flow/);
 });
 
 test('the real catalog passes with zero exemptions', () => {
