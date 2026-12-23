@@ -376,7 +376,8 @@ about how one looks.
 
 `make hdr-sink-check` (not in `make gate`: it needs a real GPU, and skips without one) runs the web
 host and compares its WebGPU canvas with the WebGL frame it was copied from, also after a resize, a
-return to SDR, and a lost WebGL context or WebGPU device.
+return to SDR, and a lost WebGL context or WebGPU device. It also makes that copy fail, and checks
+that the host falls back to SDR.
 
 ## Commands
 

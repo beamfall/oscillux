@@ -2,7 +2,7 @@
 // Checks how the web host puts HDR frames on screen (OSC-0061): the real hosts/web/hdr-sink.js,
 // with its float drawing buffer and its copy from WebGL to a WebGPU canvas.
 //
-//   node tools/shader/hdr-sink-check.mjs [--require]
+//   node tools/shader/hdr-sink-check.mjs [--require] [--software]
 //
 // Serves hosts/web (out/hosts/visuals.json from make host-bundle, out/hosts/wasm from make
 // host-wasm) with requestAnimationFrame driven by the check, and compares the texture the WebGPU
@@ -13,10 +13,12 @@
 //     returns to HDR without it;
 //   - after a lost and restored WebGL context, HDR frames arrive again;
 //   - after a lost WebGPU device, the HDR canvas is gone and the host draws SDR;
-//   - no page, WebGL or WebGPU error is raised.
+//   - no page, WebGL or WebGPU error is raised;
+//   - where the copy drops values from the start, throws later or raises a WebGPU error later, the
+//     host draws SDR with nothing over its canvas.
 // Needs a browser that can copy a float WebGL canvas to a WebGPU one, which takes a real GPU
-// (SwiftShader cannot). Where a plain copy without the host fails, it prints SKIPPED and passes,
-// or fails with --require. It reads the canvas back, so it says nothing about a real HDR display.
+// (SwiftShader cannot, which --software asks for). Where a plain copy without the host fails, it
+// checks only that the host draws SDR, prints SKIPPED and passes, or fails with --require. It reads the canvas back, so it says nothing about a real HDR display.
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -24,14 +26,14 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { values: opts } = parseArgs({ options: { require: { type: 'boolean', default: false } } });
+const { values: opts } = parseArgs({ options: { software: { type: 'boolean', default: false }, require: { type: 'boolean', default: false } } });
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json' };
 // Half floats hold a value to one part in 2048, and the copy may round.
 const TOLERANCE = 0.002;
 const SIZES = [{ width: 320, height: 180 }, { width: 420, height: 260 }];
 
 const browser = await chromium.launch({ args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--enable-unsafe-webgpu',
-  '--enable-gpu', '--ignore-gpu-blocklist'] });
+  ...(opts.software ? ['--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader'] : ['--enable-gpu', '--ignore-gpu-blocklist'])] });
 const failures = [];
 const fail = message => { console.error(`FAIL ${message}`); failures.push(message); };
 let skipped = null;
@@ -42,7 +44,7 @@ try {
 }
 if (skipped) {
   console.log(`hdr-sink-check: SKIPPED (${skipped})`);
-  process.exit(opts.require ? 1 : 0);
+  process.exit(opts.require || failures.length ? 1 : 0);
 }
 console.log(failures.length ? `hdr-sink-check: ${failures.length} failures` : 'hdr-sink-check: ok');
 process.exit(failures.length ? 1 : 0);
@@ -65,26 +67,27 @@ async function run() {
   });
   await page.goto('http://oscillux.localhost/probe');
   const missing = await page.evaluate(probe).catch(e => `the probe failed: ${String(e).slice(0, 200)}`);
-  if (missing) return missing;
 
   await page.addInitScript(watch);
-  await page.goto('http://oscillux.localhost/hosts/web/index.html?visual=fireplace&quality=3&hdr=4', { waitUntil: 'load' });
-  // the page's own panels are overlay regions, which get no highlight and fill a page this small
-  await page.addStyleTag({ content: '[data-overlay] { display: none !important; }' });
   const status = () => page.evaluate(() => document.getElementById('status').textContent);
-  for (let i = 0; i < 600 && !/frame \d+/.test(await status()); i++) {
-    await page.evaluate(() => window.__tick(5));
-    await page.waitForTimeout(20);
-  }
-  if (!/frame \d+/.test(await status())) {
+  // `broken` is how the copy fails from the start, if it does
+  const open = async (broken = '') => {
+    await page.goto(`http://oscillux.localhost/hosts/web/index.html?visual=fireplace&quality=3&hdr=4&broken=${broken}`, { waitUntil: 'load' });
+    // the page's own panels are overlay regions, which get no highlight and fill a page this small
+    await page.addStyleTag({ content: '[data-overlay] { display: none !important; }' });
+    for (let i = 0; i < 600 && !/frame \d+/.test(await status()); i++) {
+      await page.evaluate(() => window.__tick(5));
+      await page.waitForTimeout(20);
+    }
+    if (/frame \d+/.test(await status())) return true;
     fail(`the visual never drew: ${await status()} ${await page.evaluate(() => document.getElementById('err').textContent)} ${errors.join(' | ')}`);
-    return null;
-  }
+    return false;
+  };
 
   // `n` frames, the last one read back from both canvases.
   const hdrFrame = async (name, n = 60) => {
     const r = await page.evaluate(n => window.__sample(n), n);
-    if (!r.shown) return fail(`${name}: no frame reached the HDR canvas`);
+    if (!r.shown || !r.attached) return fail(`${name}: no frame reached the HDR canvas`);
     if (!r.float || r.hidden) fail(`${name}: drawing buffer ${r.float ? 'float' : '8-bit'}, HDR canvas ${r.hidden ? 'hidden' : 'visible'}`);
     if (r.sink !== r.source) fail(`${name}: the HDR canvas is ${r.sink}, the host's ${r.source}`);
     if (!(r.worst <= TOLERANCE)) fail(`${name}: the shown frame is off by ${r.worst}`);
@@ -95,10 +98,16 @@ async function run() {
   const sdrFrame = async (name, gone) => {
     const r = await page.evaluate(() => window.__sample(20));
     if (r.shown || r.float) fail(`${name}: ${r.shown ? 'still copies HDR frames' : 'the drawing buffer is still float'}`);
-    if (gone ? r.attached : !r.hidden) fail(`${name}: the HDR canvas is still ${gone ? 'in the page' : 'visible'}`);
+    if (gone ? r.attached : !(r.attached && r.hidden)) fail(`${name}: the HDR canvas is ${gone ? 'still in the page' : r.attached ? 'still visible' : 'gone'}`);
     if (!(r.lit > 0.05)) fail(`${name}: ${(r.lit * 100).toFixed(1)}% of the canvas lit`);
     console.log(`${name}: 8-bit, ${(r.lit * 100).toFixed(0)}% lit`);
   };
+
+  if (!await open()) return missing;
+  if (missing) {
+    await sdrFrame('no float copy', true);
+    return missing;
+  }
 
   // the host hears of the change by an event, after the query already matches
   const motion = async reducedMotion => {
@@ -126,6 +135,15 @@ async function run() {
 
   errors.push(...await page.evaluate(() => [...window.__errors, document.getElementById('err').textContent].filter(Boolean)));
   if (errors.length) fail(`errors: ${[...new Set(errors)].join(' | ')}`);
+
+  if (await open('drop')) await sdrFrame('copy drops values', true);
+  for (const broken of ['throw', 'invalid']) {
+    if (!await open()) continue;
+    await hdrFrame(`before a copy that fails (${broken})`);
+    await page.evaluate(b => { window.__broken = b; window.__tick(1); }, broken);
+    await page.waitForFunction(() => !document.getElementById('hdr'), null, { timeout: 5000, polling: 50 }).catch(() => {});
+    await sdrFrame(`copy fails (${broken})`, true);
+  }
   return null;
 }
 
@@ -168,34 +186,13 @@ function watch() {
       for (const cb of queue.splice(0)) cb(now);
     }
   };
-  const requestDevice = GPUAdapter.prototype.requestDevice;
-  GPUAdapter.prototype.requestDevice = async function (...args) {
-    const device = window.__device = await requestDevice.apply(this, args);
-    device.addEventListener('uncapturederror', e => errors.push(`WebGPU: ${e.error.message}`));
-    return device;
-  };
-  // the canvas texture can only be read back if it is configured for it
-  const configure = GPUCanvasContext.prototype.configure;
-  GPUCanvasContext.prototype.configure = function (c) {
-    return configure.call(this, { ...c, usage: c.usage | GPUTextureUsage.COPY_SRC });
-  };
+  window.__broken = new URLSearchParams(location.search).get('broken');
   const drawn = gl => {
     const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, high = gl.drawingBufferFormat === gl.RGBA16F;
     const px = high ? new Float32Array(W * H * 4) : new Uint8Array(W * H * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.readPixels(0, 0, W, H, gl.RGBA, high ? gl.FLOAT : gl.UNSIGNED_BYTE, px);
     return { W, H, px, high };
-  };
-  const copy = GPUQueue.prototype.copyExternalImageToTexture;
-  GPUQueue.prototype.copyExternalImageToTexture = function (source, destination, size) {
-    copy.call(this, source, destination, size);
-    if (!sampling) return;
-    const { texture } = destination, stride = Math.ceil(texture.width * 8 / 256) * 256;
-    const buffer = window.__device.createBuffer({ size: stride * texture.height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-    const encoder = window.__device.createCommandEncoder();
-    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: stride }, [texture.width, texture.height]);
-    this.submit([encoder.finish()]);
-    taken = { buffer, stride, W: texture.width, H: texture.height, source: drawn(source.source.getContext('webgl2')) };
   };
   const half = h => {
     const e = h >> 10 & 31, m = h & 1023, s = h & 32768 ? -1 : 1;
@@ -230,5 +227,30 @@ function watch() {
     }
     buffer.unmap();
     return { ...out, sink: `${W}x${H}`, worst, flipped, peak };
+  };
+  if (!navigator.gpu) return;
+  const requestDevice = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = async function (...args) {
+    const device = window.__device = await requestDevice.apply(this, args);
+    device.addEventListener('uncapturederror', e => errors.push(`WebGPU: ${e.error.message}`));
+    return device;
+  };
+  // the canvas texture can only be read back if it is configured for it
+  const configure = GPUCanvasContext.prototype.configure;
+  GPUCanvasContext.prototype.configure = function (c) {
+    return configure.call(this, { ...c, usage: c.usage | GPUTextureUsage.COPY_SRC });
+  };
+  const copy = GPUQueue.prototype.copyExternalImageToTexture;
+  GPUQueue.prototype.copyExternalImageToTexture = function (source, destination, size) {
+    if (window.__broken === 'drop') return;
+    if (window.__broken === 'throw') throw new DOMException('copy refused by the check', 'OperationError');
+    copy.call(this, source, destination, window.__broken === 'invalid' ? [size[0] + 1, size[1]] : size);
+    if (!sampling || window.__broken) return;
+    const { texture } = destination, stride = Math.ceil(texture.width * 8 / 256) * 256;
+    const buffer = window.__device.createBuffer({ size: stride * texture.height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = window.__device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: stride }, [texture.width, texture.height]);
+    this.submit([encoder.finish()]);
+    taken = { buffer, stride, W: texture.width, H: texture.height, source: drawn(source.source.getContext('webgl2')) };
   };
 }
