@@ -608,6 +608,10 @@ function start(bundle, audio) {
       }
       blend(mix);
     }
+    // before the textures below: making the targets rebinds the active unit
+    if (!fbo && (!screen || screen.w !== W || screen.h !== H || !!screen.hdr !== headroom > 0)) {
+      screen = screenTargets(screen, W, H, headroom > 0);
+    }
     gl.useProgram(p);
     bindQuad();
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, (blended ? mix : a).t);
@@ -638,7 +642,6 @@ function start(bundle, audio) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return;
     }
-    if (!screen || screen.w !== W || screen.h !== H || !!screen.hdr !== headroom > 0) screen = screenTargets(screen, W, H, headroom > 0);
     const [next, prev] = screen.hist;
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, prev.t);
     gl.bindFramebuffer(gl.FRAMEBUFFER, next.f);

@@ -18,10 +18,11 @@
 // 160 ms, as on Bluetooth output, and each frame's lyric time must trail the song's write
 // position by exactly that. An MP3+G .zip of karaoke-blue and that song (built here, with
 // AppleDouble entries beside them), dropped and given by ?karaoke=, opens both, keyed auto.
-// In HDR (?hdr=4, with a stand-in for the WebGPU sink, which headless Chromium lacks) with
-// lyrics loaded, each HDR pass must sample the targets it is meant to: cells the demand just
-// drawn and the last frame's cells, compose this frame's cells. The lyrics share a texture unit
-// with compose, so a pass left on the wrong unit reads them instead.
+// Across a canvas resize, in SDR and in HDR (?hdr=4, with a stand-in for the WebGPU sink, which
+// headless Chromium lacks), with and without lyrics, each pass must sample the textures it is
+// meant to: present the lyric layer, and the visual's frame for its bloom; cells the demand just
+// drawn and the last frame's cells; compose this frame's cells. The passes share texture units,
+// so a pass on the wrong unit, or a target made after the binds, reads something else.
 // With --screenshot it writes the canvas over the lyric screen
 // to DIR. Exits 1 when a check fails.
 import { chromium } from 'playwright';
@@ -71,7 +72,8 @@ try {
   report.drop = await dropCheck();
   report.karaoke = [await karaokeCheck('drop'), await karaokeCheck('url')];
   report.canvas = await canvasCheck();
-  report.hdr = await hdrCheck();
+  report.passes = [];
+  for (const run of [{ hdr: true, lyrics: true }, { hdr: true, lyrics: false }, { hdr: false, lyrics: true }]) report.passes.push(await passCheck(run));
   if (opts.screenshot) await screenshot(opts.screenshot);
   if (opts.json) writeFileSync(opts.json, JSON.stringify(report, null, 1) + '\n');
 } finally {
@@ -345,14 +347,18 @@ async function canvasCheck() {
   return { steps: b.steps, changedShare: share };
 }
 
-// The textures the HDR passes sample, by the target each earlier pass drew into.
-async function hdrCheck() {
-  const page = await hostPage({ visual: 'fireplace', size: '160x90', quality: '3', trace: '', hdr: '4', cdg: '../../conformance/cdg/lyrics.cdg' }, undefined, async page => {
+// The textures the present and HDR passes sample, against the lyric layer and the target each
+// earlier pass drew into, before and after a resize.
+async function passCheck({ hdr, lyrics }) {
+  const name = `${hdr ? 'hdr' : 'sdr'} ${lyrics ? 'with' : 'without'} lyrics`;
+  const params = { visual: 'fireplace', quality: '3', trace: '', ...(hdr && { hdr: '4' }), ...(lyrics && { cdg: '../../conformance/cdg/lyrics.cdg' }) };
+  const page = await hostPage(params, { width: 160, height: 90 }, async page => {
     await page.route('**/hosts/web/hdr-sink.js', route => route.fulfill({ status: 200, contentType: 'text/javascript',
       body: 'export class HdrSink { static async create() { return new HdrSink(); } lost = false; setFloat() {} show() {} }' }));
     await page.addInitScript(() => {
-      const P = WebGL2RenderingContext.prototype, seen = window.__hdr = { demand: 0, cells: 0, compose: 0, wrong: [] };
-      let demand = null, cells = null;
+      const P = WebGL2RenderingContext.prototype, seen = window.__passes = { present: 0, demand: 0, cells: 0, compose: 0, wrong: [] };
+      let demand = null, cells = null, size = '';
+      seen.sizes = 0;
       const sampled = (gl, p, name) => {
         const active = gl.getParameter(gl.ACTIVE_TEXTURE);
         gl.activeTexture(gl.TEXTURE0 + gl.getUniform(p, gl.getUniformLocation(p, name)));
@@ -365,7 +371,13 @@ async function hdrCheck() {
         const p = this.getParameter(this.CURRENT_PROGRAM), has = n => this.getUniformLocation(p, n) !== null;
         const target = () => this.getFramebufferAttachmentParameter(this.FRAMEBUFFER, this.COLOR_ATTACHMENT0, this.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
         const want = (pass, name, t) => { if (t && sampled(this, p, name) !== t) seen.wrong.push(`${pass} ${name}`); };
-        if (has('uDemand')) {
+        if (has('uBloom')) {
+          want('present', 'uBloom', sampled(this, p, 'uA'));
+          if (has('uL')) want('present', 'uL', window.__oscilluxCdg?.texture);
+          const now = `${this.canvas.width}x${this.canvas.height}`;
+          if (now !== size) { size = now; cells = null; seen.sizes++; }
+          seen.present++;
+        } else if (has('uDemand')) {
           want('cells', 'uDemand', demand); want('cells', 'uCells', cells);
           cells = target(); seen.cells++;
         } else if (has('uCells')) {
@@ -378,13 +390,17 @@ async function hdrCheck() {
     });
   });
   try {
-    await page.evaluate(hz => window.__tick(30, hz), HZ);
-    const out = await page.evaluate(() => ({ ...window.__hdr, lyrics: window.__oscilluxCdg.loaded }));
-    if (!out.lyrics) fail('hdr: the lyrics did not load');
-    if (out.cells < 30 || out.demand !== out.cells || out.compose !== out.cells) fail(`hdr: drew ${out.demand} demand, ${out.cells} cells and ${out.compose} compose passes`);
-    if (out.wrong.length) fail(`hdr: wrong texture sampled ${out.wrong.length} times: ${[...new Set(out.wrong)].join(', ')}`);
-    if (page.errors.length) fail(`hdr: page errors: ${page.errors.join(' | ')}`);
-    console.log(`hdr with lyrics: ${out.cells} frames, ${out.wrong.length} wrong textures`);
+    await page.evaluate(hz => window.__tick(15, hz), HZ);
+    await page.setViewportSize({ width: 200, height: 120 });
+    await page.evaluate(hz => window.__tick(15, hz), HZ);
+    const out = await page.evaluate(() => ({ ...window.__passes, loaded: !!window.__oscilluxCdg?.loaded }));
+    if (out.loaded !== lyrics) fail(`${name}: lyrics loaded: ${out.loaded}`);
+    if (out.present < 30 || out.sizes < 2) fail(`${name}: drew ${out.present} present passes at ${out.sizes} sizes`);
+    const frames = hdr ? out.present : 0;
+    if (out.demand !== frames || out.cells !== frames || out.compose !== frames) fail(`${name}: drew ${out.demand} demand, ${out.cells} cells and ${out.compose} compose passes for ${out.present} frames`);
+    if (out.wrong.length) fail(`${name}: wrong texture sampled ${out.wrong.length} times: ${[...new Set(out.wrong)].join(', ')}`);
+    if (page.errors.length) fail(`${name}: page errors: ${page.errors.join(' | ')}`);
+    console.log(`${name}: ${out.present} frames at ${out.sizes} sizes, ${out.wrong.length} wrong textures`);
     return out;
   } finally {
     await page.close();
