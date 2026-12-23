@@ -11,8 +11,8 @@ fireplace. Nothing in the catalogue is a real scene that suits a room with or wi
 ## What Changes
 
 - Add `shaders/visuals/fireplace.glsl`: a brick hearth whose opening nearly fills the frame, logs,
-  an ember bed, flames, sparks, and the fire's light on the brick. Flames and embers go above 1 in
-  linear light, so an HDR host (`hdr-output`) shows them brighter than SDR white.
+  an ember bed, flames, sparks, thin smoke, and the fire's light on the brick. Flames and embers
+  go above 1 in linear light, so an HDR host (`hdr-output`) shows them brighter than SDR white.
 - Add two catalogue entries on that body: `fireplace` (Decorations 0) and `fireplace-festive`
   (Decorations 1: fir, fairy lights, stockings). Both have Fire size, Room light and Decorations.
 - Neither answers the beat. The smoothed level gently changes the fire's size.

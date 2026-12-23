@@ -4,7 +4,8 @@
 // throw on the firebox, the hearth stone, the mantel and the brick. Decorations hang a fir
 // garland with fairy lights and baubles on the mantel, with stockings, candles and presents.
 // Two catalogue entries share this body: fireplace (Decorations 0) and fireplace-festive
-// (Decorations 1). The scene is ray traced once per pixel; only the logs are sphere traced.
+// (Decorations 1). The scene is ray traced once per pixel; only the logs and the bed of embers
+// are sphere traced.
 // Calm by design: no beat pulse. The smoothed level breathes the height of the fire a little.
 // The colours are those of a fire, so the palette is not read.
 // param0 = Fire size ; param1 = Room light ; param2 = Decorations
@@ -69,7 +70,10 @@ float fpFbm3(vec2 p) {
 vec3 fpFilm(vec3 c) {
     const float W = 1.10;
     float peak = max(c.r, max(c.g, c.b));
-    return W * (1.0 - exp(-c / W)) * (1.0 + 0.62 * max(peak - 1.55, 0.0));
+    // Partly the roll-off of the brightest channel for all three, which keeps a dull red dull red.
+    vec3 each = 1.0 - exp(-c / W);
+    vec3 whole = c * ((1.0 - exp(-peak / W)) / max(peak, 1e-4));
+    return W * mix(each, whole, 0.55 * fpFall(0.6, 3.6, peak)) * (1.0 + 0.62 * max(peak - 1.55, 0.0));
 }
 
 // Cellular noise: x = distance to the nearest edge, y = the id of the cell.
@@ -93,9 +97,9 @@ vec2 fpCells(vec2 p) {
 // real highlights to show and an SDR one rolls them off in the present pass.
 vec3 fpHeat(float k) {
     k = max(k, 0.0);
-    vec3 c = vec3(0.70, 0.185, 0.018) * smoothstep(0.0, 0.42, k);
-    c = mix(c, vec3(1.65, 0.50, 0.045), smoothstep(0.28, 0.85, k));
-    return mix(c, vec3(2.9, 1.45, 0.34), smoothstep(0.80, 1.3, k)) * (1.0 + 1.3 * sq(smoothstep(0.80, 1.35, k)));
+    vec3 c = vec3(0.70, 0.180, 0.034) * smoothstep(0.0, 0.42, k);
+    c = mix(c, vec3(1.65, 0.49, 0.070), smoothstep(0.28, 0.85, k));
+    return mix(c, vec3(2.9, 1.52, 0.36), smoothstep(0.80, 1.3, k)) * (1.0 + 1.3 * sq(smoothstep(0.80, 1.35, k)));
 }
 
 // ---- lighting ---------------------------------------------------------------------------
@@ -190,6 +194,13 @@ void fpLog(int i, out vec4 a, out vec3 b) {
     else             { a = vec4(0.13, 0.235, 0.115, 0.043); b = vec3(0.52, 0.29, 0.36); }
 }
 
+// The direction the angle round a log is measured from: towards the viewer, so the seam it
+// wraps at is round the back.
+vec3 fpLogSide(vec3 ax) {
+    vec3 side = safeNorm(cross(ax, vec3(0.0, 1.0, 0.0)));
+    return side.z > 0.0 ? -side : side;
+}
+
 // Coordinates on a log: x along it in scene units, y around it (also scene units), z the
 // distance from its axis, w the fraction along it.
 vec4 fpLogCoord(vec3 q, vec4 a, vec3 b) {
@@ -199,18 +210,19 @@ vec4 fpLogCoord(vec3 q, vec4 a, vec3 b) {
     vec3 d = q - a.xyz;
     float h = dot(d, ax);
     vec3 r = d - ax * h;
-    vec3 side = safeNorm(cross(ax, vec3(0.0, 1.0, 0.0)));
+    vec3 side = fpLogSide(ax);
     vec3 up = cross(side, ax);
     float ang = atan2_(dot(r, up), dot(r, side));
     return vec4(h, ang * a.w, length(r), h / len);
 }
 
-// Bark relief: long ridges broken by cross cracks.
+// Bark relief: plates with long ragged furrows between them, broken by cross cracks.
 float fpBark(vec4 c, float seed) {
-    float n = vnoise(vec2(c.x * 9.0 + seed, c.y * 46.0 + seed * 3.0));
-    float r = 1.0 - abs(2.0 * n - 1.0);
-    float k = vnoise(vec2(c.x * 30.0 - seed, c.y * 22.0));
-    return 0.65 * r + 0.35 * k;
+    float w = vnoise(vec2(c.x * 17.0 + seed, c.y * 25.0));
+    float n = vnoise(vec2(c.x * 6.0 + seed, c.y * 52.0 + seed * 3.0 + 1.1 * w));
+    float r = smoothstep(0.0, 0.55, abs(2.0 * n - 1.0));
+    float k = vnoise(vec2(c.x * 47.0 - seed, c.y * 38.0));
+    return 0.62 * r + 0.24 * k + 0.14 * w;
 }
 
 float fpLogDist(vec3 q, int i, bool fine) {
@@ -228,14 +240,27 @@ float fpLogDist(vec3 q, int i, bool fine) {
     float rad = a.w * (0.90 + 0.22 * vnoise(vec2(h * 5.0, seed + 9.0)));
     vec2 e = vec2(r - rad, abs(h - 0.5 * len) - 0.5 * len);
     float dist = min(max(e.x, e.y), 0.0) + length(max(e, vec2(0.0)));
-    if (fine && dist < 0.03) dist -= 0.012 * (fpBark(fpLogCoord(q, a, b), seed) - 0.4) * smoothstep(0.0, 0.02, 0.5 * len - abs(h - 0.5 * len));
+    if (fine && dist < 0.03) dist -= 0.013 * (fpBark(fpLogCoord(q, a, b), seed) - 0.4) * smoothstep(0.0, 0.07, 0.5 * len - abs(h - 0.5 * len));
     return dist;
 }
 
-float fpBedHeight(vec2 xz) {
-    float m = exp(-sq(xz.x / 0.50) * 1.6 - sq((xz.y - 0.27) / 0.24) * 1.3);
-    m *= smoothstep(-0.01, 0.15, xz.y);
-    return 0.080 * m + 0.034 * m * vnoise(xz * 19.0) - 0.004;
+float fpBedBase(vec2 xz) {
+    float m = exp(-sq(xz.x / 0.50) * 1.6 - sq((xz.y - 0.25) / 0.25) * 1.3);
+    m *= smoothstep(-0.01, 0.10, xz.y);
+    return 0.090 * m + 0.030 * m * vnoise(xz * 11.0) - 0.004;
+}
+
+// The lumps of coal on the bed. x = height of the lump, y = how far into a gap (1 at its bottom),
+// z = the id of the lump.
+const float FP_COAL = 0.034;     // the tallest lump
+vec3 fpCoals(vec2 xz) {
+    vec2 b = xz * vec2(21.0, 23.0);
+    b += 0.95 * (vec2(vnoise(b * 0.9 + 3.0), vnoise(b * 0.9 + 41.0)) - 0.5)
+       + 0.24 * (vec2(vnoise(b * 4.1 + 13.0), vnoise(b * 4.1 + 57.0)) - 0.5);
+    vec2 c = fpCells(b);
+    float dome = 1.0 - sq(1.0 - saturate(c.x * 2.1));
+    float field = fpFall(0.42, 0.66, abs(xz.x)) * smoothstep(-0.02, 0.05, xz.y);
+    return vec3(FP_COAL * dome * (0.25 + 0.75 * c.y) * field, 1.0 - dome, c.y);
 }
 
 // The andirons: x mirrored, so one is drawn. A bar runs back under the logs.
@@ -251,7 +276,10 @@ float fpIron(vec3 q) {
 
 // x = distance, y = material: 0 to 4 a log, 5 the ember bed, 6 iron.
 vec2 fpMap(vec3 q, bool fine) {
-    vec2 res = vec2((q.y - fpBedHeight(q.xz)) * 0.8, 5.0);
+    float bed = q.y - fpBedBase(q.xz);
+    // The lumps are only worked out close to the bed, where the ray can meet one.
+    bed = bed > FP_COAL + 0.012 ? bed - FP_COAL : (bed - fpCoals(q.xz).x) * 0.62;
+    vec2 res = vec2(bed * 0.9, 5.0);
     float ir = fpIron(q);
     if (ir < res.x) res = vec2(ir, 6.0);
     for (int i = 0; i < 5; i++) {
@@ -267,55 +295,84 @@ vec3 fpNormal(vec3 q) {
                   + e.yxy * fpMap(q + e.yxy, true).x + e.xxx * fpMap(q + e.xxx, true).x);
 }
 
+// The blocks charcoal breaks into: x = distance to the nearest crack, y = the id of the block.
+vec2 fpChar(vec4 c, float seed) {
+    vec2 w = vec2(vnoise(vec2(c.x * 30.0, c.y * 36.0 + seed)), vnoise(vec2(c.x * 30.0 + 9.0, c.y * 36.0)));
+    return fpCells(vec2(c.x * 25.0 + seed, c.y * 48.0) + 1.1 * (w - 0.5));
+}
+
 vec3 fpShadeLog(vec3 q, vec3 n, int i, float t, float power) {
     vec4 a; vec3 b;
     fpLog(i, a, b);
     vec4 c = fpLogCoord(q, a, b);
     float seed = float(i) * 13.7 + 2.0;
     float bark = fpBark(c, seed);
-    bool sawn = abs(dot(n, normalize(b - a.xyz))) > 0.75 && (c.w < 0.03 || c.w > 0.97);
+    vec3 ax = normalize(b - a.xyz);
+    bool sawn = abs(dot(n, ax)) > 0.75 && (c.w < 0.03 || c.w > 0.97);
     // How burnt: the middle of the pile, low down, and the undersides.
-    float burn = exp(-sq(q.x / 0.36)) * 0.9 + 0.35 * (vnoise(q.xy * 7.0 + seed) - 0.3);
+    float burn = exp(-sq(q.x / 0.38)) * 0.95 + 0.55 * (fpFbm3(q.xy * 8.0 + seed) - 0.42);
     burn = saturate(burn + 0.25 * saturate(-n.y));
-    vec3 wood = mix(vec3(0.085, 0.048, 0.026), vec3(0.24, 0.150, 0.085), bark * bark);
+    float fibre = vnoise(vec2(c.x * 28.0 + seed, c.y * 260.0));
+    vec3 wood = mix(vec3(0.040, 0.025, 0.016), vec3(0.215, 0.140, 0.088), bark * (0.55 + 0.45 * fibre));
     if (sawn) {
         float ring = 0.5 + 0.5 * sin(c.z * 520.0 + 5.0 * vnoise(q.yz * 40.0));
-        wood = mix(vec3(0.36, 0.22, 0.11), vec3(0.52, 0.35, 0.19), ring);
+        wood = mix(vec3(0.30, 0.19, 0.10), vec3(0.46, 0.32, 0.18), ring);
         wood *= 0.55 + 0.45 * fpFall(a.w * 0.75, a.w, c.z);
     }
-    vec3 alb = mix(wood, vec3(0.018, 0.015, 0.013) * (0.6 + 1.2 * bark), smoothstep(0.18, 0.62, burn));
-    float ash = smoothstep(0.55, 0.85, vnoise(vec2(c.x * 14.0 + seed, c.y * 30.0)) * 0.7 + 0.45 * n.y * burn);
-    alb = mix(alb, vec3(0.34, 0.32, 0.30), ash * 0.65);
-    vec3 col = alb * fpInside(q, n, t, power) * 1.5;
-    // Alligator char: blocks of charcoal that smoulder in patches, hottest where they part.
-    vec2 cp = vec2(c.x * 23.0 + seed, c.y * 66.0) + 1.7 * (vec2(fpFbm3(vec2(c.x * 34.0, c.y * 40.0 + seed)), fpFbm3(vec2(c.x * 34.0 + 9.0, c.y * 40.0))) - 0.5);
-    vec2 cell = fpCells(cp);
-    float gap = smoothstep(0.40, 0.80, fpFbm3(vec2(c.x * 13.0 - seed, c.y * 15.0 + 4.0)) + 0.22 * (cell.y - 0.5));
-    float crack = (0.45 * fpFall(0.0, 0.13, cell.x) + 0.55 * fpFall(0.0, 0.62, cell.x)) * gap;
-    col *= 0.72 + 0.28 * smoothstep(0.0, 0.26, cell.x) * smoothstep(0.1, 0.6, burn) + 0.28 * (1.0 - smoothstep(0.1, 0.6, burn));
-    float breath = 0.75 + 0.5 * fpDrift(vec2(q.x * 6.0 + seed, q.y * 6.0 + t * 0.35), 0.35);
-    float under = fpFall(-0.7, 0.35, n.y) * fpFall(0.10, 0.42, q.y);
-    float heat = smoothstep(0.35, 0.95, burn) * (0.25 + 0.95 * under) * breath;
-    float smoulder = smoothstep(0.45, 0.95, fpDrift(vec2(c.x * 8.0 + seed, c.y * 12.0 - t * 0.05), 0.05));
-    col += fpHeat(heat * (0.28 + 0.60 * crack)) * heat * (0.06 + 0.80 * crack + 0.75 * smoulder * (0.55 + 0.45 * fpFall(0.0, 0.35, cell.x))) * (1.0 - 0.6 * ash);
+    float black = smoothstep(0.16, 0.50, burn);
+    if (sawn) { wood *= 1.0 - 0.80 * black; black = 0.0; }
+    // Where it has burnt, the surface breaks into blocks with rounded edges.
+    vec2 cell = fpChar(c, seed);
+    if (black > 0.0) {
+        const float e = 0.0022;
+        float h0 = smoothstep(0.0, 0.17, cell.x);
+        float hx = smoothstep(0.0, 0.17, fpChar(c + vec4(e, 0.0, 0.0, 0.0), seed).x);
+        float hy = smoothstep(0.0, 0.17, fpChar(c + vec4(0.0, e, 0.0, 0.0), seed).x);
+        vec3 side = fpLogSide(ax), up = cross(side, ax);
+        vec3 r = safeNorm(q - a.xyz - ax * dot(q - a.xyz, ax));
+        vec3 around = up * dot(r, side) - side * dot(r, up);
+        vec3 block = (ax * (hx - h0) + around * (hy - h0)) * (0.0017 / e);
+        vec3 grain = (ax * (vnoise(c.xy * 95.0) - 0.5) + around * (vnoise(c.xy * 95.0 + 31.0) - 0.5)) * 0.9;
+        n = safeNorm(n + (grain - block) * black);
+    }
+    float grit = fpFbm3(vec2(c.x * 120.0 + seed, c.y * 190.0));
+    vec3 alb = mix(wood, vec3(0.017, 0.016, 0.0155) * (0.2 + 1.3 * grit), black);
+    // Pale ash settles on what faces up and clings to the burnt blocks in flakes.
+    float flake = fpFbm3(vec2(c.x * 19.0 + seed, c.y * 27.0));
+    float ash = black * smoothstep(0.56, 0.86, flake + 0.30 * n.y + 0.22 * (cell.y - 0.5)) * smoothstep(0.02, 0.22, cell.x);
+    alb = mix(alb, vec3(0.215, 0.215, 0.225) * (0.30 + 1.10 * grit), ash * 0.80);
+    vec3 col = alb * fpInside(q, n, t, power) * 1.7;
+    col *= 1.0 - 0.75 * black * fpFall(0.0, 0.14, cell.x);
+    // It smoulders in slow patches: a dull glow through the blocks and a hotter one down the
+    // cracks between them, mostly on the undersides that face the embers.
+    float under = fpFall(-0.75, 0.45, n.y) * fpFall(0.10, 0.44, q.y);
+    float patchy = smoothstep(0.40, 0.72, 0.6 * fpDrift(vec2(c.x * 7.0 + seed, c.y * 9.0 - t * 0.06), 0.06) + 0.4 * flake + 0.10 * (cell.y - 0.5));
+    float live = smoothstep(0.30, 0.80, burn) * patchy * (0.22 + 0.95 * under);
+    float crack = fpFall(0.0, 0.20 + 0.25 * grit, cell.x);
+    col += fpHeat(live * (0.34 + 0.52 * crack)) * live * (0.16 + 0.95 * crack) * (0.55 + 0.9 * grit) * (1.0 - 0.7 * ash);
     return col;
 }
 
+// The bed: lumps of charcoal furred with ash, with the glow coming up between them and through
+// the ones that are still burning.
 vec3 fpShadeBed(vec3 q, float t, float power) {
-    vec2 bq = vec2(q.x, q.z + 1.6 * q.y) + 0.060 * (vec2(fpFbm3(q.xz * 24.0), fpFbm3(q.xz * 24.0 + 7.0)) - 0.5);
-    vec2 c1 = fpCells(bq * vec2(25.0, 23.0));
-    vec2 c2 = fpCells(bq * vec2(63.0, 57.0) + 9.0);
-    float grit = fpFbm3(bq * 170.0);
-    float crown = smoothstep(0.02, 0.50, c1.x + 0.10 * (grit - 0.5));      // 0 in a gap, 1 on a lump
-    float centre = exp(-sq(q.x / 0.60) * 1.2 - sq((q.z - 0.22) / 0.24));
-    float breath = 0.62 + 0.76 * fpLoopNoise(vec2(q.x * 4.0 + t * 0.08, q.z * 6.0 - t * 0.20 + c1.y * 2.0), vec2(400.0, 1000.0));
-    float live = centre * breath * (0.42 + 0.85 * smoothstep(0.10, 0.75, c1.y));
-    float hot = live * (1.06 - 0.38 * crown) * (0.84 + 0.32 * c2.y) * (0.80 + 0.4 * grit);
-    float ashy = saturate(crown * (1.25 - 0.85 * live) + 0.25 * (grit - 0.5));
-    vec3 ash = mix(vec3(0.030, 0.026, 0.024), vec3(0.200, 0.180, 0.165), ashy) * (0.55 + 0.9 * grit);
-    vec3 n = safeNorm(vec3(0.7 * (c1.y - 0.5), 1.0, 0.7 * (c2.y - 0.5)));
-    vec3 col = ash * fpInside(q + vec3(0.0, 0.02, 0.0), n, t, power) * 0.55;
-    col += fpHeat(hot * 0.95) * hot * (1.0 - 0.55 * ashy) * (0.75 + 0.5 * grit);
+    const float e = 0.004;
+    vec3 c = fpCoals(q.xz);
+    float hx = fpCoals(q.xz + vec2(e, 0.0)).x, hz = fpCoals(q.xz + vec2(0.0, e)).x;
+    float grit = fpFbm3(q.xz * 95.0 + q.y * 60.0);
+    float flake = fpFbm3(q.xz * 34.0 + c.z * 9.0);
+    vec3 n = safeNorm(vec3((c.x - hx) / e + 0.8 * (flake - 0.5), 1.0, (c.x - hz) / e + 0.8 * (grit - 0.5)));
+    float centre = exp(-sq(q.x / 0.52) * 1.3 - sq((q.z - 0.20) / 0.26));
+    // The draught moves the heat about: slow patches that swell and fade, each lump in its own time.
+    float breath = fpLoopNoise(vec2(q.x * 4.0 + t * 0.08, q.z * 6.0 - t * 0.20 + c.z * 2.0), vec2(400.0, 1000.0));
+    float live = centre * (0.70 + 0.95 * breath);
+    float burning = smoothstep(0.30, 0.90, c.z + 0.55 * (breath - 0.5));
+    float ash = saturate((0.35 + 0.65 * n.y) * smoothstep(0.30, 0.62, flake + 0.10 * (1.0 - centre))) * (1.0 - 0.6 * c.y);
+    vec3 alb = mix(vec3(0.020, 0.018, 0.017), vec3(0.17, 0.17, 0.178), ash) * (0.25 + 1.1 * grit);
+    vec3 col = alb * fpInside(q + vec3(0.0, 0.02, 0.0), n, t, power) * (0.50 - 0.40 * c.y);
+    float gap = c.y * c.y;
+    float hot = live * (0.95 * gap + burning * (0.62 - 0.30 * ash) * (0.55 + 0.9 * grit));
+    col += fpHeat(hot * 0.80) * hot * (0.40 + 1.05 * grit);
     return col;
 }
 
@@ -333,58 +390,75 @@ vec3 fpShade(vec3 h, vec3 rd, int id, float t, float power, float lamp) {
 // ---- flame ------------------------------------------------------------------------------
 
 // One sheet of flame at a fixed depth. p.x across, p.y height above the fuel. Returns
-// density in x and heat in y. Hot gas speeds up as it climbs, so the noise is sampled along
-// the time a parcel took to reach that height, which stretches the tongues towards the tips.
-const float FP_RISE = 0.74;
-vec2 fpSheet(vec2 p, float seed, float t, float tall, float wide) {
-    if (p.y < -0.05 || p.y > tall * 1.7) return vec2(0.0);
+// density in x and heat in y; veil is how much burns between the filaments. Hot gas speeds up
+// as it climbs, so the noise is sampled along the time a parcel took to reach that height, which
+// stretches the tongues towards the tips.
+const float FP_RISE = 0.55;
+vec2 fpSheet(vec2 p, float seed, float t, float tall, float wide, float veil) {
+    if (p.y < -0.05 || p.y > tall * 1.7 || abs(p.x) > wide * 1.15) return vec2(0.0);
     float y = max(p.y, 0.0);
+    float climb = saturate(y / 0.5);
     float rise = 2.1 * sqrt(y + 0.035) - t * FP_RISE;
-    float sway = (fpDrift(vec2(p.x * 1.6 + seed, rise * 0.69), 0.69 * FP_RISE) - 0.5) * 0.36
-               + (fpDrift(vec2(p.x * 4.5 - seed, rise * 1.50 + 7.0), 1.50 * FP_RISE) - 0.5) * 0.13;
-    float x = p.x + sway * smoothstep(0.0, 0.55, y);
+    // Eddies roll up the sides of the fire: they push the gas about more the higher it gets, and
+    // the smaller ones ride on the larger.
+    float e1 = fpDrift(vec2(p.x * 1.9 + seed, rise * 0.90), 0.90 * FP_RISE) - 0.5;
+    float e2 = fpDrift(vec2(p.x * 5.0 - seed + 1.5 * e1, rise * 2.10 + 7.0), 2.10 * FP_RISE) - 0.5;
+    float x = p.x + (0.34 * e1 + 0.17 * e2) * (0.10 + 0.90 * climb) * smoothstep(0.0, 0.30, y);
+    rise += 0.35 * e2 * climb;
     // The tongues lean in towards the middle as the draught gathers them.
-    x *= 1.0 + 0.55 * y / tall;
-    float reach = tall * (0.42 + 1.05 * fpDrift(vec2(x * 3.3 + seed * 1.7, t * 0.42 + seed), 0.42));
+    x *= 1.0 + 0.60 * y / tall;
+    float reach = tall * (0.22 + 1.45 * fpDrift(vec2(x * 4.2 + seed * 1.7, t * 0.44 + seed), 0.44));
+    // Smaller tongues split a broad crest, so no flame ends in a round top.
+    reach *= 0.62 + 0.76 * fpDrift(vec2(x * 11.0 - seed, t * 0.60 + seed), 0.60);
     reach *= exp(-sq(x / wide) * sq(x / wide) * 2.2);
-    reach *= fpFall(0.72, 1.0, abs(p.x) / wide);      // no tongue starts beyond the logs
-    float n = fpDrift(vec2(x * 7.5 + seed, rise * 1.38), 1.38 * FP_RISE) * 0.696 + fpDrift(vec2(x * 16.0 - seed, rise * 2.64 + 3.0), 2.64 * FP_RISE) * 0.216
-            + fpDrift(vec2(x * 33.0 + seed, rise * 4.20), 4.20 * FP_RISE) * 0.088;
+    reach *= fpFall(0.70, 1.0, abs(p.x) / wide);      // no tongue starts beyond the logs
     float k = y / max(reach, 0.02);
-    float body = 1.05 - k * 0.95 + (n - 0.5) * 0.7 * (0.65 + 1.25 * saturate(k));
-    body -= 0.9 * sq(saturate(y / 0.80));          // the tips thin out before the lintel
-    float edge = smoothstep(0.26, 0.66, body) * smoothstep(0.05, 0.22, reach);
-    // A sheet of flame is thin: brightest at its folded edges and hollow in the middle.
-    float fold = 1.0 - abs(2.0 * fpDrift(vec2(x * 10.0 + seed * 2.0, rise * 1.20 + 11.0), 1.20 * FP_RISE) - 1.0);
-    float dens = edge * (0.30 + 0.70 * fold * fold) * smoothstep(-0.05, 0.10, p.y);
-    float heat = saturate(body * 0.75 + 0.20) * (0.47 + 0.63 * fold * fold) * (1.0 + 0.30 * saturate(1.0 - 1.4 * k)) - 0.20 * smoothstep(0.5, 1.1, k);
-    return vec2(dens * (0.35 + 0.65 * smoothstep(0.0, 0.16, y)), heat);
+    // Long filaments, finer and more broken towards the tips, where they pinch off and fly.
+    float n1 = fpDrift(vec2(x * 8.0 + seed, rise * 1.38), 1.38 * FP_RISE);
+    float n2 = fpDrift(vec2(x * 19.0 - seed + 2.0 * e2, rise * 2.64 + 3.0), 2.64 * FP_RISE);
+    float pinch = fpDrift(vec2(x * 3.0 - seed, rise * 3.00 + 5.0), 3.00 * FP_RISE);
+    float body = 0.98 - 0.86 * k + (n1 - 0.5) * (0.55 + 0.90 * saturate(k)) + (n2 - 0.5) * (0.16 + 0.34 * saturate(k));
+    body -= 0.85 * sq(saturate(pinch * 1.5 - 0.5)) * smoothstep(0.35, 0.9, k);
+    body -= 0.9 * sq(saturate(y / 0.86));          // the tips thin out before the lintel
+    float in0 = body - 0.24;                        // 0 at the skin of the flame
+    if (in0 <= 0.0) return vec2(0.0);
+    float edge = smoothstep(0.0, 0.10 + 0.16 * saturate(k), in0) * smoothstep(0.04, 0.16, reach);
+    // Gas burns in its skin: a bright rim, a clearer inside, and folds that show as filaments.
+    float fold = sq(1.0 - abs(2.0 * n1 - 1.0));
+    float rim = exp(-in0 * 5.0);
+    float dens = edge * (veil * (0.16 + 0.44 * rim) + 0.62 * fold * (0.55 + 0.9 * n2));
+    dens *= smoothstep(-0.05, 0.12, p.y) * (0.40 + 0.60 * smoothstep(0.0, 0.14, y));
+    // Hottest low down and in the folds, dull orange where it cools at the tips.
+    float heat = 0.26 + 0.55 * saturate(in0 * 1.3) + 0.42 * fold - 0.30 * smoothstep(0.35, 1.25, k);
+    heat *= 0.42 + 0.58 * smoothstep(0.0, 0.15, y);
+    return vec2(dens, heat);
 }
 
-// All the sheets nearer than tHit, front to back over the background.
+// All the sheets nearer than tHit, back to front over the background.
 vec3 fpFlames(vec3 ro, vec3 rd, float tHit, vec3 back, float t, float size, float grow) {
     vec3 col = back;
-    for (int i = 0; i < 5; i++) {              // from the back sheet to the front one
+    for (int i = 0; i < 6; i++) {              // from the back sheet to the front one
         float f = float(i);
-        float z = 0.47 - 0.085 * f;
+        float z = 0.48 - 0.080 * f;
         float s = (z - ro.z) / rd.z;
         if (s > tHit) continue;
         vec3 q = ro + rd * s;
-        float base = i < 2 ? 0.16 : (i == 4 ? 0.10 : 0.20);
-        float off = i == 0 ? 0.02 : (i == 1 ? -0.17 : (i == 2 ? 0.18 : (i == 3 ? -0.06 : 0.08)));
-        float tall = (i == 4 ? 0.36 : (i == 0 ? 0.74 : 0.66)) * size * grow;
+        float base = i < 2 ? 0.16 : (i == 5 ? 0.06 : (i == 4 ? 0.10 : 0.18));
+        float off = i == 0 ? 0.03 : (i == 1 ? -0.16 : (i == 2 ? 0.17 : (i == 3 ? -0.07 : (i == 4 ? 0.10 : -0.12))));
+        float tall = (i == 5 ? 0.30 : (i == 4 ? 0.50 : (i == 0 ? 0.86 : 0.76))) * size * grow;
         // An off-centre sheet is narrower, so every sheet ends with the logs.
-        float wide = ((i == 4 ? 0.36 : 0.50) - 0.8 * abs(off)) * mix(0.75, 1.1, saturate(size - 0.4));
-        vec2 fl = fpSheet(vec2(q.x - off, q.y - base), 11.0 + f * 23.7, t + f * 3.1, tall, wide);
-        vec3 c = fpHeat(fl.y * 1.10) * 0.68;
-        col = col * (1.0 - 0.62 * fl.x) + c * fl.x * 0.74;
+        float wide = ((i > 3 ? 0.40 : 0.52) - 0.8 * abs(off)) * mix(0.75, 1.1, saturate(size - 0.4));
+        vec2 fl = fpSheet(vec2(q.x - off, q.y - base), 11.0 + f * 23.7, t + f * 3.1, tall, wide, i > 3 ? 0.42 : 1.0);
+        // Gas just leaving the wood burns blue before the soot in it glows.
+        vec3 c = fpHeat(fl.y * 1.10) * 0.74 + vec3(0.02, 0.05, 0.11) * fpFall(0.0, 0.09, q.y - base);
+        col = col * (1.0 - 0.50 * saturate(fl.x)) + c * fl.x * 0.80;
     }
     return col;
 }
 
 vec3 fpSparks(vec2 q, float t, float size) {
     vec3 col = vec3(0.0);
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 14; i++) {
         float f = float(i);
         float life = 2.6 + 2.2 * hash11(f + 4.0);
         float lives = floor(FP_LOOP / life + 0.5);          // whole lives in a loop
@@ -397,7 +471,7 @@ vec3 fpSparks(vec2 q, float t, float size) {
         float y = 0.20 + (0.35 + 0.60 * h.y) * k * (1.4 - 0.4 * k) * 1.4;
         float x = (h.x - 0.5) * 0.62 * (1.0 - 0.35 * k) + 0.06 * sin(k * 7.0 + h.x * 20.0) * k
                 + 0.05 * (vnoise(vec2(k * 6.0, f + n)) - 0.5);
-        vec2 d = (q - vec2(x, y)) * vec2(1.0, 0.75);
+        vec2 d = (q - vec2(x, y)) * vec2(1.0, 0.62);          // drawn out along its flight
         float g = exp(-dot(d, d) / 0.0000075) + 0.05 * exp(-dot(d, d) / 0.00016);
         col += fpHeat(1.0 - 0.6 * k) * g * smoothstep(0.0, 0.08, k) * fpFall(0.55, 1.0, k);
     }
@@ -715,6 +789,12 @@ vec3 visual(vec2 uv, VisualUniforms u) {
         col = fpFlames(ro, rd, tHit, col, t, size, grow);
         vec3 fq = ro + rd * ((0.12 - ro.z) / rd.z);
         col += fpSparks(fq.xy, t, size) * step((0.12 - ro.z) / rd.z, tHit + 0.3);
+        // Thin smoke curls off the tips and up the chimney, lit from below.
+        float puff = 1.1 * fq.y - t * 0.36;
+        float curl = fpDrift(vec2(fq.x * 3.0 + 60.0, puff * 1.5), 0.54) - 0.5;
+        float smoke = fpDrift(vec2(fq.x * 9.0 + 4.5 * curl + 20.0, puff * 2.0 + curl), 0.72);
+        smoke = sq(sq(1.0 - abs(2.0 * smoke - 1.0))) * smoothstep(-0.25, 0.30, curl) * smoothstep(0.38, 0.72, fq.y) * exp(-sq((fq.x + 0.25 * curl) / 0.36));
+        col = col * (1.0 - 0.25 * smoke) + vec3(0.052, 0.030, 0.018) * power * smoke * fpFall(0.45, 1.25, fq.y);
         col += vec3(1.0, 0.36, 0.13) * 0.034 * power * exp(-sq(fq.x / 0.42) - sq((fq.y - 0.36) / 0.36));
     } else {
         // The brick face, with a course of upright bricks over the opening.
