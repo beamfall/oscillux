@@ -508,8 +508,9 @@ export const edgeDir = (last, c) => {
   if (v === 0) v = (last >> (c + 4)) & 3;
   return v === 3 ? 0 : v;
 };
-export function edgeOnly(get, x0, x1, W) {
+export function edgeOnly(get, x0, x1, W, agrees = () => true) {
   for (let c = 0; c < 4; c += 2) {
+    if (!agrees(c)) continue;
     const first = edgeDir(get(x0), c), last = edgeDir(get(x1 - 1), c);
     if (!first || !last || first === last) continue;
     if (x0 > 0 && edgeDir(get(x0 - 1), c) !== first) continue;
@@ -789,6 +790,14 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     // netted.
     let scanRow = 0, scanCol = 0;
     const across = i => lastOf[scanRow + i], down = i => lastOf[i * W + scanCol];
+    // A horizontal edge runs the sub-block's width; a column of moving texture alone can look like one.
+    const columnsAgree = (x0, x1, y0, y1, c) => {
+      for (let y = y0; y < y1; y++) {
+        const v = edgeDir(lastOf[y * W + scanCol], c);
+        if (edgeDir(lastOf[y * W + x0], c) !== v || edgeDir(lastOf[y * W + x1 - 1], c) !== v) return false;
+      }
+      return true;
+    };
     const reachY = REGULAR_REACH * Math.floor(H / BLOCKS_Y);
     for (let y = 0; y < H; y++) {
       const by = rowBlock[y];
@@ -804,7 +813,7 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
         if (!count) continue;
         barea[k] += count;
         scanCol = (x0 + x1) >> 1;
-        if (count > amb && (edgeOnly(across, x0, x1, W) || edgeOnly(down, y0, y1, H))) {
+        if (count > amb && (edgeOnly(across, x0, x1, W) || edgeOnly(down, y0, y1, H, c => columnsAgree(x0, x1, y0, y1, c)))) {
           bfloor[k] += count;
           continue;
         }

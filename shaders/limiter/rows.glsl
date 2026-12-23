@@ -127,16 +127,21 @@ void edgeStep(inout uint first, inout uint prev, inout int turns, uint v) {
     prev = v;
 }
 
-// Vertical edge floor across sub-block column x, rows [y0, y1) (limiter-model.mjs, edgeOnly(down, ...)).
-bool rowsEdgeDown(int x, int y0, int y1, int height, int unit, float deltaMs) {
+// Vertical edge floor over rows [y0, y1) of the middle column of sub-block columns [x0, x1); the first
+// and last columns must agree with it (limiter-model.mjs, edgeOnly(down, ...) with columnsAgree).
+bool rowsEdgeDown(int x0, int x1, int y0, int y1, int height, int unit, float deltaMs) {
+    int x = (x0 + x1) >> 1;
     uint firstL = 0u, prevL = 0u, firstR = 0u, prevR = 0u;
     int turnsL = 0, turnsR = 0;
     uint unused = 0u;
     ivec2 none;
     for (int y = y0; y < y1; y++) {
         uint last = rowsLast(ivec2(x, y), unit, deltaMs, false, unused, none);
-        edgeStep(firstL, prevL, turnsL, edgeDir(last, 0u));
-        edgeStep(firstR, prevR, turnsR, edgeDir(last, 2u));
+        uint a = rowsLast(ivec2(x0, y), unit, deltaMs, false, unused, none);
+        uint b = rowsLast(ivec2(x1 - 1, y), unit, deltaMs, false, unused, none);
+        uint l = edgeDir(last, 0u), r = edgeDir(last, 2u);
+        edgeStep(firstL, prevL, turnsL, edgeDir(a, 0u) == l && edgeDir(b, 0u) == l ? l : 0u);
+        edgeStep(firstR, prevR, turnsR, edgeDir(a, 2u) == r && edgeDir(b, 2u) == r ? r : 0u);
         if (turnsL == 2 && turnsR == 2) return false;
     }
     if (turnsL != 1 && turnsR != 1) return false;
@@ -205,7 +210,7 @@ void main() {
         int by = (BLOCKS_Y * (p.y + 1) - 1) / size.y;
         int y0 = by * size.y / BLOCKS_Y;
         int y1 = (by + 1) * size.y / BLOCKS_Y;
-        whole = rowsEdgeDown((x0 + x1) >> 1, y0, y1, size.y, unit, deltaMs);
+        whole = rowsEdgeDown(x0, x1, y0, y1, size.y, unit, deltaMs);
     }
     if (whole) {
         floorCount = count;

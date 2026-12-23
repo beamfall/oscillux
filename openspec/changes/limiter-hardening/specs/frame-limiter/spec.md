@@ -70,7 +70,10 @@ colour per axis. Luma codes below `UV_LUMA_FLOOR` SHALL leave chromaticity state
 In addition to the horizontal sub-block row boundary check, `rows.glsl`, `limiter-model.mjs`, and
 `limiter-audit.mjs` SHALL check vertical `edgeOnly` across the sub-block column `[y0, y1)` when
 `!whole && count > ambiguous`, placing the sub-block row on the floor when a single boundary
-straddles it vertically.
+straddles it vertically. `rows.glsl` and `limiter-model.mjs` SHALL check the middle column and
+SHALL require the first and last columns of the sub-block to agree with it row by row, so that a
+column of moving texture alone is not taken for an edge. `limiter-audit.mjs` keeps the single-column
+check, which is stricter.
 
 #### Scenario: Coarse horizontal stripes reversing are limited
 
