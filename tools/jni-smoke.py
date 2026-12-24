@@ -96,7 +96,7 @@ def main():
         ROOT / 'packaging/android/AdapterSmoke.java')
     # AdapterSmoke reads conformance/ relative to the repository root.
     region_fixture(out / 'region-sequences.txt')
-    run('java', '-Xcheck:jni', f'-Djava.library.path={out}', '-cp', out / 'classes', 'AdapterSmoke',
+    run('java', '-Xcheck:jni', f'-Djava.library.path={out}{os.pathsep}{library}', '-cp', out / 'classes', 'AdapterSmoke',
         out / 'region-sequences.txt')
 
 

@@ -654,7 +654,7 @@ public final class AdapterSmoke {
         ByteBuffer span = Oscillux.buffer(spSize);
         require(Oscillux.waveformMapMarkers(marker, 1, 10.0, 4, span) == 0);
         try (Oscillux.Waveform wf = new Oscillux.Waveform(32, 1, 4)) {
-            require(wf.push(pcm, 32, 1) == 0);
+            require(wf.push(pcm, 32) == 0);
             require(wf.finish(buckets, 4, summary) == 0);
         }
     }
