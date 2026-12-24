@@ -290,9 +290,11 @@ pub fn evaluate_interlude(now_ms: i64, prev_end_ms: i64, next_start_ms: i64) -> 
     (true, progress, next_start_ms.saturating_sub(now_ms))
 }
 
-/// Finds the active and next lyric lines and interlude state at `now_ms` in `O(log N)`.
+/// Finds the active and next lyric lines and interlude state at `now_ms`.
 ///
-/// Expects `lines` ordered by `start_ms`.
+/// Expects `lines` ordered by `start_ms`. `O(log N)` while the latest started line is active;
+/// otherwise, as in a gap, it walks the earlier lines, `O(N)`, so an overlapping longer line is
+/// still found.
 pub fn find_active_line(now_ms: i64, lines: &[LineTiming]) -> LineLookup {
     if lines.is_empty() {
         return LineLookup::default();

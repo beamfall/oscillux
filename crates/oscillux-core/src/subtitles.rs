@@ -148,7 +148,6 @@ pub struct SubtitleTrack {
     pub metadata: SubtitleMetadata,
     /// Cues sorted monotonically by `(start_ms, end_ms)`.
     pub cues: Vec<SubtitleCue>,
-    prefix_max_end_ms: Vec<u64>,
 }
 
 impl SubtitleTrack {
@@ -160,16 +159,10 @@ impl SubtitleTrack {
 
     /// Iterates over all active cues at `time_ms` (`start_ms <= time_ms < end_ms`) in track order.
     ///
-    /// Uses binary search on both `start_ms` and prefix `max_end_ms` to skip finished cues in
-    /// `O(log N + k)`, performing no allocation.
+    /// Uses binary search to skip cues starting after `time_ms`, and performs no allocation.
     pub fn active_cues(&self, time_ms: u64) -> impl Iterator<Item = &SubtitleCue> {
         let upper = self.cues.partition_point(|cue| cue.start_ms <= time_ms);
-        let lower = if self.prefix_max_end_ms.len() == self.cues.len() {
-            self.prefix_max_end_ms[..upper].partition_point(|&max_end| max_end <= time_ms)
-        } else {
-            0
-        };
-        self.cues[lower..upper]
+        self.cues[..upper]
             .iter()
             .filter(move |cue| time_ms < cue.end_ms)
     }
@@ -295,15 +288,6 @@ fn normalize_and_sort_track(track: &mut SubtitleTrack) {
     track
         .cues
         .sort_by(|a, b| a.start_ms.cmp(&b.start_ms).then(a.end_ms.cmp(&b.end_ms)));
-    track.prefix_max_end_ms.clear();
-    track.prefix_max_end_ms.reserve(track.cues.len());
-    let mut running_max = 0u64;
-    for cue in &track.cues {
-        if cue.end_ms > running_max {
-            running_max = cue.end_ms;
-        }
-        track.prefix_max_end_ms.push(running_max);
-    }
 }
 
 /// Trims only ASCII spaces, tabs, and newlines, preserving all Unicode bidi controls and
@@ -377,7 +361,6 @@ fn parse_srt(text: &str) -> SubtitleTrack {
         format: SubtitleFormat::Srt,
         metadata: SubtitleMetadata::default(),
         cues,
-        prefix_max_end_ms: Vec::new(),
     }
 }
 
@@ -480,7 +463,6 @@ fn parse_webvtt(text: &str) -> SubtitleTrack {
         format: SubtitleFormat::WebVtt,
         metadata,
         cues,
-        prefix_max_end_ms: Vec::new(),
     }
 }
 
@@ -755,7 +737,6 @@ fn parse_ass(text: &str) -> SubtitleTrack {
         format: SubtitleFormat::Ass,
         metadata,
         cues,
-        prefix_max_end_ms: Vec::new(),
     }
 }
 
@@ -1225,7 +1206,6 @@ fn parse_lrc(text: &str) -> SubtitleTrack {
         format: SubtitleFormat::Lrc,
         metadata,
         cues,
-        prefix_max_end_ms: Vec::new(),
     }
 }
 
@@ -1652,6 +1632,13 @@ fn is_strong_ltr_char(ch: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cue_edited_after_parsing_stays_active_until_its_new_end() {
+        let mut track = parse_subtitles("1\n00:00:01,000 --> 00:00:02,000\nOne\n");
+        track.cues[0].end_ms = 3_000;
+        assert_eq!(track.cue_at(2_500).map(|c| c.text.as_str()), Some("One"));
+    }
 
     #[test]
     fn srt_parses_multicue_strips_markup_and_sorts_monotonically() {

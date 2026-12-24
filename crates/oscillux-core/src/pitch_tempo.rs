@@ -25,6 +25,8 @@ pub const MAX_SAMPLE_RATE_HZ: u32 = 192_000;
 pub const MAX_CHANNELS: usize = 2;
 /// Maximum supported parameter smoothing time constant in milliseconds.
 pub const MAX_SMOOTHING_MS: f64 = 2_000.0;
+/// Pitch ratio above unity over which the anti-aliasing resampler fades in (half a semitone).
+const SINC_FADE_RATIO: f64 = 0.03;
 
 /// Resampling interpolation kernel for pitch shifting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -571,35 +573,40 @@ impl PitchTempoProcessor {
                 wsum += w;
             }
             let inv = if wsum.abs() > 1e-12 { 1.0 / wsum } else { 1.0 };
+            // Fade in from the plain read, so a pitch sweep through unity does not click.
+            let wet = ((self.cached_pitch_ratio - 1.0) / SINC_FADE_RATIO).min(1.0);
             for (ch, slot) in out.iter_mut().take(self.channels).enumerate() {
                 let mut acc = 0.0_f64;
                 for (k, &w) in weights.iter().enumerate() {
                     acc += w * self.read_wsola(base + (k as i64 - 3), ch);
                 }
-                *slot = (acc * inv) as f32;
+                let dry = self.read_resampled(base, frac, ch);
+                *slot = (dry + (acc * inv - dry) * wet) as f32;
             }
             return;
         }
+        for (ch, slot) in out.iter_mut().take(self.channels).enumerate() {
+            *slot = self.read_resampled(base, frac, ch) as f32;
+        }
+    }
+
+    fn read_resampled(&self, base: i64, frac: f64, ch: usize) -> f64 {
         match self.resample_mode {
             ResampleMode::Linear => {
-                for (ch, slot) in out.iter_mut().take(self.channels).enumerate() {
-                    let y0 = self.read_wsola(base, ch);
-                    let y1 = self.read_wsola(base + 1, ch);
-                    *slot = (y0 + (y1 - y0) * frac) as f32;
-                }
+                let y0 = self.read_wsola(base, ch);
+                let y1 = self.read_wsola(base + 1, ch);
+                y0 + (y1 - y0) * frac
             }
             ResampleMode::Cubic => {
-                for (ch, slot) in out.iter_mut().take(self.channels).enumerate() {
-                    let ym1 = self.read_wsola(base - 1, ch);
-                    let y0 = self.read_wsola(base, ch);
-                    let y1 = self.read_wsola(base + 1, ch);
-                    let y2 = self.read_wsola(base + 2, ch);
-                    let a0 = -0.5 * ym1 + 1.5 * y0 - 1.5 * y1 + 0.5 * y2;
-                    let a1 = ym1 - 2.5 * y0 + 2.0 * y1 - 0.5 * y2;
-                    let a2 = -0.5 * ym1 + 0.5 * y1;
-                    let a3 = y0;
-                    *slot = (((a0 * frac + a1) * frac + a2) * frac + a3) as f32;
-                }
+                let ym1 = self.read_wsola(base - 1, ch);
+                let y0 = self.read_wsola(base, ch);
+                let y1 = self.read_wsola(base + 1, ch);
+                let y2 = self.read_wsola(base + 2, ch);
+                let a0 = -0.5 * ym1 + 1.5 * y0 - 1.5 * y1 + 0.5 * y2;
+                let a1 = ym1 - 2.5 * y0 + 2.0 * y1 - 0.5 * y2;
+                let a2 = -0.5 * ym1 + 0.5 * y1;
+                let a3 = y0;
+                ((a0 * frac + a1) * frac + a2) * frac + a3
             }
         }
     }
@@ -912,6 +919,26 @@ mod tests {
             im -= x * libm::sin(phase);
         }
         re * re + im * im
+    }
+
+    #[test]
+    fn resampler_is_continuous_where_pitch_crosses_unity() {
+        let mut p = PitchTempoProcessor::new(PitchTempoConfig::default()).unwrap();
+        for (i, v) in p.wsola_ring.iter_mut().enumerate() {
+            *v = if (i / p.channels) % 3 == 0 {
+                0.5
+            } else {
+                -0.25
+            };
+        }
+        p.wsola_completed_end = 64;
+        let mut read = |ratio: f64| {
+            p.cached_pitch_ratio = ratio;
+            let mut out = [0.0_f32; 2];
+            p.write_resampled_frame(16, 0.4, &mut out);
+            out[0]
+        };
+        assert!((read(1.000_002) - read(1.0)).abs() < 1e-3);
     }
 
     #[test]
