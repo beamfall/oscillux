@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change fix-governor-transition-curves-reaction. Update Purpose after archive.
+When a visual transition starts, waits and advances against the music clock, including after seeks
+and drops in beat confidence, so that every host switches visuals at the same moment.
 
 ## Requirements
 

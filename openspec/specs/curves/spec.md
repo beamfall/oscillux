@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change fix-governor-transition-curves-reaction. Update Purpose after archive.
+How the audio-reactive `Curve` evaluator validates its parameters and smooths its output, so that
+every host maps an audio feature to a visual parameter the same way.
 
 ## Requirements
 
