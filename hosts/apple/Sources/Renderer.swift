@@ -352,8 +352,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         if let done = lastRender, done.status == .completed || done.status == .error {
             if done.status == .completed {
                 let ms = (done.gpuEndTime - done.gpuStartTime) * 1000
-                if ms > 0 && ms < 250 {
-                    if !timedBoth { gpuMs = gpuMs.map { $0 + 0.1 * (ms - $0) } ?? ms }
+                if ms > 0 {
+                    if ms < 250, !timedBoth { gpuMs = gpuMs.map { $0 + 0.1 * (ms - $0) } ?? ms }
+                    // the governor tells stalls from pauses itself
                     if model.pinnedQuality == nil { governor.record(ms) }
                 }
             }
