@@ -20,8 +20,8 @@ writer. Record SHALL be allocation-, lock-, and I/O-free. Hosts SHALL own which 
 
 #### Scenario: Sustained budget pressure
 
-- **WHEN** both percentiles are present and p95 exceeds 0.85 times the current interval, p99 exceeds the current interval, or either delivery flag is set
-- **THEN** the default governor classifies the window as over budget and clears the promotion streak
+- **WHEN** `p95_ms` (if present) exceeds `0.85 * interval_ms`, `p99_ms` (if present) exceeds `1.05 * interval_ms` (`P99_JITTER_FACTOR`), or `starved` or `dropping` is set
+- **THEN** the default governor classifies the window as over budget independently of whether the other percentile is absent, clears the promotion streak, and does not increment `stable_streak`
 - **AND** it returns DEMOTE once at least 30 consecutive windows are over budget and `at_floor` is zero
 
 #### Scenario: Sustained pressure with no lower step
@@ -38,9 +38,8 @@ writer. Record SHALL be allocation-, lock-, and I/O-free. Hosts SHALL own which 
 
 #### Scenario: Timing data is missing or a condition breaks
 
-- **WHEN** either percentile is absent
-- **THEN** the governor returns HOLD, marks the sample within budget, clears both pressure streaks, and counts the window toward stability
-- **AND** each pressure streak otherwise clears when its condition breaks, and HOLD counts toward stability except when pressure has reached the demotion threshold with no lower step
+- **WHEN** either percentile is absent and neither the present percentile nor delivery flags are over budget
+- **THEN** the governor returns HOLD, marks the sample within budget, clears the promotion streak, and counts the window toward stability
 
 #### Scenario: A step or reset starts a new measurement period
 
@@ -51,3 +50,21 @@ writer. Record SHALL be allocation-, lock-, and I/O-free. Hosts SHALL own which 
 
 - **WHEN** a host creates a governor with a valid configuration
 - **THEN** it uses the supplied demotion and promotion fractions, consecutive-window counts, and promotion cooldown
+
+### Requirement: Per-frame governor handles sustained stalls and damps promotion bounce
+
+The per-frame `Governor` SHALL keep `pause_gap_ms = 250.0` and `promote_refresh_factor = 1.1`
+defaults, treat consecutive `[pause_gap_ms, pause_gap_ms * STALL_CEILING_FACTOR)` frames as
+slow samples once `stall_streak >= 2` while ignoring isolated hitches and true pauses
+(`>= pause_gap_ms * STALL_CEILING_FACTOR`), and apply exponential `promote_backoff_shift`
+(max `4`) when demoted during post-promotion probation, decaying the shift when probation expires.
+
+#### Scenario: Sustained stalls demote while isolated hitches and long pauses are ignored
+
+- **WHEN** a single `300 ms` frame or a `>= 1000 ms` pause is recorded
+- **THEN** `Governor` ignores it, whereas consecutive `250..1000 ms` frames count as slow samples once `stall_streak >= 2`
+
+#### Scenario: Promotion bounce doubles promotion threshold
+
+- **WHEN** `Governor` demotes during post-promotion probation
+- **THEN** `promote_backoff_shift` increments (up to `4`) and decays by `1` when probation expires without demotion
