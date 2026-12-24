@@ -8,11 +8,13 @@ struct Governor {
     let refreshDrift = 1.002, refreshFloorMs = 4.0
     let demoteFactor: Double, promoteRefreshFactor: Double, promoteTargetFactor: Double
     let demoteFrames = 45, promoteFrames = 300, settleFrames = 30
+    let stallCeilingFactor = 4.0, maxPromoteBackoffShift = 4
     let maxLevel: Int
     private(set) var level: Int
     private(set) var emaMs: Double?
     private var refreshMs: Double
     private var demote = 0, promote = 0, settle = 0
+    private var stallStreak = 0, probation = 0, promoteBackoffShift = 0
 
     init(maxLevel: Int, level: Int, demoteFactor: Double = 1.25,
          promoteRefreshFactor: Double = 1.1, promoteTargetFactor: Double = 0.75) {
@@ -29,10 +31,22 @@ struct Governor {
         emaMs = nil
         refreshMs = targetMs
         demote = 0; promote = 0; settle = 0
+        stallStreak = 0; probation = 0; promoteBackoffShift = 0
     }
 
     mutating func record(_ frameMs: Double) {
-        guard frameMs.isFinite, frameMs > 0, frameMs < pauseGapMs else { return }
+        guard frameMs.isFinite, frameMs > 0 else { return }
+        if frameMs >= pauseGapMs * stallCeilingFactor {
+            stallStreak = 0
+            return
+        }
+        // An isolated hitch is ignored; consecutive ones count as slow frames.
+        if frameMs >= pauseGapMs {
+            stallStreak += 1
+            if stallStreak < 2 { return }
+        } else {
+            stallStreak = 0
+        }
         let sample = min(frameMs, targetMs * sampleCapFactor)
         refreshMs = max(min(min(refreshMs * refreshDrift, targetMs), sample), refreshFloorMs)
         let ema = emaMs.map { $0 + emaAlpha * (sample - $0) } ?? sample
@@ -42,12 +56,29 @@ struct Governor {
         let up = max(refreshMs * promoteRefreshFactor, targetMs * promoteTargetFactor)
         if ema > down {
             demote += 1; promote = 0
-            if demote >= demoteFrames && level > 0 { level -= 1; afterStep() }
+            if demote >= demoteFrames && level > 0 {
+                level -= 1
+                if probation > 0 {
+                    promoteBackoffShift = min(promoteBackoffShift + 1, maxPromoteBackoffShift)
+                    probation = 0
+                }
+                afterStep()
+                return
+            }
         } else if ema < up {
             promote += 1; demote = 0
-            if promote >= promoteFrames && level < maxLevel { level += 1; afterStep() }
+            if promote >= promoteFrames << promoteBackoffShift && level < maxLevel {
+                level += 1
+                probation = promoteFrames
+                afterStep()
+                return
+            }
         } else {
             demote = 0; promote = 0
+        }
+        if probation > 0 {
+            probation -= 1
+            if probation == 0 { promoteBackoffShift = max(promoteBackoffShift - 1, 0) }
         }
     }
 
