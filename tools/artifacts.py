@@ -421,6 +421,8 @@ def wasm(stage, dist):
                     "import": "./media.js",
                     "default": "./media.js",
                 },
+                # Without this, the map would hide the other shipped files, such as the wasm.
+                "./*": "./*",
             },
             "license": SPDX,
             "sideEffects": False,
