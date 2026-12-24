@@ -77,7 +77,11 @@ class WasiRecipeTests(unittest.TestCase):
             'limiter_properties', 'limiter_regions', 'core2_ffi', 'limiter_ffi', 'realtime_paths',
             'ffi_robustness', 'dsp_descriptors', 'reaction_vectors', 'beatgrid_vectors',
             'beatgrid_ffi', 'cdg_vectors', 'cdg_realtime', 'cdg_ffi', 'cdg_present',
-            'window_governor_vectors', 'window_governor_ffi',
+            'window_governor_vectors', 'window_governor_ffi', 'dsp_integrated_loudness', 'dsp_key',
+            'dsp_log_mel', 'dsp_loudness_range', 'dsp_sonic_profile', 'dsp_spectral', 'dsp_tempo',
+            'limiter_overlay', 'overlay_uniforms', 'overlay_ffi', 'transition_vectors',
+            'transition_ffi', 'uniforms_goldens', 'header_constants', 'palette_ffi',
+            'palette_waveform_ffi', 'photo_ambient_lyrics_ffi', 'sweet_fade_ffi',
         })
         self.assertEqual(execute.call_args.args[2], {'selected': 'environment'})
 
