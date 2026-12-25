@@ -20,11 +20,17 @@ pub const MAX_THUMBHASH_DIM: u32 = 100;
 /// Target longest edge in pixels used by [`thumbhash_to_rgba`].
 pub const DEFAULT_DECODE_DIM: u32 = 32;
 
+/// Maximum pixel dimension accepted by [`downscale_rgba`] (destination) and
+/// [`thumbhash_to_rgba_with_size`].
+pub const MAX_DECODE_DIM: u32 = 4096;
+
 /// Errors returned by ThumbHash encoding, decoding, and RGBA downscaling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThumbHashError {
     /// Width or height was zero.
     ZeroDimensions,
+    /// Requested width or height exceeded [`MAX_DECODE_DIM`].
+    DimensionsTooLarge,
     /// `rgba.len()` did not equal `width * height * 4`, or pixel buffer size overflowed.
     InvalidRgbaLength,
     /// ThumbHash byte slice was shorter than required by its header/channel count.
@@ -37,6 +43,9 @@ impl fmt::Display for ThumbHashError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ZeroDimensions => write!(f, "image dimensions must be non-zero"),
+            Self::DimensionsTooLarge => {
+                write!(f, "image dimensions exceed maximum of {MAX_DECODE_DIM}")
+            }
             Self::InvalidRgbaLength => {
                 write!(f, "RGBA byte slice length does not match dimensions")
             }
@@ -100,6 +109,9 @@ pub fn downscale_rgba(
     if src_width == 0 || src_height == 0 || dst_width == 0 || dst_height == 0 {
         return Err(ThumbHashError::ZeroDimensions);
     }
+    if dst_width > MAX_DECODE_DIM || dst_height > MAX_DECODE_DIM {
+        return Err(ThumbHashError::DimensionsTooLarge);
+    }
     let expected = rgba_byte_len(src_width, src_height)?;
     if rgba.len() != expected {
         return Err(ThumbHashError::InvalidRgbaLength);
@@ -113,86 +125,87 @@ pub fn downscale_rgba(
     let dw = dst_width as usize;
     let dh = dst_height as usize;
 
-    // Pass 1: horizontal area filter in premultiplied f64 space -> dw * sh * 4.
-    let horiz_len = dw
-        .checked_mul(sh)
-        .and_then(|n| n.checked_mul(4))
-        .ok_or(ThumbHashError::InvalidRgbaLength)?;
-    let mut horiz = vec![0.0_f64; horiz_len];
+    // Stream the horizontal area filter one source row at a time so temporary memory is
+    // O(dst_width) rather than O(dst_width * src_height), preventing tiny tall images (e.g.
+    // 1x65536 -> 4096x1) from allocating gigabytes of intermediate f64 buffers while keeping
+    // output bit-identical to a full two-pass horizontal-then-vertical filter.
+    let row_len = dw.checked_mul(4).ok_or(ThumbHashError::InvalidRgbaLength)?;
+    let mut cached_row = vec![0.0_f64; row_len];
+    let mut cached_sy: Option<usize> = None;
+    let mut acc_row = vec![0.0_f64; row_len];
 
     let x_spans = build_box_spans(sw, dw);
-    for sy in 0..sh {
-        let src_row = &rgba[sy * sw * 4..(sy + 1) * sw * 4];
-        let dst_row = &mut horiz[sy * dw * 4..(sy + 1) * dw * 4];
-        for (dx, span) in x_spans.iter().enumerate() {
-            let mut acc_r = 0.0_f64;
-            let mut acc_g = 0.0_f64;
-            let mut acc_b = 0.0_f64;
-            let mut acc_a = 0.0_f64;
-            let mut acc_w = 0.0_f64;
-
-            for (sx, wx) in span.iter() {
-                let p = sx * 4;
-                let a = f64::from(src_row[p + 3]) / 255.0;
-                let wa = wx * a;
-                acc_r += wa * (f64::from(src_row[p]) / 255.0);
-                acc_g += wa * (f64::from(src_row[p + 1]) / 255.0);
-                acc_b += wa * (f64::from(src_row[p + 2]) / 255.0);
-                acc_a += wa;
-                acc_w += wx;
-            }
-
-            let inv_w = if acc_w > 0.0 { 1.0 / acc_w } else { 0.0 };
-            let out = dx * 4;
-            dst_row[out] = acc_r * inv_w;
-            dst_row[out + 1] = acc_g * inv_w;
-            dst_row[out + 2] = acc_b * inv_w;
-            dst_row[out + 3] = acc_a * inv_w;
-        }
-    }
-
-    // Pass 2: vertical area filter and un-premultiply -> dw * dh * 4 RGBA8 bytes.
+    let y_spans = build_box_spans(sh, dh);
     let out_len = rgba_byte_len(dst_width, dst_height)?;
     let mut out = vec![0_u8; out_len];
-    let y_spans = build_box_spans(sh, dh);
 
-    for (dy, span) in y_spans.iter().enumerate() {
-        for dx in 0..dw {
-            let mut acc_r = 0.0_f64;
-            let mut acc_g = 0.0_f64;
-            let mut acc_b = 0.0_f64;
-            let mut acc_a = 0.0_f64;
-            let mut acc_w = 0.0_f64;
+    for (dy, y_span) in y_spans.iter().enumerate() {
+        acc_row.fill(0.0);
+        let mut acc_w = 0.0_f64;
 
-            for (sy, wy) in span.iter() {
-                let p = (sy * dw + dx) * 4;
-                acc_r += wy * horiz[p];
-                acc_g += wy * horiz[p + 1];
-                acc_b += wy * horiz[p + 2];
-                acc_a += wy * horiz[p + 3];
-                acc_w += wy;
+        for (sy, wy) in y_span.iter() {
+            if cached_sy != Some(sy) {
+                let src_row = &rgba[sy * sw * 4..(sy + 1) * sw * 4];
+                for (dx, span) in x_spans.iter().enumerate() {
+                    let mut acc_r = 0.0_f64;
+                    let mut acc_g = 0.0_f64;
+                    let mut acc_b = 0.0_f64;
+                    let mut acc_a = 0.0_f64;
+                    let mut xw_sum = 0.0_f64;
+
+                    for (sx, wx) in span.iter() {
+                        let p = sx * 4;
+                        let a = f64::from(src_row[p + 3]) / 255.0;
+                        let wa = wx * a;
+                        acc_r += wa * (f64::from(src_row[p]) / 255.0);
+                        acc_g += wa * (f64::from(src_row[p + 1]) / 255.0);
+                        acc_b += wa * (f64::from(src_row[p + 2]) / 255.0);
+                        acc_a += wa;
+                        xw_sum += wx;
+                    }
+
+                    let inv_w = if xw_sum > 0.0 { 1.0 / xw_sum } else { 0.0 };
+                    let idx = dx * 4;
+                    cached_row[idx] = acc_r * inv_w;
+                    cached_row[idx + 1] = acc_g * inv_w;
+                    cached_row[idx + 2] = acc_b * inv_w;
+                    cached_row[idx + 3] = acc_a * inv_w;
+                }
+                cached_sy = Some(sy);
             }
 
+            for (acc, &val) in acc_row.iter_mut().zip(cached_row.iter()) {
+                *acc += wy * val;
+            }
+            acc_w += wy;
+        }
+
+        let out_row = &mut out[dy * row_len..(dy + 1) * row_len];
+        for dx in 0..dw {
+            let p = dx * 4;
+            let acc_r = acc_row[p];
+            let acc_g = acc_row[p + 1];
+            let acc_b = acc_row[p + 2];
+            let acc_a = acc_row[p + 3];
             let out_a = if acc_w > 0.0 {
                 (acc_a / acc_w).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            let p = (dy * dw + dx) * 4;
             if acc_a > 1e-9 && out_a > 0.0 {
                 // Dividing by acc_a cancels acc_w and un-premultiplies in one step.
                 let r = (acc_r / acc_a).clamp(0.0, 1.0);
                 let g = (acc_g / acc_a).clamp(0.0, 1.0);
                 let b = (acc_b / acc_a).clamp(0.0, 1.0);
-                out[p] = quantize_u8_f64(r);
-                out[p + 1] = quantize_u8_f64(g);
-                out[p + 2] = quantize_u8_f64(b);
-                out[p + 3] = quantize_u8_f64(out_a);
+                out_row[p] = quantize_u8_f64(r);
+                out_row[p + 1] = quantize_u8_f64(g);
+                out_row[p + 2] = quantize_u8_f64(b);
+                out_row[p + 3] = quantize_u8_f64(out_a);
             } else {
-                out[p] = 0;
-                out[p + 1] = 0;
-                out[p + 2] = 0;
-                out[p + 3] = 0;
+                out_row[p] = 0;
+                out_row[p + 1] = 0;
+                out_row[p + 2] = 0;
+                out_row[p + 3] = 0;
             }
         }
     }
@@ -259,6 +272,9 @@ pub fn thumbhash_to_rgba_with_size(
 ) -> Result<Vec<u8>, ThumbHashError> {
     if width == 0 || height == 0 {
         return Err(ThumbHashError::ZeroDimensions);
+    }
+    if width > MAX_DECODE_DIM || height > MAX_DECODE_DIM {
+        return Err(ThumbHashError::DimensionsTooLarge);
     }
     let header = parse_hash_header(hash)?;
     let out_len = rgba_byte_len(width, height)?;
@@ -871,5 +887,47 @@ mod tests {
         );
         let decoded_portrait = thumbhash_to_rgba(&portrait_hash).unwrap();
         assert!(decoded_portrait.height > decoded_portrait.width);
+    }
+
+    #[test]
+    fn downscale_rgba_handles_tall_thin_to_wide_thin_without_huge_buffer() {
+        // Previously allocated dst_width * src_height * 4 * 8 bytes (~8 GiB) for `horiz`.
+        let src_h = 65_536u32;
+        let dst_w = MAX_DECODE_DIM;
+        let mut src = vec![0u8; (src_h * 4) as usize];
+        for px in src.chunks_exact_mut(4) {
+            px[0] = 64;
+            px[1] = 128;
+            px[2] = 192;
+            px[3] = 255;
+        }
+        let out = downscale_rgba(&src, 1, src_h, dst_w, 1).unwrap();
+        assert_eq!(out.len(), (dst_w * 4) as usize);
+        for px in out.chunks_exact(4) {
+            assert_eq!(px, [64, 128, 192, 255]);
+        }
+    }
+
+    #[test]
+    fn rejects_excessive_decode_and_downscale_dimensions() {
+        let pixel = [255u8, 0, 0, 255];
+        assert_eq!(
+            downscale_rgba(&pixel, 1, 1, MAX_DECODE_DIM + 1, 1),
+            Err(ThumbHashError::DimensionsTooLarge)
+        );
+        assert_eq!(
+            downscale_rgba(&pixel, 1, 1, 1, MAX_DECODE_DIM + 1),
+            Err(ThumbHashError::DimensionsTooLarge)
+        );
+
+        let hash = rgba_to_thumbhash(1, 1, &pixel).unwrap();
+        assert_eq!(
+            thumbhash_to_rgba_with_size(&hash, MAX_DECODE_DIM + 1, 1),
+            Err(ThumbHashError::DimensionsTooLarge)
+        );
+        assert_eq!(
+            thumbhash_to_rgba_with_size(&hash, 1, MAX_DECODE_DIM + 1),
+            Err(ThumbHashError::DimensionsTooLarge)
+        );
     }
 }

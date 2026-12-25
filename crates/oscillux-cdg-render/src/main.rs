@@ -18,6 +18,22 @@ use std::process::ExitCode;
 use oscillux_core::cdg::present::{Presenter, EASE_MS, MAX_DIMENSION};
 use oscillux_core::cdg::{Decoder, PACKS_PER_SECOND};
 
+/// Maximum CD+G stream size read from stdin (64 MiB: >2.4 hours at 300 packs/s).
+const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
+
+fn read_stream<R: Read>(reader: R, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let limit = (max_bytes as u64).saturating_add(1);
+    let mut stream = Vec::new();
+    reader
+        .take(limit)
+        .read_to_end(&mut stream)
+        .map_err(|error| format!("reading stdin: {error}"))?;
+    if stream.len() > max_bytes {
+        return Err(format!("stream exceeds maximum size of {max_bytes} bytes"));
+    }
+    Ok(stream)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PixFmt {
     Rgba,
@@ -96,11 +112,13 @@ fn main() -> ExitCode {
     if o.frames == Some(0) {
         return ExitCode::SUCCESS;
     }
-    let mut stream = Vec::new();
-    if let Err(error) = io::stdin().lock().read_to_end(&mut stream) {
-        eprintln!("oscillux-cdg-render: reading stdin: {error}");
-        return ExitCode::from(1);
-    }
+    let stream = match read_stream(io::stdin().lock(), MAX_STREAM_BYTES) {
+        Ok(stream) => stream,
+        Err(message) => {
+            eprintln!("oscillux-cdg-render: {message}");
+            return ExitCode::from(1);
+        }
+    };
     let mut decoder = Decoder::new(&stream);
     drop(stream);
     let mut presenter = Presenter::new(o.width, o.height).expect("dimensions checked");
@@ -317,5 +335,16 @@ mod tests {
         rgba_to_yuv420p(&f_hold1, w, h, &mut y1);
         rgba_to_yuv420p(&f_hold2, w, h, &mut y2);
         assert_eq!(y1, y2);
+    }
+
+    #[test]
+    fn read_stream_enforces_max_bytes() {
+        let data = [0x42u8; 32];
+        assert_eq!(read_stream(&data[..], 32).unwrap().len(), 32);
+        let err = read_stream(&data[..], 31).unwrap_err();
+        assert!(
+            err.contains("exceeds maximum size"),
+            "unexpected err: {err}"
+        );
     }
 }

@@ -18,6 +18,12 @@ pub const DEFAULT_LRC_TAIL_MS: u64 = 5_000;
 /// Maximum absolute LRC `[offset:]` shift accepted (1 hour, matching Beat/Beamfall lyric rules).
 const MAX_OFFSET_MS: i64 = 3_600_000;
 
+/// Maximum number of leading `[mm:ss.xx]` timestamps honored on a single LRC line.
+const MAX_TIMESTAMPS_PER_LINE: usize = 64;
+
+/// Maximum byte length inspected inside an ELRC `<...>` or LRC `[...]` timestamp.
+const MAX_LRC_STAMP_INNER_LEN: usize = 32;
+
 /// Supported subtitle and synced-lyric formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubtitleFormat {
@@ -821,8 +827,9 @@ fn parse_ass_text_and_karaoke(
 
     let bytes = raw.as_bytes();
     let mut i = 0;
+    let mut no_more_close_brace = false;
     while i < bytes.len() {
-        if bytes[i] == b'{' {
+        if bytes[i] == b'{' && !no_more_close_brace {
             if let Some(close_rel) = raw[i..].find('}') {
                 let block = &raw[i + 1..i + close_rel];
                 let (drawing_after, ops) = parse_ass_override_block(block, in_drawing);
@@ -887,6 +894,8 @@ fn parse_ass_text_and_karaoke(
                 }
                 i += close_rel + 1;
                 continue;
+            } else {
+                no_more_close_brace = true;
             }
         }
 
@@ -1098,7 +1107,9 @@ fn parse_lrc(text: &str) -> SubtitleTrack {
         let mut malformed = false;
         while rest.starts_with('[') {
             if let Some((ms, consumed)) = parse_lrc_bracket_stamp(rest) {
-                starts.push(ms);
+                if starts.len() < MAX_TIMESTAMPS_PER_LINE {
+                    starts.push(ms);
+                }
                 rest = &rest[consumed..];
             } else {
                 // Reject lines with an out-of-range numeric bracket stamp like [00:65.00].
@@ -1164,16 +1175,23 @@ fn parse_lrc(text: &str) -> SubtitleTrack {
 
     raw_entries.sort_by_key(|a| a.start_ms);
 
+    let mut next_starts = alloc::vec![None; raw_entries.len()];
+    let mut next_distinct_start: Option<u64> = None;
+    for i in (0..raw_entries.len()).rev() {
+        let cur_start = raw_entries[i].start_ms;
+        if i + 1 < raw_entries.len() && raw_entries[i + 1].start_ms > cur_start {
+            next_distinct_start = Some(raw_entries[i + 1].start_ms);
+        }
+        next_starts[i] = next_distinct_start;
+    }
+
     let mut cues = Vec::new();
     for i in 0..raw_entries.len() {
         if raw_entries[i].is_end_marker {
             continue;
         }
         let start_ms = raw_entries[i].start_ms;
-        let next_start = raw_entries[i + 1..]
-            .iter()
-            .find(|next| next.start_ms > start_ms)
-            .map(|next| next.start_ms);
+        let next_start = next_starts[i];
 
         let end_ms = match (raw_entries[i].explicit_word_end_ms, next_start) {
             (Some(word_end), Some(ns)) if word_end > start_ms => word_end.min(ns),
@@ -1217,49 +1235,59 @@ fn parse_elrc_body(raw: &str, line_start_ms: u64) -> (String, Vec<SubtitleWord>,
     let mut explicit_end_ms: Option<u64> = None;
     let mut saw_word_stamp = false;
 
-    let mut rest = trim_ascii_horiz(raw);
-    while let Some(open) = rest.find('<') {
-        if let Some(close_rel) = rest[open..].find('>') {
-            let inside = &rest[open + 1..open + close_rel];
-            if let Some(ts_ms) = parse_lrc_stamp_inner(inside) {
-                let before = &rest[..open];
-                full_text.push_str(before);
-                if !saw_word_stamp {
-                    saw_word_stamp = true;
-                    let prefix_trimmed = trim_ascii_horiz(before);
-                    if !prefix_trimmed.is_empty() {
-                        words.push(SubtitleWord {
-                            start_ms: line_start_ms,
-                            end_ms: ts_ms.max(line_start_ms),
-                            text: before.trim_start_matches([' ', '\t']).to_string(),
-                            kind: KaraokeKind::Sweep,
-                        });
+    let trimmed = trim_ascii_horiz(raw);
+    let mut pos = 0usize;
+    let mut next_close = trimmed.find('>');
+    while let Some(open_rel) = trimmed[pos..].find('<') {
+        let open = pos + open_rel;
+        if next_close.is_some_and(|c| c < open) {
+            next_close = trimmed[open..].find('>').map(|r| open + r);
+        }
+        if let Some(close) = next_close {
+            let inside = &trimmed[open + 1..close];
+            if inside.len() <= MAX_LRC_STAMP_INNER_LEN {
+                if let Some(ts_ms) = parse_lrc_stamp_inner(inside) {
+                    let before = &trimmed[pos..open];
+                    full_text.push_str(before);
+                    if !saw_word_stamp {
+                        saw_word_stamp = true;
+                        let prefix_trimmed = trim_ascii_horiz(before);
+                        if !prefix_trimmed.is_empty() {
+                            words.push(SubtitleWord {
+                                start_ms: line_start_ms,
+                                end_ms: ts_ms.max(line_start_ms),
+                                text: before.trim_start_matches([' ', '\t']).to_string(),
+                                kind: KaraokeKind::Sweep,
+                            });
+                        }
+                        current_start = Some(ts_ms);
+                        current_buf.clear();
+                    } else if let Some(prev_start) = current_start {
+                        current_buf.push_str(before);
+                        flush_word_segment(
+                            &mut words,
+                            &mut current_buf,
+                            prev_start,
+                            ts_ms,
+                            KaraokeKind::Sweep,
+                        );
+                        current_start = Some(ts_ms);
                     }
-                    current_start = Some(ts_ms);
-                    current_buf.clear();
-                } else if let Some(prev_start) = current_start {
-                    current_buf.push_str(before);
-                    flush_word_segment(
-                        &mut words,
-                        &mut current_buf,
-                        prev_start,
-                        ts_ms,
-                        KaraokeKind::Sweep,
-                    );
-                    current_start = Some(ts_ms);
+                    explicit_end_ms = Some(ts_ms);
+                    pos = close + 1;
+                    continue;
                 }
-                explicit_end_ms = Some(ts_ms);
-                rest = &rest[open + close_rel + 1..];
-                continue;
             }
         }
         // Not a valid ELRC <timestamp>: emit up to and including '<' literally.
-        full_text.push_str(&rest[..=open]);
+        full_text.push_str(&trimmed[pos..=open]);
         if saw_word_stamp {
-            current_buf.push_str(&rest[..=open]);
+            current_buf.push_str(&trimmed[pos..=open]);
         }
-        rest = &rest[open + 1..];
+        pos = open + 1;
     }
+
+    let rest = &trimmed[pos..];
 
     full_text.push_str(rest);
     if saw_word_stamp {
@@ -1347,7 +1375,11 @@ fn looks_like_numeric_lrc_stamp(s: &str) -> bool {
 }
 
 fn parse_lrc_stamp_inner(inner: &str) -> Option<u64> {
-    let (min_str, rest) = inner.split_once(':')?;
+    if inner.len() > MAX_LRC_STAMP_INNER_LEN {
+        return None;
+    }
+    let colon = inner.bytes().take(5).position(|b| b == b':')?;
+    let (min_str, rest) = (&inner[..colon], &inner[colon + 1..]);
     if min_str.is_empty() || min_str.len() > 4 || !min_str.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -1841,5 +1873,58 @@ mod tests {
 
         assert_eq!(detect_text_direction("Tiếng Việt"), TextDirection::Ltr);
         assert_eq!(detect_text_direction("٠١٢٣"), TextDirection::Neutral);
+    }
+
+    #[test]
+    fn lrc_caps_timestamps_per_line_without_leaking_into_text() {
+        let mut line = String::new();
+        for i in 0..(MAX_TIMESTAMPS_PER_LINE + 20) {
+            let mins = i / 60;
+            let secs = i % 60;
+            line.push_str(&format!("[{mins:02}:{secs:02}.00]"));
+        }
+        line.push_str("Chorus");
+        let track = parse_subtitles(&line);
+        assert_eq!(track.format, SubtitleFormat::Lrc);
+        assert_eq!(track.cues.len(), MAX_TIMESTAMPS_PER_LINE);
+        assert!(track.cues.iter().all(|c| c.text == "Chorus"));
+    }
+
+    #[test]
+    fn lrc_next_start_reverse_pass_handles_duplicate_timestamps() {
+        let mut lrc = String::new();
+        for i in 0..200 {
+            lrc.push_str(&format!("[00:05.00]Same {i}\n"));
+        }
+        lrc.push_str("[00:10.00]Next\n");
+        let track = parse_subtitles(&lrc);
+        assert_eq!(track.cues.len(), 201);
+        for cue in &track.cues[..200] {
+            assert_eq!(cue.start_ms, 5_000);
+            assert_eq!(cue.end_ms, 10_000);
+        }
+        assert_eq!(track.cues[200].start_ms, 10_000);
+        assert_eq!(track.cues[200].end_ms, 10_000 + DEFAULT_LRC_TAIL_MS);
+    }
+
+    #[test]
+    fn unclosed_delimiters_in_ass_and_elrc_preserve_text_in_linear_time() {
+        let braces = "{".repeat(5_000);
+        let ass =
+            format!("[Events]\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{braces}end\n");
+        let ass_track = parse_subtitles(&ass);
+        assert_eq!(ass_track.cues.len(), 1);
+        assert_eq!(ass_track.cues[0].text, format!("{braces}end"));
+
+        let angles = "<".repeat(5_000);
+        let elrc_unclosed = format!("[00:01.00]{angles}end\n");
+        let elrc_track = parse_subtitles(&elrc_unclosed);
+        assert_eq!(elrc_track.cues.len(), 1);
+        assert_eq!(elrc_track.cues[0].text, format!("{angles}end"));
+
+        let elrc_far_close = format!("[00:01.00]{angles}not-a-time>\n");
+        let elrc_far_track = parse_subtitles(&elrc_far_close);
+        assert_eq!(elrc_far_track.cues.len(), 1);
+        assert_eq!(elrc_far_track.cues[0].text, format!("{angles}not-a-time>"));
     }
 }

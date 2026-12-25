@@ -12,10 +12,12 @@
 //! right and down by the horizontal (0..=5) and vertical (0..=11) scroll offsets.
 //!
 //! [`Decoder::new`] copies the stream and decodes it once, keeping checkpoints of the decoder
-//! state wherever the replay work since the previous checkpoint reaches a fixed budget, so a seek
-//! to any position restores at most one checkpoint and replays a bounded number of packs. All
-//! allocation happens there; advancing, seeking and reading never allocate, lock or do I/O.
-//! Everything is integer arithmetic, so every target decodes the same bytes.
+//! state wherever the replay work since the previous checkpoint reaches the current budget,
+//! starting at [`CHECKPOINT_BUDGET`]. Once [`MAX_CHECKPOINTS`] is reached, every other
+//! checkpoint is dropped and the budget doubles, so checkpoint memory stays capped while seek
+//! replay work grows with the stream. All allocation happens there; advancing, seeking and
+//! reading never allocate, lock or do I/O. Everything is integer arithmetic, so every target
+//! decodes the same bytes.
 
 pub mod present;
 mod state;
@@ -70,12 +72,20 @@ pub const INSTRUCTION_LOAD_COLOURS_HIGH: u8 = 31;
 /// Tile Block XOR: exclusive-or one 6 x 12 tile in two colours into the screen.
 pub const INSTRUCTION_TILE_XOR: u8 = 38;
 
-/// Replay work, in tile-block units, after which loading takes a checkpoint. A full-screen
-/// instruction counts as [`FULL_SCREEN_COST`] units, every other decoded pack as one, so a seek
-/// replays at most this much work after restoring one checkpoint.
+/// Initial replay work, in tile-block units, after which loading takes a checkpoint. A
+/// full-screen instruction counts as [`FULL_SCREEN_COST`] units, every other decoded pack as
+/// one. Before thinning begins, a seek replays at most this much work after restoring one
+/// checkpoint; once [`MAX_CHECKPOINTS`] is reached, odd-indexed checkpoints are dropped and the
+/// effective budget doubles so checkpoint memory stays capped while replay work grows with the
+/// stream.
 pub const CHECKPOINT_BUDGET: u32 = 2048;
 /// Replay cost of an instruction that rewrites the whole screen (Memory Preset and the scrolls).
 pub const FULL_SCREEN_COST: u32 = 64;
+/// Maximum number of checkpoints retained by [`Decoder::new`]. When a stream reaches this cap,
+/// every other checkpoint is dropped and the checkpoint budget doubles, keeping checkpoint memory
+/// strictly bounded (~16 MiB for `SCREEN_PIXELS / 2` bytes per slot) while staying spread across
+/// the full stream.
+pub const MAX_CHECKPOINTS: usize = 512;
 
 /// Bit of [`Decoder::changes`]: some screen indices may have changed (see [`Decoder::dirty`]).
 pub const CHANGED_SCREEN: u32 = 1;
@@ -159,12 +169,17 @@ impl Decoder {
         let mut state = State::new();
         let mut checkpoints = Vec::new();
         let mut screens = Vec::new();
+        let mut budget = CHECKPOINT_BUDGET;
         let mut cost = 0u32;
         let mut ignored = [0u16; 4];
         push_checkpoint(&mut checkpoints, &mut screens, &state, 0);
         for (index, pack) in packs.chunks_exact(PACK_SIZE).enumerate() {
-            cost += state.apply(pack, &mut ignored);
-            if cost >= CHECKPOINT_BUDGET {
+            cost = cost.saturating_add(state.apply(pack, &mut ignored));
+            if cost >= budget {
+                if checkpoints.len() >= MAX_CHECKPOINTS {
+                    thin_checkpoints(&mut checkpoints, &mut screens);
+                    budget = budget.saturating_mul(2);
+                }
                 push_checkpoint(&mut checkpoints, &mut screens, &state, index as u64 + 1);
                 cost = 0;
             }
@@ -369,5 +384,116 @@ fn push_checkpoint(checkpoints: &mut Vec<Checkpoint>, screens: &mut Vec<u8>, s: 
     });
     for pair in s.screen.chunks_exact(2) {
         screens.push(pair[0] | (pair[1] << 4));
+    }
+}
+
+/// Drops every odd-indexed checkpoint and compacts `screens` in place, keeping slot 0 (position 0).
+fn thin_checkpoints(checkpoints: &mut Vec<Checkpoint>, screens: &mut Vec<u8>) {
+    let screen_bytes = SCREEN_PIXELS / 2;
+    let mut keep = 0usize;
+    for idx in (0..checkpoints.len()).step_by(2) {
+        checkpoints[keep] = checkpoints[idx];
+        if keep != idx {
+            screens.copy_within(
+                idx * screen_bytes..(idx + 1) * screen_bytes,
+                keep * screen_bytes,
+            );
+        }
+        keep += 1;
+    }
+    checkpoints.truncate(keep);
+    screens.truncate(keep * screen_bytes);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+
+    #[test]
+    fn adversarial_full_screen_stream_bounds_checkpoints_and_preserves_seeks() {
+        // Each window hits exactly CHECKPOINT_BUDGET: 31 Memory Presets (cost 31 * 64 = 1984)
+        // followed by 64 Tile Normals (cost 64 * 1 = 64) that stamp a distinct pattern so every
+        // retained checkpoint has a unique full screen across multiple thinnings.
+        let presets_per_window = (CHECKPOINT_BUDGET / FULL_SCREEN_COST - 1) as usize;
+        let tiles_per_window = FULL_SCREEN_COST as usize;
+        let packs_per_window = presets_per_window + tiles_per_window;
+        // 512 checkpoints -> thin #1 (budget 2x, 256 kept) -> +256 checkpoints -> thin #2
+        // (budget 4x, 256 kept) -> +16 checkpoints.
+        let windows = MAX_CHECKPOINTS + (MAX_CHECKPOINTS / 2 + 16) * 2;
+        let pack_count = windows * packs_per_window;
+        let mut stream = vec![0u8; pack_count * PACK_SIZE];
+        for window in 0..windows {
+            let base = window * packs_per_window;
+            let bg = (window % 15) as u8;
+            for p in 0..presets_per_window {
+                let pack = &mut stream[(base + p) * PACK_SIZE..(base + p + 1) * PACK_SIZE];
+                pack[0] = COMMAND_TV_GRAPHICS;
+                pack[1] = INSTRUCTION_MEMORY_PRESET;
+                pack[4] = bg;
+            }
+            for t in 0..tiles_per_window {
+                let idx = base + presets_per_window + t;
+                let pack = &mut stream[idx * PACK_SIZE..(idx + 1) * PACK_SIZE];
+                pack[0] = COMMAND_TV_GRAPHICS;
+                pack[1] = INSTRUCTION_TILE_NORMAL;
+                pack[4] = (window % 16) as u8;
+                pack[5] = ((window + t + 7) % 16) as u8;
+                pack[6] = ((window + t) % (SCREEN_HEIGHT / TILE_HEIGHT)) as u8;
+                pack[7] = ((window / 18 + t) % (SCREEN_WIDTH / TILE_WIDTH)) as u8;
+                for (r, b) in pack[8..20].iter_mut().enumerate() {
+                    *b = ((window.wrapping_mul(3) + r + t) & 0x3F) as u8;
+                }
+            }
+        }
+        let mut decoder = Decoder::new(&stream);
+        assert!(
+            decoder.checkpoint_count() <= MAX_CHECKPOINTS,
+            "checkpoint_count={} exceeded MAX_CHECKPOINTS={}",
+            decoder.checkpoint_count(),
+            MAX_CHECKPOINTS
+        );
+        assert!(decoder.checkpoint_count() >= 2);
+        assert_eq!(decoder.checkpoints[0].applied, 0);
+        // Confirm at least two thinnings occurred (slot 1 advanced by at least 4x the initial gap).
+        assert!(
+            decoder.checkpoints[1].applied >= (4 * packs_per_window) as u64,
+            "expected >=2 thinnings, got slot 1 applied={}",
+            decoder.checkpoints[1].applied
+        );
+        // Checkpoints remain strictly increasing.
+        for pair in decoder.checkpoints.windows(2) {
+            assert!(pair[0].applied < pair[1].applied);
+        }
+
+        // Verify full screen contents at every retained checkpoint against a sequential replay.
+        let mut expected_screens = Vec::with_capacity(decoder.checkpoint_count());
+        let mut replay = State::new();
+        let mut ignored = [0u16; 4];
+        let mut applied_so_far = 0usize;
+        for cp in &decoder.checkpoints {
+            let target = cp.applied as usize;
+            for pack in
+                stream[applied_so_far * PACK_SIZE..target * PACK_SIZE].chunks_exact(PACK_SIZE)
+            {
+                replay.apply(pack, &mut ignored);
+            }
+            applied_so_far = target;
+            expected_screens.push((cp.applied, replay.screen.clone()));
+        }
+
+        // Ensure sampled retained checkpoints actually have distinct screens.
+        assert_ne!(expected_screens[1].1, expected_screens[2].1);
+
+        // Seek in reverse order so advance_to must restore each retained checkpoint directly.
+        for (target, expected_screen) in expected_screens.iter().rev() {
+            decoder.advance_to(*target);
+            assert_eq!(decoder.applied(), *target);
+            assert_eq!(
+                decoder.state().screen,
+                *expected_screen,
+                "screen mismatch after seeking to retained checkpoint {target}"
+            );
+        }
     }
 }
