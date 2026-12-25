@@ -1910,7 +1910,8 @@ mod tests {
     #[test]
     fn unclosed_delimiters_in_ass_and_elrc_preserve_text_in_linear_time() {
         let braces = "{".repeat(5_000);
-        let ass = format!("[Events]\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{braces}end\n");
+        let ass =
+            format!("[Events]\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{braces}end\n");
         let ass_track = parse_subtitles(&ass);
         assert_eq!(ass_track.cues.len(), 1);
         assert_eq!(ass_track.cues[0].text, format!("{braces}end"));
