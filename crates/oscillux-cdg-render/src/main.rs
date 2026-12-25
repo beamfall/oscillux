@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn read_stream_enforces_max_bytes() {
-        let data = vec![0x42u8; 32];
+        let data = [0x42u8; 32];
         assert_eq!(read_stream(&data[..], 32).unwrap().len(), 32);
         let err = read_stream(&data[..], 31).unwrap_err();
         assert!(
