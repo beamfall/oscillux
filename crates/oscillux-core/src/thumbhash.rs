@@ -20,11 +20,17 @@ pub const MAX_THUMBHASH_DIM: u32 = 100;
 /// Target longest edge in pixels used by [`thumbhash_to_rgba`].
 pub const DEFAULT_DECODE_DIM: u32 = 32;
 
+/// Maximum pixel dimension accepted by [`downscale_rgba`] (destination) and
+/// [`thumbhash_to_rgba_with_size`].
+pub const MAX_DECODE_DIM: u32 = 4096;
+
 /// Errors returned by ThumbHash encoding, decoding, and RGBA downscaling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThumbHashError {
     /// Width or height was zero.
     ZeroDimensions,
+    /// Requested width or height exceeded [`MAX_DECODE_DIM`].
+    DimensionsTooLarge,
     /// `rgba.len()` did not equal `width * height * 4`, or pixel buffer size overflowed.
     InvalidRgbaLength,
     /// ThumbHash byte slice was shorter than required by its header/channel count.
@@ -37,6 +43,9 @@ impl fmt::Display for ThumbHashError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ZeroDimensions => write!(f, "image dimensions must be non-zero"),
+            Self::DimensionsTooLarge => {
+                write!(f, "image dimensions exceed maximum of {MAX_DECODE_DIM}")
+            }
             Self::InvalidRgbaLength => {
                 write!(f, "RGBA byte slice length does not match dimensions")
             }
@@ -99,6 +108,9 @@ pub fn downscale_rgba(
 ) -> Result<Vec<u8>, ThumbHashError> {
     if src_width == 0 || src_height == 0 || dst_width == 0 || dst_height == 0 {
         return Err(ThumbHashError::ZeroDimensions);
+    }
+    if dst_width > MAX_DECODE_DIM || dst_height > MAX_DECODE_DIM {
+        return Err(ThumbHashError::DimensionsTooLarge);
     }
     let expected = rgba_byte_len(src_width, src_height)?;
     if rgba.len() != expected {
@@ -259,6 +271,9 @@ pub fn thumbhash_to_rgba_with_size(
 ) -> Result<Vec<u8>, ThumbHashError> {
     if width == 0 || height == 0 {
         return Err(ThumbHashError::ZeroDimensions);
+    }
+    if width > MAX_DECODE_DIM || height > MAX_DECODE_DIM {
+        return Err(ThumbHashError::DimensionsTooLarge);
     }
     let header = parse_hash_header(hash)?;
     let out_len = rgba_byte_len(width, height)?;
@@ -871,5 +886,28 @@ mod tests {
         );
         let decoded_portrait = thumbhash_to_rgba(&portrait_hash).unwrap();
         assert!(decoded_portrait.height > decoded_portrait.width);
+    }
+
+    #[test]
+    fn rejects_excessive_decode_and_downscale_dimensions() {
+        let pixel = [255u8, 0, 0, 255];
+        assert_eq!(
+            downscale_rgba(&pixel, 1, 1, MAX_DECODE_DIM + 1, 1),
+            Err(ThumbHashError::DimensionsTooLarge)
+        );
+        assert_eq!(
+            downscale_rgba(&pixel, 1, 1, 1, MAX_DECODE_DIM + 1),
+            Err(ThumbHashError::DimensionsTooLarge)
+        );
+
+        let hash = rgba_to_thumbhash(1, 1, &pixel).unwrap();
+        assert_eq!(
+            thumbhash_to_rgba_with_size(&hash, MAX_DECODE_DIM + 1, 1),
+            Err(ThumbHashError::DimensionsTooLarge)
+        );
+        assert_eq!(
+            thumbhash_to_rgba_with_size(&hash, 1, MAX_DECODE_DIM + 1),
+            Err(ThumbHashError::DimensionsTooLarge)
+        );
     }
 }

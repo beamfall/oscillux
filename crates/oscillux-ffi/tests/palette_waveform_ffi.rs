@@ -288,5 +288,18 @@ fn waveform_c_abi_streaming_parity_and_zero_alloc() {
             ),
             OSCILLUX_ERR_INVALID_ARGUMENT
         );
+
+        // Excessive bucket_count must be rejected without allocating.
+        let mut oversized = null_mut();
+        assert_eq!(
+            oscillux_waveform_create(
+                100,
+                1,
+                oscillux_core::waveform::MAX_BUCKET_COUNT + 1,
+                &mut oversized
+            ),
+            OSCILLUX_ERR_INVALID_ARGUMENT
+        );
+        assert!(oversized.is_null());
     }
 }

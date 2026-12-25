@@ -76,6 +76,11 @@ pub const INSTRUCTION_TILE_XOR: u8 = 38;
 pub const CHECKPOINT_BUDGET: u32 = 2048;
 /// Replay cost of an instruction that rewrites the whole screen (Memory Preset and the scrolls).
 pub const FULL_SCREEN_COST: u32 = 64;
+/// Maximum number of checkpoints retained by [`Decoder::new`]. When a stream reaches this cap,
+/// every other checkpoint is dropped and the checkpoint budget doubles, keeping checkpoint memory
+/// strictly bounded (~16 MiB for `SCREEN_PIXELS / 2` bytes per slot) while staying spread across
+/// the full stream.
+pub const MAX_CHECKPOINTS: usize = 512;
 
 /// Bit of [`Decoder::changes`]: some screen indices may have changed (see [`Decoder::dirty`]).
 pub const CHANGED_SCREEN: u32 = 1;
@@ -159,12 +164,17 @@ impl Decoder {
         let mut state = State::new();
         let mut checkpoints = Vec::new();
         let mut screens = Vec::new();
+        let mut budget = CHECKPOINT_BUDGET;
         let mut cost = 0u32;
         let mut ignored = [0u16; 4];
         push_checkpoint(&mut checkpoints, &mut screens, &state, 0);
         for (index, pack) in packs.chunks_exact(PACK_SIZE).enumerate() {
-            cost += state.apply(pack, &mut ignored);
-            if cost >= CHECKPOINT_BUDGET {
+            cost = cost.saturating_add(state.apply(pack, &mut ignored));
+            if cost >= budget {
+                if checkpoints.len() >= MAX_CHECKPOINTS {
+                    thin_checkpoints(&mut checkpoints, &mut screens);
+                    budget = budget.saturating_mul(2);
+                }
                 push_checkpoint(&mut checkpoints, &mut screens, &state, index as u64 + 1);
                 cost = 0;
             }
@@ -369,5 +379,67 @@ fn push_checkpoint(checkpoints: &mut Vec<Checkpoint>, screens: &mut Vec<u8>, s: 
     });
     for pair in s.screen.chunks_exact(2) {
         screens.push(pair[0] | (pair[1] << 4));
+    }
+}
+
+/// Drops every odd-indexed checkpoint and compacts `screens` in place, keeping slot 0 (position 0).
+fn thin_checkpoints(checkpoints: &mut Vec<Checkpoint>, screens: &mut Vec<u8>) {
+    let screen_bytes = SCREEN_PIXELS / 2;
+    let mut keep = 0usize;
+    for idx in (0..checkpoints.len()).step_by(2) {
+        checkpoints[keep] = checkpoints[idx];
+        if keep != idx {
+            screens.copy_within(
+                idx * screen_bytes..(idx + 1) * screen_bytes,
+                keep * screen_bytes,
+            );
+        }
+        keep += 1;
+    }
+    checkpoints.truncate(keep);
+    screens.truncate(keep * screen_bytes);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+
+    #[test]
+    fn adversarial_full_screen_stream_bounds_checkpoints_and_preserves_seeks() {
+        // Every pack is a Memory Preset (FULL_SCREEN_COST = 64) cycling colour indices 0..=15.
+        // Without bounding, 32 * (MAX_CHECKPOINTS + 64) packs would exceed MAX_CHECKPOINTS.
+        let pack_count = (MAX_CHECKPOINTS + 64) * (CHECKPOINT_BUDGET / FULL_SCREEN_COST) as usize;
+        let mut stream = vec![0u8; pack_count * PACK_SIZE];
+        for (i, pack) in stream.chunks_exact_mut(PACK_SIZE).enumerate() {
+            pack[0] = COMMAND_TV_GRAPHICS;
+            pack[1] = INSTRUCTION_MEMORY_PRESET;
+            pack[4] = (i % 16) as u8;
+        }
+        let mut decoder = Decoder::new(&stream);
+        assert!(
+            decoder.checkpoint_count() <= MAX_CHECKPOINTS,
+            "checkpoint_count={} exceeded MAX_CHECKPOINTS={}",
+            decoder.checkpoint_count(),
+            MAX_CHECKPOINTS
+        );
+        assert!(decoder.checkpoint_count() >= 2);
+        assert_eq!(decoder.checkpoints[0].applied, 0);
+        // Checkpoints remain strictly increasing.
+        for pair in decoder.checkpoints.windows(2) {
+            assert!(pair[0].applied < pair[1].applied);
+        }
+        // Seeking backward and forward lands on the exact preset colour for that pack.
+        for target in [pack_count as u64, 1, pack_count as u64 / 2, 0, pack_count as u64 - 1] {
+            decoder.advance_to(target);
+            assert_eq!(decoder.applied(), target);
+            if target > 0 {
+                let expected_colour = ((target - 1) % 16) as u8;
+                assert_eq!(decoder.state().preset, expected_colour);
+                assert_eq!(decoder.state().screen[0], expected_colour);
+            } else {
+                assert_eq!(decoder.state().preset, 0);
+            }
+        }
     }
 }
