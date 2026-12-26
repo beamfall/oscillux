@@ -337,10 +337,15 @@ static void run_window_governor(void) {
         .has_p99 = 1,
     };
     OscilluxWindowGovernorResult result;
+    /* The default 5% jitter allowance at 60 Hz puts the p99 limit at 17.5 ms. */
+    require(oscillux_window_governor_record(governor, &sample, &result) == OSCILLUX_OK, "record jitter");
+    require(result.over_budget == 0 && result.stable_streak == 1, "17 ms is within jitter allowance");
+    require(oscillux_window_governor_reset(governor, 0.0) == OSCILLUX_OK, "reset after jitter");
+    sample.p99_ms = 18.0;
     for (uint32_t window = 1; window <= 30; ++window) {
         sample.now_s = window / 60.0;
         require(oscillux_window_governor_record(governor, &sample, &result) == OSCILLUX_OK, "record");
-        require(result.over_budget == 1, "p99 exceeds the current interval");
+        require(result.over_budget == 1, "18 ms exceeds jitter allowance");
         if (window < 30) {
             require(result.decision == OSCILLUX_WINDOW_GOVERNOR_HOLD &&
                         result.over_budget_streak == window, "hold before window 30");
@@ -359,7 +364,7 @@ static void run_window_governor(void) {
         require(result.decision == OSCILLUX_WINDOW_GOVERNOR_HOLD && result.over_budget == 1 &&
                     result.over_budget_streak == window, "hold and retain pressure at the floor");
     }
-    require(result.stable_streak == 29, "preserve stability after reaching the threshold");
+    require(result.stable_streak == 0, "over-budget windows at the floor do not count as stable");
     oscillux_window_governor_destroy(governor);
 }
 
