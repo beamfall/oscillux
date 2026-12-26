@@ -67,7 +67,7 @@ test:
 	$(CARGO) test --workspace
 
 targets:
-	set -e; for t in $(TARGETS); do echo "check $$t"; $(CARGO) check --workspace --target $$t; done
+	$(CARGO) check --workspace $(addprefix --target ,$(TARGETS))
 
 # PATH above pins the toolchain's own cargo, which `cargo +1.85` or `rustup run` would not replace,
 # so put the MSRV toolchain's bin directory first instead.
@@ -113,9 +113,7 @@ release-assets:
 	$(SHADER_PATH)python3 tools/release-assets.py --targets "$(RELEASE_TARGETS)" --legs "$(RELEASE_LEGS)" --out "$(RELEASE_OUT)" $(if $(RELEASE_TAG),--tag "$(RELEASE_TAG)")
 
 packaging-test:
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_artifacts.py'
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_release_assets.py'
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_platform_gate.py'
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tools/test_artifacts.py tools/test_release_assets.py tools/test_platform_gate.py
 
 GATE_BODY += packaging-test
 
@@ -125,8 +123,7 @@ test-wasi:
 	python3 tools/test-wasi.py "$(CARGO)"
 
 wasi-recipe-test:
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_wasi_recipe.py'
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p 'test_cargo_llvm.py'
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tools/test_wasi_recipe.py tools/test_cargo_llvm.py
 
 GATE_BODY += wasi-recipe-test test-wasi
 
@@ -155,22 +152,7 @@ jni-smoke:
 SHADER_MANIFEST ?= examples/shader/manifest.json
 .PHONY: shader-test shader-verify shader-render shader-watch
 shader-test:
-	node tools/shader/test-wrap.mjs
-	node tools/shader/test-passes.mjs
-	node tools/shader/test-governor.mjs
-	node tools/shader/test-palette-tour.mjs
-	node tools/shader/test-originals-red.mjs
-	node tools/shader/test-preset.mjs
-	node tools/shader/test-safety.mjs
-	node tools/shader/test-pattern.mjs
-	node tools/shader/test-content-rule.mjs
-	node tools/shader/derivative-lint.mjs
-	node tools/shader/test-derivative-lint.mjs
-	node tools/shader/test-karaoke-zip.mjs
-	node tools/shader/test-android-gles.mjs
-	node tools/shader/test-hlsl-leg.mjs
-	node tools/shader/test-render-luma.mjs
-	node tools/shader/test-red-audit.mjs
+	@python3 -c 'import concurrent.futures, subprocess, sys; cmds = ["node tools/shader/test-wrap.mjs", "node tools/shader/test-passes.mjs", "node tools/shader/test-governor.mjs", "node tools/shader/test-palette-tour.mjs", "node tools/shader/test-originals-red.mjs", "node tools/shader/test-preset.mjs", "node tools/shader/test-safety.mjs", "node tools/shader/test-pattern.mjs", "node tools/shader/test-content-rule.mjs", "node tools/shader/derivative-lint.mjs", "node tools/shader/test-derivative-lint.mjs", "node tools/shader/test-karaoke-zip.mjs", "node tools/shader/test-android-gles.mjs", "node tools/shader/test-hlsl-leg.mjs", "node tools/shader/test-render-luma.mjs", "node tools/shader/test-red-audit.mjs"]; run = lambda c: (c, subprocess.run(c, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)); ex = concurrent.futures.ThreadPoolExecutor(max_workers=6); bad = [(c, r) for c, r in ex.map(run, cmds) if r.returncode != 0]; [sys.stdout.write(f"FAIL: {c}\n{r.stdout}") for c, r in bad]; sys.exit(1 if bad else 0)'
 
 GATE_BODY += shader-test
 
