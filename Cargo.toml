@@ -10,6 +10,12 @@ rust-version = "1.85"
 license = "AGPL-3.0-only"
 repository = "https://github.com/beamfall/oscillux"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.release]
 # Measured against "z": 1.3x faster per frame on aarch64-apple-darwin, 2.3x on x86_64 and wasm32,
 # bit-identical outputs, no size regression (`make bench`).
