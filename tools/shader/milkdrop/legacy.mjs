@@ -3,6 +3,8 @@ import { equations } from "./equations.mjs";
 
 // Keys are case insensitive in older presets. Map player settings to the
 // equation names so each frame starts from the file's initial values.
+import { layers } from "./layers.mjs";
+import { translate } from "./translate.mjs";
 const aliases = {
 	fgammaadj: "gamma",
 	fdecay: "decay",
@@ -76,6 +78,8 @@ const controls = new Set(
 export function legacyProfile(lines, sha256) {
 	const settings = { ...base };
 	const rows = { init: [], frame: [], pixel: [] };
+	const stages = { warp: [], comp: [] };
+	const hasComp = lines.some((l) => /^\s*comp_\d+\s*=/i.test(l));
 	const seen = new Set(),
 		issues = [];
 	for (const [i, l] of lines.entries()) {
@@ -96,6 +100,18 @@ export function legacyProfile(lines, sha256) {
 			continue;
 		}
 		seen.add(key);
+		const shaderRow = /^(warp|comp)_(\d+)$/.exec(key);
+		if (shaderRow) {
+			stages[shaderRow[1]].push({
+				number: +shaderRow[2],
+				text: l
+					.slice(l.indexOf("=") + 1)
+					.trim()
+					.replace(/^\x60/, "")
+					.split("//")[0],
+			});
+			continue;
+		}
 		const m = /^(per_frame_init_|per_frame_|per_pixel_)(\d+)$/.exec(key);
 		if (m) {
 			const stage =
@@ -108,8 +124,6 @@ export function legacyProfile(lines, sha256) {
 			continue;
 		}
 		if (/^(wave|shape)(code)?_\d+_/.test(key)) {
-			if (key.endsWith("_enabled") && Number(value) !== 0)
-				problem("active custom layer");
 			continue;
 		}
 		const n = Number(value);
@@ -119,6 +133,7 @@ export function legacyProfile(lines, sha256) {
 		}
 		if (
 			key === "b1ed" ||
+			(key === "fshader" && hasComp) ||
 			key === "frating" ||
 			(key === "bmotionvectorson" && n === 0)
 		)
@@ -154,6 +169,7 @@ export function legacyProfile(lines, sha256) {
 		else settings[name] = n;
 	}
 	if (!seen.has("[preset00]")) issues.push("missing preset header");
+	const active = layers(lines, issues);
 	if (settings.mv_a !== 0) issues.push("active motion vectors");
 	if (
 		!Number.isInteger(settings.wave_mode) ||
@@ -214,12 +230,20 @@ export function legacyProfile(lines, sha256) {
 			)
 				issues.push("line " + line + ": unknown input " + node);
 		}
-		for (const s of programs[stage]) visit(s.expression, s.line);
+		for (const s of programs[stage]) {
+			// Monitor is the editor's optional debug display, not a required host input.
+			if (s.target !== "monitor") visit(s.expression, s.line);
+		}
 	}
 	if (issues.length) throw Error([...new Set(issues)].join("; "));
 	return {
 		format: "oscillux-milk/1",
 		legacy: true,
+		layers: active,
+		translated: {
+			warp: translate(stages.warp, "warp"),
+			comp: translate(stages.comp, "comp"),
+		},
 		sha256,
 		settings,
 		programs,

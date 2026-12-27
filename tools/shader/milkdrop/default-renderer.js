@@ -33,13 +33,15 @@ function createPreview(canvas) {
    gl_Position=vec4(uv*2.-1.,0.,1.);
    gl_PointSize=2.;
  }`;
-	function program(fragment) {
+	function program(fragment, vs = vertex) {
 		const p = gl.createProgram();
 		for (const [type, src] of [
-			[gl.VERTEX_SHADER, vertex],
+			[gl.VERTEX_SHADER, vs],
 			[
 				gl.FRAGMENT_SHADER,
-				`#version 300 es
+				fragment.startsWith("#version")
+					? fragment
+					: `#version 300 es
   precision highp float;
   in vec2 uv,sampleUV;
   out vec4 color;
@@ -255,6 +257,8 @@ function createPreview(canvas) {
 			}
 		}
 	}
+	const drawLayers = makeLayers(gl, machine, program, w, h);
+	const custom = milkBindings(gl, program, w, h);
 	function draw(frame, input) {
 		const test = input === undefined;
 		const bass = test
@@ -285,10 +289,12 @@ function createPreview(canvas) {
 				axis,
 				s.wrap ? gl.REPEAT : gl.CLAMP_TO_EDGE,
 			);
-		gl.useProgram(warp.p);
-		gl.uniform2f(warp.fade, clamp(s.decay), clamp(s.darken_center));
 		transform(s);
-		gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+		if (!custom?.(0, s, prev.tex, next.fb, indices.length)) {
+			gl.useProgram(warp.p);
+			gl.uniform2f(warp.fade, clamp(s.decay), clamp(s.darken_center));
+			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+		}
 		gl.enable(gl.BLEND);
 		if (s.ob_size + s.ib_size > 0) {
 			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -298,10 +304,20 @@ function createPreview(canvas) {
 			gl.uniform4f(borders.innerInk, s.ib_r, s.ib_g, s.ib_b, s.ib_a);
 			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
 		}
+		drawLayers(
+			(i, ch) =>
+				test
+					? coralloSample(frame * 735 + 223 + i, ch)
+					: (input?.pcm?.[2 * i + ch] ?? 0),
+			prev.tex,
+		);
 		drawWave(s, input);
 		gl.disable(gl.BLEND);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.bindTexture(gl.TEXTURE_2D, next.tex);
+		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
+		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+		if (custom?.(1, s, next.tex, null, indices.length)) return s;
 		gl.useProgram(display.p);
 		gl.uniform4f(
 			display.echo,
@@ -312,8 +328,6 @@ function createPreview(canvas) {
 		);
 		gl.uniform4f(display.filters, s.brighten, s.darken, s.solarize, s.invert);
 		gl.uniform1f(display.gain, s.gamma);
-		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
-		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
 		gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
 		return s;
 	}

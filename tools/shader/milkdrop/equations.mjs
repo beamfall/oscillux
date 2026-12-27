@@ -8,6 +8,9 @@ const arity = {
 	sqr: 1,
 	bnot: 1,
 	tan: 1,
+	bor: 2,
+	band: 2,
+	sigmoid: 2,
 	asin: 1,
 	atan2: 2,
 	sign: 1,
@@ -95,6 +98,12 @@ export function equations(text, line, pixel = false, legacy = false) {
 	while (i < tokens.length) {
 		if (tokens[i] === ";") {
 			i++;
+			continue;
+		}
+		if (legacy && tokens[i + 1] !== "=") {
+			const expression = expr();
+			result.push({ target: "_discard", line, expression });
+			if (i < tokens.length) take(";");
 			continue;
 		}
 		const target = name(tokens[i++]);

@@ -45,7 +45,16 @@ export function compile(source) {
 	if (source.length > 262144) throw Error("preset exceeds 256 KiB");
 	const lines = source.toString().split(/\r\n?|\n/);
 	const sha256 = createHash("sha256").update(source).digest("hex");
-	if (!lines.some((l) => /^\s*(warp|comp)_\d+\s*=/i.test(l)))
+	// The original lightweight shader translator remains available for straight-line
+	// feedback programs. The mesh renderer owns mixed and multi-layer presets.
+	const mixed = lines.some((line) => {
+		const match =
+			/^\s*(shapecode_\d+_enabled|fwavealpha|fshader|fvideoechoalpha|wavecode_\d+_bspectrum)\s*=\s*([^/]+)/i.exec(
+				line,
+			);
+		return match && Number(match[2]) > 0;
+	});
+	if (mixed || !lines.some((l) => /^\s*(warp|comp)_\d+\s*=/i.test(l)))
 		return legacyProfile(lines, sha256);
 	const disabled = new Set();
 	for (const l of lines) {
@@ -278,6 +287,11 @@ if (
 				) +
 				"\n" +
 				read("sample.js") +
+				"\n" +
+				(preset.legacy
+					? read("layer-renderer.js") + "\n" + read("bindings.js")
+					: "") +
+				"\n" +
 				"\n" +
 				(preset.legacy ? read("default-renderer.js") : read("../corallo.js")) +
 				"\n</script>",

@@ -19,6 +19,9 @@ export function milkMachine(preset) {
 		below: (a, b) => Number(a < b),
 		equal: (a, b) => Number(Math.abs(a - b) < 1e-5),
 		atan2: (a, b) => (a === 0 && b === 0 ? 0 : Math.atan2(a, b)),
+		bor: (a, b) => Number(Math.abs(a) >= 1e-5 || Math.abs(b) >= 1e-5),
+		band: (a, b) => Number(Math.abs(a) >= 1e-5 && Math.abs(b) >= 1e-5),
+		sigmoid: (a, b) => 1 / (1 + Math.exp(-a * b)),
 		above: (a, b) => Number(a > b),
 		pow: (a, b) => {
 			const p = Math.pow(a, b);
@@ -118,11 +121,42 @@ export function milkMachine(preset) {
 		local.ang = ang;
 		return run(preset.programs.pixel, local);
 	}
+	const instances = new Map();
+	let layerSeed = 71;
+	function layer(spec, instance) {
+		let table = instances.get(spec);
+		if (!table) {
+			table = [];
+			instances.set(spec, table);
+		}
+		const first = !table[instance];
+		const env = (table[instance] ??= Object.create(null));
+		Object.assign(env, spec.params, { instance });
+		// Separate layer randomness from the frame-only DSP trace.
+		const saved = seed;
+		seed = layerSeed;
+		if (first) run(spec.init, env);
+		run(spec.frame, env);
+		layerSeed = seed;
+		seed = saved;
+		return env;
+	}
+	function point(spec, env) {
+		const saved = seed;
+		seed = layerSeed;
+		run(spec.point, env);
+		layerSeed = seed;
+		seed = saved;
+	}
 	return {
+		layer,
+		point,
 		pixel,
 		frame,
 		wave,
 		reset() {
+			instances.clear();
+			layerSeed = 71;
 			state = undefined;
 			seed = 66;
 		},

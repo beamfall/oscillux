@@ -127,11 +127,48 @@ test("active content is never silently downgraded to a basic visual", () => {
 	);
 	assert.throws(
 		() => compile(basic + "shapecode_0_enabled=1\nmv_a=1"),
-		/active custom layer.*active motion vectors/,
+		/active motion vectors/,
 	);
 	assert.throws(() => compile(basic + "warp_1=bad"), /line|shader_body/);
 	assert.throws(
 		() => compile(basic + "per_pixel_2=zoom=unknown;"),
 		/unknown input/,
+	);
+});
+
+test("custom polygon instances and sampled wave equations keep separate state", () => {
+	const p = compile(`[preset00]
+shapecode_0_enabled=1
+shapecode_0_num_inst=2
+shape_0_init1=t1=instance;
+shape_0_per_frame1=t1=t1+1;x=t1/10;
+wavecode_0_enabled=1
+wavecode_0_samples=32
+wavecode_0_bSpectrum=1
+wave_0_per_point1=x=sample;y=value2;r=value1;`);
+	const m = milkMachine(p);
+	const [shape, wave] = p.layers;
+	m.frame(input(0, 1));
+	assert.equal(m.layer(shape, 0).x, 0.1);
+	assert.equal(m.layer(shape, 1).x, 0.2);
+	assert.equal(m.layer(shape, 0).x, 0.2);
+	const v = m.layer(wave, 0);
+	Object.assign(v, { sample: 0.3, value1: 0.7, value2: 0.2 });
+	m.point(wave, v);
+	assert.deepEqual([v.x, v.y, v.r], [0.3, 0.2, 0.7]);
+	m.reset();
+	m.frame(input(0, 1));
+	assert.equal(m.layer(shape, 0).x, 0.1);
+});
+test("external textures and unsupported control flow fail before compilation", () => {
+	const src =
+		"[preset00]\\nfWaveAlpha=1\\nwarp_1=shader_body { ret=tex2D(sampler_missing,uv).xyz; }".replaceAll(
+			"\\n",
+			"\n",
+		);
+	assert.throws(() => compile(src), /missing texture/);
+	assert.throws(
+		() => compile(src.replace("ret=", "while(true)ret=")),
+		/control flow/,
 	);
 });

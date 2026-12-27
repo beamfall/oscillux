@@ -36,8 +36,18 @@ with only a preset00 header. Numbered lines may continue expressions. Scalar
 programs support lazy conditionals, comparisons, integer remainder and common
 math functions. The preview evaluates local transforms on a 48 by 36 mesh,
 draws approximate built-in waveform modes 0–7, applies feedback decay, borders,
-echo, gain and color filters. Enabled custom layers, visible motion vectors and
-nonzero fShader need separate rendering work. Compilation does not prove fidelity.
+echo, gain and color filters. Enabled custom waves have their own frame and point state, sample colors,
+stereo PCM or a Hann-windowed FFT. Custom polygons support instances, radial
+gradients, feedback textures and outlines. Layer counts, vertices and samples
+are bounded. Visible motion vectors and legacy hue shading still need work.
+
+Mixed shader presets use glslangValidator and spirv-cross on PATH during offline
+import. The importer translates HLSL into GLSL ES 300 for the WebGL preview.
+It supplies frame and band inputs, q registers, feedback, downsampled blur,
+deterministic noise and filtered or point samplers. External textures, loops
+and directives are refused. Texture generation, blur, spectrum scaling, hue,
+timing and coordinate mapping are approximate. Check actual frames and replay
+after reset before treating any imported program as usable. Compilation does not prove fidelity.
 The browser
 checks GLSL types at link and compile time. Use curated inputs only. There is no
 catalog registration, native backend or runtime file picker. Blur kernels, noise,

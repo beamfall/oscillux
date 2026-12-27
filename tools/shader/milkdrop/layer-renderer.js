@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Window a stereo block and zero pad to 1024 for 512 positive-frequency bins.
+function milkSpectrum(samples) {
+	const result = new Float32Array(1024);
+	const re = new Float64Array(1024),
+		im = new Float64Array(1024);
+	for (let channel = 0; channel < 2; channel++) {
+		re.fill(0);
+		im.fill(0);
+		for (let n = 0; n < 512; n++) {
+			let rev = 0;
+			for (let k = 0; k < 10; k++) rev = 2 * rev + ((n >> k) & 1);
+			re[rev] =
+				samples[2 * n + channel] *
+				(0.5 - 0.5 * Math.cos((2 * Math.PI * n) / 511));
+		}
+		for (let size = 2; size <= 1024; size *= 2) {
+			for (let k = 0; k < size / 2; k++) {
+				const angle = (-2 * Math.PI * k) / size,
+					cs = Math.cos(angle),
+					sn = Math.sin(angle);
+				for (let a = k; a < 1024; a += size) {
+					const b = a + size / 2,
+						x = cs * re[b] - sn * im[b],
+						y = cs * im[b] + sn * re[b];
+					re[b] = re[a] - x;
+					im[b] = im[a] - y;
+					re[a] += x;
+					im[a] += y;
+				}
+			}
+		}
+		for (let n = 0; n < 512; n++)
+			result[2 * n + channel] = Math.hypot(re[n], im[n]) / 128;
+	}
+	return result;
+}
+
+function makeLayers(gl, machine, program, w, h) {
+	const layers = preset.layers;
+	if (!layers.length) return () => {};
+	const layer = program(
+		`in vec4 tint;
+ uniform bool textured;
+ void main(){color=tint;if(textured)color.rgb*=texture(image,sampleUV).rgb;}`,
+		`#version 300 es
+ layout(location=0) in vec4 point;
+ layout(location=1) in vec4 rgba;
+ out vec2 sampleUV;
+ out vec4 tint;
+ uniform vec2 offset;
+ void main(){gl_Position=vec4(point.xy*2.-1.+offset,0.,1.);sampleUV=point.zw;tint=rgba;gl_PointSize=2.;}`,
+	);
+	const meshBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+	const vao = gl.createVertexArray(),
+		buffer = gl.createBuffer();
+	const data = new Float32Array(512 * 8);
+	gl.bindVertexArray(vao);
+	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+	gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
+	for (let i = 0; i < 2; i++) {
+		gl.enableVertexAttribArray(i);
+		gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, 16 * i);
+	}
+	gl.bindVertexArray(null);
+	gl.bindBuffer(gl.ARRAY_BUFFER, meshBuffer);
+	function vertex(i, x, y, u, v, r, g, b, a) {
+		const j = i * 8;
+		data[j] = x;
+		data[j + 1] = y;
+		data[j + 2] = u;
+		data[j + 3] = v;
+		data[j + 4] = r;
+		data[j + 5] = g;
+		data[j + 6] = b;
+		data[j + 7] = a;
+	}
+	function paint(mode, count, additive, textured, thick) {
+		gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * 8);
+		gl.blendFunc(gl.SRC_ALPHA, additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+		gl.uniform1i(layer.textured, textured ? 1 : 0);
+		for (let k = 0; k < (thick ? 4 : 1); k++) {
+			gl.uniform2f(layer.offset, ((k & 1) * 2) / w, ((k >> 1) * 2) / h);
+			gl.drawArrays(mode, 0, count);
+		}
+	}
+	function polygon(v) {
+		const n = Math.max(3, Math.min(100, Math.trunc(v.sides)));
+		vertex(0, v.x, v.y, 0.5, 0.5, v.r, v.g, v.b, v.a);
+		for (let i = 0; i <= n; i++) {
+			const angle = (i / n + 0.125) * Math.PI * 2;
+			const a = angle + v.ang,
+				t = angle + v.tex_ang,
+				z = 0.5 / Math.max(0.001, v.tex_zoom);
+			vertex(
+				i + 1,
+				v.x + (v.rad * 0.5 * Math.cos(a) * h) / w,
+				v.y + v.rad * 0.5 * Math.sin(a),
+				0.5 + (Math.cos(t) * z * h) / w,
+				0.5 + Math.sin(t) * z,
+				v.r2,
+				v.g2,
+				v.b2,
+				v.a2,
+			);
+		}
+		paint(gl.TRIANGLE_FAN, n + 2, v.additive, v.textured, false);
+		if (v.border_a > 0) {
+			for (let i = 0; i < n; i++)
+				vertex(
+					i,
+					data[(i + 1) * 8],
+					data[(i + 1) * 8 + 1],
+					0,
+					0,
+					v.border_r,
+					v.border_g,
+					v.border_b,
+					v.border_a,
+				);
+			paint(gl.LINE_LOOP, n, v.additive, false, v.thickoutline);
+		}
+	}
+	function wave(spec, v, samples) {
+		const count = Math.max(2, Math.min(512, Math.trunc(v.samples)));
+		const smooth = Math.max(0, Math.min(0.999, v.smoothing));
+		let left = 0,
+			right = 0;
+		const { r, g, b, a } = v;
+		for (let i = 0; i < count; i++) {
+			const t = i / (count - 1),
+				pos = Math.round(t * 511);
+			left = smooth * left + (1 - smooth) * v.scaling * samples[2 * pos];
+			right =
+				smooth * right +
+				(1 - smooth) *
+					v.scaling *
+					samples[2 * Math.max(0, Math.min(511, pos + Math.trunc(v.sep))) + 1];
+			v.r = r;
+			v.g = g;
+			v.b = b;
+			v.a = a;
+			v.sample = t;
+			v.value1 = left;
+			v.value2 = right;
+			v.x = t;
+			v.y = 0.5 + left;
+			machine.point(spec, v);
+			vertex(i, v.x, v.y, 0, 0, v.r, v.g, v.b, v.a);
+		}
+		paint(
+			v.busedots ? gl.POINTS : gl.LINE_STRIP,
+			count,
+			v.badditive,
+			false,
+			v.bdrawthick,
+		);
+	}
+	const samples = new Float32Array(1024);
+	return (sample, feedback) => {
+		const saved = meshBuffer;
+		gl.bindVertexArray(vao);
+		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, feedback);
+		gl.useProgram(layer.p);
+		let spectrum;
+		for (let i = 0; i < 1024; i++) samples[i] = sample(i >> 1, i & 1);
+		for (const spec of layers) {
+			if (spec.kind === "shape") {
+				for (let i = 0; i < spec.params.num_inst; i++)
+					polygon(machine.layer(spec, i));
+			} else {
+				const v = machine.layer(spec, 0);
+				wave(
+					spec,
+					v,
+					v.bspectrum ? (spectrum ??= milkSpectrum(samples)) : samples,
+				);
+			}
+		}
+		gl.bindVertexArray(null);
+		gl.bindBuffer(gl.ARRAY_BUFFER, saved);
+	};
+}
