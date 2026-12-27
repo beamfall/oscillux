@@ -145,22 +145,14 @@ function createPreview(canvas) {
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
 		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
 	}
-	const stereo = new Float32Array(1024),
+	const rawWave = new Float32Array(1024),
+		stereo = new Float32Array(1024),
+		curve = new Float32Array(1920),
 		points = new Float32Array(1024);
 	function drawWave(s, input) {
 		const mode = Math.trunc(s.wave_mode);
 		if (mode < 0 || mode > 7)
 			throw Error("unsupported dynamic wave mode " + mode);
-		const smooth = clamp(s.wave_smoothing, 0, 0.99);
-		for (let i = 0; i < 1024; i++) {
-			const value =
-				input === undefined
-					? coralloSample(s.frame * 735 + 223 + (i >> 1), i & 1)
-					: (input?.pcm?.[i] ?? 0);
-			stereo[i] =
-				value * s.wave_scale * (1 - smooth) +
-				(i >= 2 ? stereo[i - 2] * smooth : 0);
-		}
 		const vol = (s.bass + s.mid + s.treb) / 3;
 		let alpha = s.wave_a;
 		if (s.modwavealphabyvolume)
@@ -168,7 +160,21 @@ function createPreview(canvas) {
 				(vol - s.modwavealphastart) /
 					Math.max(0.001, s.modwavealphaend - s.modwavealphastart),
 			);
-		if (mode === 3) alpha *= clamp(vol * vol * 0.5);
+		if (mode === 1) alpha *= 1.25;
+		if (mode === 3) alpha *= 1.3 * s.treb * s.treb;
+		if (alpha < 0.004) return;
+		for (let i = 0; i < 1024; i++)
+			rawWave[i] =
+				input === undefined
+					? coralloSample(s.frame * 735 + 223 + (i >> 1), i & 1)
+					: (input?.pcm?.[i] ?? 0);
+		const count = prepareWave(
+			rawWave,
+			stereo,
+			mode,
+			s.wave_scale,
+			s.wave_smoothing,
+		);
 		const bright = s.maximizewavecolor
 			? Math.max(0.001, s.wave_r, s.wave_g, s.wave_b)
 			: 1;
@@ -186,57 +192,20 @@ function createPreview(canvas) {
 		);
 		gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 		for (let ch = 0; ch < (mode === 7 ? 2 : 1); ch++) {
-			let prior = 0;
-			for (let i = 0; i < 512; i++) {
-				const f = i / 511,
-					L = stereo[i * 2],
-					R = stereo[i * 2 + 1],
-					delayed = stereo[((i + 32) % 512) * 2];
-				const m = s.wave_mystery;
-				let x, y;
-				if (mode === 0 || mode === 1) {
-					const angle =
-						mode === 0
-							? f * 2 * Math.PI + s.time * 0.2
-							: delayed * 3 + s.time * 2;
-					const r = 0.19 + R * 0.23 + m * 0.05;
-					x = r * Math.cos(angle);
-					y = r * Math.sin(angle);
-				} else if (mode === 2 || mode === 3) {
-					x = R * 0.5;
-					y = delayed * 0.5;
-				} else if (mode === 4) {
-					x = ((f - 0.5) * w) / h + 0.08 * L;
-					y = 0.35 * R + 0.22 * (R - prior);
-					prior = R;
-				} else if (mode === 5) {
-					const a = s.time * 0.3,
-						c = Math.cos(a),
-						b = Math.sin(a);
-					const u = L * R - delayed * delayed,
-						v = L * L - R * R;
-					x = (u * c - v * b) * 2;
-					y = (v * c + u * b) * 2;
-				} else {
-					const angle = (m * Math.PI) / 2,
-						along = (f - 0.5) * Math.hypot(w / h, 1);
-					const amp =
-						(ch ? R : L) * 0.24 +
-						(mode === 7 ? (ch ? 1 : -1) * s.wave_y * s.wave_y * 0.25 : 0);
-					x = along * Math.cos(angle) - amp * Math.sin(angle);
-					y = along * Math.sin(angle) + amp * Math.cos(angle);
-				}
-				points[2 * i] = s.wave_x + (x * h) / w;
-				points[2 * i + 1] = s.wave_y + y;
-			}
-			for (let pass = 0; pass < (s.wave_thick ? 4 : 1); pass++) {
+			wavePoints(s, mode, stereo, count, ch, w, h, points);
+			const vertices = smoothWave(points, count, curve);
+			for (
+				let pass = 0;
+				pass < ((s.wave_thick || s.wave_dots) && w >= 512 ? 4 : 1);
+				pass++
+			) {
 				if (pass)
-					for (let i = 0; i < 1024; i += 2) {
-						points[i] += (pass === 2 ? -1 : 1) / w;
-						if (pass === 2) points[i + 1] += 1 / h;
+					for (let i = 0; i < vertices * 2; i += 2) {
+						curve[i] += (pass === 2 ? -1 : 1) / w;
+						if (pass === 2) curve[i + 1] += 1 / h;
 					}
-				gl.bufferSubData(gl.ARRAY_BUFFER, 0, points);
-				gl.drawArrays(s.wave_dots ? gl.POINTS : gl.LINE_STRIP, 0, 512);
+				gl.bufferSubData(gl.ARRAY_BUFFER, 0, curve, 0, vertices * 2);
+				gl.drawArrays(s.wave_dots ? gl.POINTS : gl.LINE_STRIP, 0, vertices);
 			}
 		}
 	}

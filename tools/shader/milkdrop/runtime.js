@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Preview interpreter for the offline compiler's scalar programs.
 export function milkMachine(preset) {
-	let seed = 66;
-	function random() {
-		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-		return seed / 4294967296;
+	// Each equation context owns a random register. Init shares it with
+	// frame code, and all instances of a shape advance the same register.
+	const seeds = new Map();
+	let context = preset;
+	function random(n) {
+		const seed = (Math.imul(seeds.get(context) ?? 0, 1103515245) + 12345) >>> 0;
+		seeds.set(context, seed);
+		return ((seed & 0x7fffffff) / 0x7fffffff) * Math.max(1, Math.floor(n));
 	}
 	if (preset.format !== "oscillux-milk/1")
 		throw Error("Unsupported MilkDrop program");
@@ -75,7 +79,7 @@ export function milkMachine(preset) {
 		cos: Math.cos,
 		abs: Math.abs,
 		exp: Math.exp,
-		rand: (n) => Math.floor(random() * n),
+		rand: random,
 	};
 	function finite(value, message) {
 		if (preset.guardLayers && owner !== preset && Math.abs(value) > 1e30)
@@ -165,6 +169,7 @@ export function milkMachine(preset) {
 		return env;
 	}
 	function frame(inputs) {
+		context = preset;
 		owner = preset;
 		remaining = 32768;
 		const init = !state;
@@ -222,16 +227,11 @@ export function milkMachine(preset) {
 		local.y = y;
 		local.rad = rad;
 		local.ang = ang;
-		const saved = seed;
-		seed = pixelSeed;
+		context = preset.programs.pixel;
 		run(preset.programs.pixel, local);
-		pixelSeed = seed;
-		seed = saved;
 		return local;
 	}
 	const instances = new Map();
-	let layerSeed = 71,
-		pixelSeed = 73;
 	function layer(spec, instance) {
 		owner = spec;
 		let table = instances.get(spec);
@@ -242,22 +242,15 @@ export function milkMachine(preset) {
 		const first = !table[instance];
 		const env = (table[instance] ??= Object.create(null));
 		Object.assign(env, spec.params, { instance });
-		// Separate layer randomness from the frame-only DSP trace.
-		const saved = seed;
-		seed = layerSeed;
+		context = spec;
 		if (first) run(spec.init, env);
 		run(spec.frame, env);
-		layerSeed = seed;
-		seed = saved;
 		return env;
 	}
 	function point(spec, env) {
 		owner = spec;
-		const saved = seed;
-		seed = layerSeed;
+		context = spec.point;
 		run(spec.point, env);
-		layerSeed = seed;
-		seed = saved;
 	}
 	return {
 		layer,
@@ -269,10 +262,9 @@ export function milkMachine(preset) {
 			instances.clear();
 			localBuffers.clear();
 			buffer = undefined;
-			pixelSeed = 73;
-			layerSeed = 71;
+			seeds.clear();
 			state = undefined;
-			seed = 66;
+			context = preset;
 		},
 	};
 }

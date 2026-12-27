@@ -350,7 +350,9 @@ if (
 				read("sample.js") +
 				"\n" +
 				(preset.legacy
-					? read("motion.js").replaceAll("export function ", "function ") +
+					? read("wave.js").replaceAll("export function ", "function ") +
+						"\n" +
+						read("motion.js").replaceAll("export function ", "function ") +
 						"\n" +
 						read("layer-renderer.js").replace(
 							"export function filterWave",

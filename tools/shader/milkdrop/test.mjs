@@ -586,3 +586,61 @@ test("non-default blur forces the mesh renderer even with two shader stages", ()
 	assert.equal(p.legacy, true);
 	assert.equal(p.blur[0].min, 0.1);
 });
+
+import { prepareWave, wavePoints, smoothWave } from "./wave.js";
+test("fractional random streams follow equation contexts and reset", () => {
+	const m = milkMachine(
+		compile("[preset00]\nper_frame_1=q1=rand(0);\nper_pixel_1=dx=rand(2.9);"),
+	);
+	const shape = () => ({
+		params: {},
+		init: [],
+		frame: [{ target: "x", expression: ["rand", 1] }],
+	});
+	const a = shape(),
+		b = shape();
+	for (let replay = 0; replay < 2; replay++) {
+		const first = 12345 / 2147483647;
+		assert.equal(m.frame(input(0, 1)).q1, first);
+		assert.equal(m.pixel(0, 0, 0, 0).dx, 2 * first);
+		assert.equal(m.layer(a, 0).x, first);
+		const second = m.layer(a, 1).x;
+		assert.notEqual(first, second);
+		assert.equal(m.layer(b, 0).x, first);
+		assert.equal(m.frame(input(1, 1)).q1, second);
+		m.reset();
+	}
+});
+test("all default waves use bounded stereo lookahead and close the radial ring", () => {
+	const pcm = new Float32Array(1024),
+		stereo = new Float32Array(1024);
+	const points = new Float32Array(960),
+		curve = new Float32Array(1920);
+	for (let i = 0; i < 512; i++) {
+		pcm[i * 2] = 0.25;
+		pcm[i * 2 + 1] = -0.125;
+	}
+	for (let mode = 0; mode < 8; mode++) {
+		stereo.fill(NaN);
+		points.fill(NaN);
+		curve.fill(NaN);
+		const n = prepareWave(pcm, stereo, mode, 1, 0);
+		assert.equal(n, mode < 2 || mode >= 6 ? 240 : 480);
+		wavePoints(
+			{ wave_x: 0.5, wave_y: 0.5, wave_mystery: 0, time: 0 },
+			mode,
+			stereo,
+			n,
+			0,
+			800,
+			400,
+			points,
+		);
+		if (mode === 0)
+			assert.deepEqual(points.slice(0, 2), points.slice(478, 480));
+		if (mode === 2) assert.deepEqual([...points.slice(0, 2)], [0.5625, 0.4375]);
+		const size = smoothWave(points, n, curve);
+		assert.equal(size, 2 * n - 1);
+		assert.ok(curve.subarray(0, size * 2).every(Number.isFinite));
+	}
+});
