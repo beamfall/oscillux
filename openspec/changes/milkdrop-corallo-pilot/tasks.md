@@ -33,3 +33,5 @@
 - [ ] Check motion geometry, dynamic controls, reset and the pinned corpus.
 
 - [ ] Validate bounded shader iteration and legacy hue output on the pinned corpus.
+
+- [ ] Check all nine outstanding cases separately and rerun the 99 original hashes.

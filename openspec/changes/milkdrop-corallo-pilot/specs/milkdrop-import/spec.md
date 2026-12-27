@@ -109,3 +109,17 @@ The offline preview SHALL support constant-trip shader loops and the legacy fSha
 - **WHEN** the default composite has a positive fShader setting
 - **THEN** animated corner colours tint the output with the requested strength
 - **AND** zero strength leaves the image unchanged and reset reproduces the tint
+
+### Requirement: Extended equation and recovery diagnostics
+
+Preview generation SHALL bound equation execution and report lossy compatibility recovery.
+
+#### Scenario: Compound programs
+
+- **WHEN** frame equations use local buffers, conditional statements and iterative computation
+- **THEN** execution stays within fixed limits and reset clears memory
+
+#### Scenario: Diagnostic recovery
+
+- **WHEN** malformed rows, precision conversion or runaway arithmetic require approximation
+- **THEN** the preview reports the assumption and preserves the original source for comparison

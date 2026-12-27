@@ -47,3 +47,5 @@ Resolve explicit local texture assets and expand deterministic equation evaluati
 Extend OSC-0066 offline previews with motion vectors driven by the feedback mesh.
 
 Add bounded shader iteration and the legacy fShader hue effect to OSC-0066 previews.
+
+Diagnose remaining OSC-0066 presets with bounded equation memory, shader compatibility and explicit recovery for malformed inputs.
