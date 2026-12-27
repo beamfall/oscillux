@@ -1,0 +1,40 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!doctype html>
+<meta charset="utf-8">
+<title>Oscillux · Corallo Vivo study</title>
+<style>
+body { background:#07151c; color:#ddd; font:16px system-ui; margin:4vh auto; width:min(94vw,1152px) }
+canvas { width:100%; display:block; margin:1em auto }
+button { font:inherit; padding:.4em 1em; margin-right:1em }
+</style>
+<h1>Corallo Vivo</h1>
+<p>Oscillux rendering study · M0Rf30 · Silent stereo test input</p>
+<canvas width="960" height="540"></canvas>
+<button id="play">Play</button><button id="reset">Restart</button><output></output>
+<script src="corallo.js"></script>
+<script>
+const reef = createCorallo(document.querySelector('canvas'))
+const play = document.querySelector('#play')
+let running = false, frame = 0, request
+function step() {
+  reef.draw(frame++)
+  document.querySelector('output').value = 'Frame ' + frame
+}
+function tick() {
+  if (!running) return
+  step()
+  request = requestAnimationFrame(tick)
+}
+play.onclick = () => {
+  running = !running
+  play.textContent = running ? 'Pause' : 'Play'
+  if (running) request = requestAnimationFrame(tick)
+  else cancelAnimationFrame(request)
+}
+document.querySelector('#reset').onclick = () => {
+  reef.reset()
+  frame = 0
+  step()
+}
+step()
+</script>
