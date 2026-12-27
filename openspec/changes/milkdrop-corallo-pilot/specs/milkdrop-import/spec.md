@@ -260,3 +260,8 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **THEN** it computes single-precision clip coordinates and closes the fan with its first perimeter point
 - **AND** each blur pass reverses its vertical axis so the intermediate is inverted and the paired result returns to the original orientation
 - **AND** the horizontal pass applies the level range and the vertical pass applies the edge fade
+
+#### Scenario: Pixel equations truncate a multiple of the frame rate
+- **WHEN** the offline preview supplies a 60 Hz single-precision time step
+- **THEN** the equation frame rate is its single-precision reciprocal
+- **AND** truncating five times that rate yields 299, preserving the reference random range
