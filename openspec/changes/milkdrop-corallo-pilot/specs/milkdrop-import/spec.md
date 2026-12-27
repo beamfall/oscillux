@@ -174,3 +174,7 @@ The offline preview SHALL generate deterministic quality-specific noise independ
 #### Scenario: Custom composite reads history
 - **WHEN** a translated shader samples the main image in the composite stage
 - **THEN** it reads the same previous image as the blur chain before the swap and uses the reference polar coordinates, moving colors and shader constants
+
+#### Scenario: Feedback drawing coordinates
+- **WHEN** shapes, waves and motion vectors contribute to feedback
+- **THEN** the preview applies the reference drawing orientation and samples motion displacement bilinearly from the preceding mesh
