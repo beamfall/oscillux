@@ -170,3 +170,7 @@ The offline preview SHALL generate deterministic quality-specific noise independ
 #### Scenario: Feedback pyramid
 - **WHEN** the 960 by 540 preview requests all three blur levels
 - **THEN** the output levels measure 240 by 136, 112 by 68 and 48 by 36 and use the same normalized format as feedback
+
+#### Scenario: Custom composite reads history
+- **WHEN** a translated shader samples the main image in the composite stage
+- **THEN** it reads the same previous image as the blur chain before the swap and uses the reference polar coordinates, moving colors and shader constants
