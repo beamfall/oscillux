@@ -61,3 +61,7 @@ Correct the custom waveform inputs that feed later warp frames. Use the referenc
 ## Equation and waveform fidelity (OSC-0066)
 
 Match the preview interpreter's random values and isolation to the pinned Metal engine. Trace residual divergence through the waveform and shape passes with the same reference images. Retain deterministic replay and the existing work limits.
+
+## Waveform and motion vector precision (OSC-0066)
+
+Preserve the pinned renderer's stroke coordinates and colors as they enter the feedback buffer. Small changes in edge coverage can spread across the display when a preset repeatedly samples earlier frames.

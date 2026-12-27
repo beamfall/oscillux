@@ -60,3 +60,4 @@
 - [x] Verify interpolated warp radii and blur read ranges, isolate the #73 regression and recheck all 99 presets including #76.
 - [x] Check signed inverse sine endpoints, mesh uniforms, both 120-frame comparisons and all 99 resets.
 - [x] Check signed vector intermediates, verify the layer arithmetic baseline, and confirm both complete sequences against the reference.
+- [ ] Compare default waveform and motion vector geometry with Metal, check #10, #73 and #76 across 120 frames each and replay all 99 presets.

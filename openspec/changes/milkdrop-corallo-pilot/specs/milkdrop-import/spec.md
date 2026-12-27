@@ -309,3 +309,15 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 #### Scenario: A custom layer evaluates inverse sine independently
 - **WHEN** the frame interpreter supplies shared state to a custom layer
 - **THEN** the per-frame inverse sine correction does not change the layer's own inverse sine evaluation
+
+### Requirement: Default stroke fidelity
+The mesh preview SHALL preserve the reference coordinate precision and packed color semantics for default waveforms and motion vectors.
+
+#### Scenario: Stereo waveform feeds a later warp
+- **WHEN** a stereo waveform uses separate channels with a sample offset
+- **THEN** sample scaling and smoothing precede placement in clip space
+- **AND** the preview interpolates the stroke and expands its edges at single precision
+
+#### Scenario: Motion vectors sample a distorted mesh
+- **WHEN** a fractional vector grid samples the preceding warp
+- **THEN** each independent segment uses the reference bilinear displacement and packed color before the next warp
