@@ -27,3 +27,5 @@
 - [ ] Compare source, Oscillux web and native captures at matching frames.
 - [ ] Check flash, reduced motion, GPU time and memory across target tiers.
 - [ ] Run focused checks, the required landing gate and independent review on the exact head.
+
+- [ ] Verify external samplers and extended equations against the same 99 hashes.

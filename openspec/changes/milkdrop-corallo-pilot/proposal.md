@@ -39,3 +39,7 @@ Beamfall clients that host Oscillux as its acceptance target.
   budget and a defined fallback when decoded PCM is unavailable.
 - Feedback growth may create broad or red flashes. The frame limiter and visual-capture
   checks remain mandatory.
+
+## Extended offline compatibility
+
+Resolve explicit local texture assets and expand deterministic equation evaluation for OSC-0066.

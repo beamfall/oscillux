@@ -67,3 +67,18 @@ bindings. An unresolved external texture SHALL fail import.
 
 - **WHEN** the pinned 99 files run
 - **THEN** report import, render and reset results separately for each pack, including Cream of the Crop
+
+### Requirement: Local assets and extended math
+
+The importer SHALL bind bounded, explicitly supplied local textures and evaluate extended math deterministically.
+
+#### Scenario: External sampler
+
+- **WHEN** a sampler names a supplied texture
+- **THEN** preview generation embeds its pixels and dimensions for offline playback
+- **AND** unresolved assets still fail import
+
+#### Scenario: Extended expressions
+
+- **WHEN** equations use floor, base-ten logarithm or seeded random values
+- **THEN** replay from reset produces the same results
