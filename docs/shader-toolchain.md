@@ -9,6 +9,53 @@ visuals headlessly, once or on every change. The visuals are described by a mani
 (`shaders/manifest.json` for the release set). Descriptive catalog metadata lives there and
 ships as the legs' `catalog.json`; hosts own selection, gating and defaults on top of it.
 
+## Offline MilkDrop study
+
+From the repository root, supply a new output directory for each run.
+
+```sh
+node tools/shader/milkdrop/import.mjs tools/shader/milkdrop/corallo.milk out-corallo
+node tools/shader/capture-corallo.mjs out-captures out-corallo/index.html
+node tools/shader/milkdrop/trace.mjs tools/shader/milkdrop/corallo.milk bands.json
+```
+
+Open `out-corallo/index.html` and press Play. Capture needs the shader tools'
+Playwright installation and Chromium. The silent fixture steps at 60 Hz, using
+the last 512 stereo pairs of each 735-pair block at 44.1 kHz. The diagnostic
+bass impulses at frames 40 and 210 are independent of the waveform fixture.
+
+The compiler emits `preset.json` with format `oscillux-milk/1`, source SHA-256,
+ordered scalar expression trees, wave parameters, source shader rows and WebGL
+lowering. The preview interprets the scalar trees without evaluating source as
+JavaScript. The supported profile covers preset00 version 201, scalar assignments,
+dx/dy pixel displacement, thick additive stereo waves and straight-line warp and
+composite shader bodies. Unknown settings and functions fail import. The browser
+checks GLSL types at link and compile time. Use curated inputs only. There is no
+catalog registration, native backend or runtime file picker. Blur kernels, noise,
+warp coordinates, random sequence and smoothing are approximations.
+
+### Inspecting a preset's audio response
+
+Supply a JSON array of frames with increasing time in seconds, for example
+
+```json
+[{"time":0,"bass":1,"bass_att":1,"mid_att":1,"treb_att":1},
+ {"time":0.016666667,"bass":4,"bass_att":1,"mid_att":1,"treb_att":1}]
+```
+
+The trace prints one JSON object per frame. These are analyzed band inputs.
+The preset does not supply the player's PCM analysis. In Corallo, compare
+`bm` (adaptive baseline), `bd` (deviation), `kick` (decaying peak) and `trig`
+(retrigger after 350 ms) against existing Oscillux events on the same timeline.
+The 0.8 s baseline and 2.5 s deviation adapt at different speeds. The kick
+decay scales with elapsed time, while the three attenuated bands receive
+different additional smoothing. Check missed onsets, duplicate triggers and
+silence before adopting these choices in shared DSP.
+
+The [Corallo Vivo fixture](../tools/shader/milkdrop/corallo.milk) comes from
+[M0Rf30/projectm-presets](https://github.com/M0Rf30/projectm-presets/tree/3c2c5170f4238363594f4c6bf2f4f0050ecfbc2a)
+under the [author's MIT license](../tools/shader/milkdrop/LICENSE.corallo).
+
 ## Inputs
 
 ### Body

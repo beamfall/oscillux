@@ -58,8 +58,12 @@ function createCorallo(canvas) {
   in vec2 uv;
   out vec4 color;
   uniform sampler2D state, nearField, middleField, farField;
-  uniform vec2 pixel, seed, origin;
-  uniform float time, q1, q2, q3, q6, q7, zoom;
+  uniform vec2 pixel, seed;
+  uniform float time, zoom, rot, cx, cy, baseDX, baseDY;
+  uniform float ${Array.from({ length: 32 }, (_, i) => "q" + (i + 1)).join(",")};
+  vec3 sampleState(vec2 p){return texture(state,p).rgb;}
+  const int sampler_noise_lq=0, sampler_pw_noise_lq=1;
+  float milkPow(float a,float b){return b==2.0?a*a:pow(a,b);}
   float saturate(float x){return clamp(x,0.,1.);}
   vec3 blur1(vec2 p){return texture(nearField,p).rgb;}
   vec3 blur2(vec2 p){return texture(middleField,p).rgb;}
@@ -117,24 +121,28 @@ function createCorallo(canvas) {
     f+=dot(f,f.yzx+33.33);
     return fract((f.x+f.y)*f.z);
   }
+  vec4 sampleNoise(int kind, vec2 p){
+    vec2 grid=p*256.;
+    vec2 cell=floor(grid);
+    float n=noiseAt(cell);
+    if(kind==sampler_noise_lq){
+      vec2 f=fract(grid);
+      n=mix(mix(n,noiseAt(cell+vec2(1.,0.)),f.x),
+            mix(noiseAt(cell+vec2(0.,1.)),noiseAt(cell+vec2(1.)),f.x),f.y);
+    }
+    return vec4(n,noiseAt(cell+vec2(37.,23.)),0.,1.);
+  }
   void main(){
-    vec2 center = .5+vec2(.08*sin(time*.031),.06*cos(time*.023));
-    float a=.0004*sin(time*.05);
-    vec2 p=center+mat2(cos(a),sin(a),-sin(a),cos(a))*(uv-center)/zoom;
-    p-=.0006*vec2(.6*sin(uv.y*5.+time*.13),.4*cos(uv.x*4.-time*.11));
-    vec3 px=texture(state,p).rgb;
-    float b1=blur1(p).x;
-    float wide=mix(blur2(p).x,blur3(p).x,q2);
-    float u=px.x+(b1-wide)*(.55+.25*q1)+(px.x-b1)*.25;
-    u=mix(u,smoothstep(.30,.70,u),.22);
-    vec2 cell=gl_FragCoord.xy*.5+seed;
-    u+=(noiseAt(floor(cell))-.5)*.06;
-    float d=length((uv-origin)*vec2(1.,pixel.x/pixel.y));
-    float r=(d-(1.-q6)*.18)/.012;
-    float ring=exp(-r*r)*q6;
-    float red=saturate(u+ring*.35);
-    float sp=step(.9985-.0015*saturate(q3-.9),noiseAt(floor(cell*1.7)));
-    color=vec4(red,saturate(px.y*.985+red*.022),saturate(px.z*.90+sp*.9+ring*.08),1.);
+    vec2 uv_orig=uv;
+    float x=uv.x, y=uv.y, dx=baseDX, dy=baseDY;
+    ${preset.glsl.pixel}
+    vec2 center=vec2(cx,cy);
+    vec2 uv=center+mat2(cos(rot),sin(rot),-sin(rot),cos(rot))*(uv_orig-center)/zoom-vec2(dx,dy);
+    vec4 texsize=vec4(1./pixel,pixel),texsize_noise_lq=vec4(256.,256.,1./256.,1./256.);
+    vec2 rand_frame=seed,aspect=vec2(1.,pixel.x/pixel.y);
+    vec3 ret=vec3(0.);
+    ${preset.glsl.warp}
+    color=vec4(ret,1.);
   }`,
 	);
 	const display = program(
@@ -142,31 +150,10 @@ function createCorallo(canvas) {
 			`
   void main(){
     float rad=length((uv-.5)*2.)*.70710678;
-  vec2 d = pixel*2.0;
-  float h = blur1(uv).x;
-  float hx = blur1(uv + vec2(d.x,0)).x - blur1(uv - vec2(d.x,0)).x;
-  float hy = blur1(uv + vec2(0,d.y)).x - blur1(uv - vec2(0,d.y)).x;
-  vec3 nrm = normalize(vec3(-hx*6.0, -hy*6.0, 1.0));
-  vec3 L = normalize(vec3(-0.5, 0.6, 0.65));
-  float dif = saturate(dot(nrm, L));
-  float spec = pow(saturate(dot(reflect(-L, nrm), vec3(0,0,1))), 24.0);
-  vec3 px = texture(state,uv).rgb;
-  float age = blur2(uv).y;
-  vec3 sea = mix(vec3(0.0,0.03,0.07), vec3(0.0,0.16,0.22), saturate(1.0 - uv.y*1.1));
-  float hv = blur3(uv).y*2.5 + uv.x*0.6 - uv.y*0.3 + q7*0.8;
-  vec3 young = mix(vec3(1.0,0.42,0.22), vec3(1.0,0.78,0.30), 0.5 + 0.5*sin(hv*3.0));
-  vec3 old = mix(vec3(0.60,0.08,0.30), vec3(0.35,0.10,0.55), 0.5 + 0.5*sin(hv*2.0 + 1.7));
-  vec3 coral = mix(young, old, saturate(age*1.6));
-  float m = smoothstep(0.35, 0.65, px.x);
-  vec3 c = mix(sea*(0.6 + 0.4*dif), coral*(0.22 + 1.0*dif), m);
-  c += spec*m*vec3(1.0,0.85,0.7)*0.7;
-  vec2 cu = uv*vec2(7.0,5.0);
-  float ca = sin(cu.x + sin(cu.y*1.3 + q7*9.0)*1.4) + sin(cu.y*1.1 + sin(cu.x*0.9 - q7*7.0)*1.6);
-  float caus = pow(saturate(1.0 - abs(ca)*0.9), 6.0);
-  c += vec3(0.30,0.65,0.70)*caus*(0.15 + 0.5*m)*(1.0 - uv.y*0.7);
-  c += vec3(0.4,0.9,1.0)*blur1(uv).z*0.5 + vec3(0.6,1.0,1.0)*px.z*0.7;
-  c *= 1.0 - 0.55*rad*rad;
-  color = vec4(1.0 - exp(-c*1.6),1.0);
+    vec4 texsize=vec4(1./pixel,pixel);
+    vec3 ret=vec3(0.);
+    ${preset.glsl.comp}
+    color=vec4(ret,1.);
   }`,
 	);
 	const rings = program(
@@ -219,17 +206,14 @@ function createCorallo(canvas) {
 		if (u.pixel) gl.uniform2f(u.pixel, 1 / source.width, 1 / source.height);
 		return u;
 	}
-	let kick, mean, deviation, last, x, y, bass, mid, treble, random;
+	let random;
+	const machine = milkMachine(preset);
 	function reset() {
 		for (const t of [prev, next, ...horizontal, ...levels]) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
 			gl.clear(gl.COLOR_BUFFER_BIT);
 		}
-		kick = bass = mid = treble = 0;
-		mean = 1;
-		deviation = 0.2;
-		last = -10;
-		x = y = 0.5;
+		machine.reset();
 		random = 66;
 	}
 	function rand() {
@@ -245,24 +229,20 @@ function createCorallo(canvas) {
 				? 4
 				: 1
 			: (input?.bass ?? 0);
-		mean += (low - mean) * (1 - Math.exp(-1 / 48));
-		deviation += (Math.abs(low - mean) - deviation) * (1 - Math.exp(-1 / 150));
-		kick = Math.max(
-			kick * 0.88,
-			Math.min(1, ((low - mean) / Math.max(deviation, 0.1) - 0.8) / 1.5),
-		);
-		if (kick > 0.55 && time > last + 0.35) {
-			last = time;
-			x = 0.2 + 0.6 * rand();
-			y = 0.2 + 0.6 * rand();
+		const values = machine.frame({
+			time,
+			aspectx: w / h,
+			aspecty: 1,
+			bass: low,
+			bass_att: input?.bass_att ?? low,
+			mid_att: test ? 1 : (input?.mid_att ?? 0),
+			treb_att: test ? 1 : (input?.treb_att ?? 0),
+		});
+		function upload(uniforms) {
+			for (const key in values)
+				if (uniforms[key] && /^(q[0-9]+|time|zoom|rot|cx|cy)$/.test(key))
+					gl.uniform1f(uniforms[key], values[key]);
 		}
-		bass = 0.97 * bass + 0.03 * low;
-		mid = 0.98 * mid + 0.02 * (test ? 1 : (input?.mid ?? 0));
-		treble = 0.9 * treble + 0.1 * (test ? 1 : (input?.treble ?? 0));
-		const mix = Math.max(
-			0,
-			Math.min(1, 0.5 + 0.35 * Math.sin(time * 0.043) + 0.15 * (mid - 1)),
-		);
 		let source = prev;
 		for (let i = 0; i < levels.length; i++) {
 			const level = levels[i];
@@ -279,45 +259,24 @@ function createCorallo(canvas) {
 			gl.bindTexture(gl.TEXTURE_2D, levels[i].tex);
 		}
 		const u = bind(evolve, next, prev);
-		gl.uniform2f(u.seed, rand() * 256, rand() * 256);
-		gl.uniform2f(u.origin, x, y);
-		gl.uniform1f(u.q1, kick);
-		gl.uniform1f(u.q2, mix);
-		gl.uniform1f(u.q3, treble);
-		gl.uniform1f(u.q6, Math.exp((last - time) * 2.5));
-		gl.uniform1f(u.zoom, 1.0004 + 0.0004 * bass);
-		gl.uniform1f(u.time, time);
+		gl.uniform2f(u.seed, rand(), rand());
+		gl.uniform1f(u.baseDX, values.dx);
+		gl.uniform1f(u.baseDY, values.dy);
+		upload(u);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 
 		gl.useProgram(rings.p);
 		gl.enableVertexAttribArray(0);
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-		const cx = 0.28 * Math.sin(time * 0.071) + 0.08 * Math.sin(time * 0.23);
-		const cy = 0.22 * Math.cos(time * 0.053) + 0.08 * Math.cos(time * 0.19);
-		for (let channel = 0; channel < 2; channel++) {
-			const sign = channel ? -1 : 1;
-			let value = 0;
-			for (let i = 0; i < 512; i++) {
-				const sample = test
-					? coralloSample(frame * 735 + 223 + i, channel)
-					: (input?.pcm?.[2 * i + channel] ?? 0);
-				value = 0.7 * value + 0.3 * sample;
-				const angle = (i * 2 * Math.PI) / 511;
-				const radius = channel
-					? 0.1 + 0.3 * value
-					: 0.16 + 0.06 * mix + 0.4 * value;
-				points[2 * i] = 2 * sign * (cx + (radius * Math.cos(angle) * h) / w);
-				points[2 * i + 1] = 2 * sign * (cy + radius * Math.sin(angle));
-			}
+		const sample = (i, channel) =>
+			test
+				? coralloSample(frame * 735 + 223 + i, channel)
+				: (input?.pcm?.[2 * i + channel] ?? 0);
+		for (const wave of preset.waves) {
+			const ink = machine.wave(wave, points, sample);
 			gl.bufferSubData(gl.ARRAY_BUFFER, 0, points);
-			gl.uniform4f(
-				rings.uniforms.ink,
-				1,
-				0,
-				channel ? 0.6 : 0,
-				channel ? 1 : 0.55 + 0.4 * mix,
-			);
+			gl.uniform4f(rings.uniforms.ink, ink.r, ink.g, ink.b, ink.a);
 			for (let j = 0; j < 4; j++) {
 				gl.uniform2f(
 					rings.uniforms.offset,
@@ -330,11 +289,12 @@ function createCorallo(canvas) {
 		gl.disable(gl.BLEND);
 		gl.disableVertexAttribArray(0);
 		const d = bind(display, null, next);
-		gl.uniform1f(d.q7, time * 0.05);
+		upload(d);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		const swap = prev;
 		prev = next;
 		next = swap;
+		return values;
 	}
 	reset();
 	return { draw, reset };

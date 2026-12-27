@@ -1,24 +1,24 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!doctype html>
 <meta charset="utf-8">
-<title>Oscillux · Corallo Vivo study</title>
+<title>Oscillux · Imported MilkDrop study</title>
 <style>
 body { background:#07151c; color:#ddd; font:16px system-ui; margin:4vh auto; width:min(94vw,1152px) }
 canvas { width:100%; display:block; margin:1em auto }
 button { font:inherit; padding:.4em 1em; margin-right:1em }
 </style>
-<h1>Corallo Vivo</h1>
-<p>Oscillux rendering study · M0Rf30 · Silent stereo test input</p>
+<h1>MilkDrop preview</h1>
+<p>Oscillux rendering study · Silent stereo test input</p>
 <canvas width="960" height="540"></canvas>
 <button id="play">Play</button><button id="reset">Restart</button><output></output>
-<script src="corallo.js"></script>
+<!-- program -->
 <script>
 const reef = createCorallo(document.querySelector('canvas'))
 const play = document.querySelector('#play')
 let running = false, frame = 0, request
 function step() {
-  reef.draw(frame++)
-  document.querySelector('output').value = 'Frame ' + frame
+  const response = reef.draw(frame++)
+  document.querySelector('output').value = 'Frame ' + frame + ' · q1 ' + (response.q1 ?? 0).toFixed(3)
 }
 function tick() {
   if (!running) return

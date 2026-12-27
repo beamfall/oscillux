@@ -152,6 +152,7 @@ jni-smoke:
 SHADER_MANIFEST ?= examples/shader/manifest.json
 .PHONY: shader-test shader-verify shader-render shader-watch
 shader-test:
+	node --test tools/shader/milkdrop/test.mjs
 	@python3 -c 'import concurrent.futures, subprocess, sys; cmds = ["node tools/shader/test-wrap.mjs", "node tools/shader/test-passes.mjs", "node tools/shader/test-governor.mjs", "node tools/shader/test-palette-tour.mjs", "node tools/shader/test-originals-red.mjs", "node tools/shader/test-preset.mjs", "node tools/shader/test-safety.mjs", "node tools/shader/test-pattern.mjs", "node tools/shader/test-content-rule.mjs", "node tools/shader/derivative-lint.mjs", "node tools/shader/test-derivative-lint.mjs", "node tools/shader/test-karaoke-zip.mjs", "node tools/shader/test-android-gles.mjs", "node tools/shader/test-hlsl-leg.mjs", "node tools/shader/test-render-luma.mjs", "node tools/shader/test-red-audit.mjs"]; run = lambda c: (c, subprocess.run(c, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)); ex = concurrent.futures.ThreadPoolExecutor(max_workers=6); bad = [(c, r) for c, r in ex.map(run, cmds) if r.returncode != 0]; [sys.stdout.write(f"FAIL: {c}\n{r.stdout}") for c, r in bad]; sys.exit(1 if bad else 0)'
 
 GATE_BODY += shader-test

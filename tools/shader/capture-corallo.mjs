@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// node tools/shader/capture-corallo.mjs NEW_DIRECTORY
+import { pathToFileURL } from "node:url";
+// node tools/shader/capture-corallo.mjs NEW_DIRECTORY IMPORTED_HTML
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
 const dir = process.argv[2];
-assert(dir, "Supply a new output directory");
+assert(
+	dir && process.argv[3],
+	"Supply a new output directory and imported HTML path",
+);
 await mkdir(dir);
 const browser = await chromium.launch({
 	args: process.platform === "darwin" ? ["--use-angle=metal"] : [],
@@ -14,7 +18,7 @@ const browser = await chromium.launch({
 try {
 	const page = await browser.newPage();
 	page.on("pageerror", (error) => console.error(error));
-	await page.goto(new URL("./corallo.html", import.meta.url).href);
+	await page.goto(pathToFileURL(process.argv[3]).href);
 	const png = (n) =>
 		page.evaluate((count) => {
 			while (frame < count) step();
