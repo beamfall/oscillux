@@ -239,3 +239,25 @@ test("implicit zero variables need explicit opt-in", () => {
 	assert.deepEqual(p.zeroVariables, ["undeclared"]);
 	assert.equal(milkMachine(p).frame(input(0, 1)).q1, 2);
 });
+
+test("ignore inactive texture references and route filtered main samplers", () => {
+	const p = compile(`[preset00]
+warp_1=sampler sampler_unused;
+warp_2=shader_body {
+warp_3=#if 0
+warp_4=ret=tex2D(sampler_missing,uv).xyz;
+warp_5=#else
+warp_6=ret=tex2D(sampler_pc_main,uv).xyz;
+warp_7=#endif
+warp_8=}
+comp_1=shader_body { ret=GetPixel(uv); }`);
+	assert.match(p.translated.warp, /sampler_pc_main/);
+	assert.deepEqual(Object.keys(p.textures), []);
+	assert.throws(
+		() =>
+			compile(
+				"[preset00]\nshapecode_0_enabled=1\nshape_0_per_frame1=gmegabuf(2)=1;",
+			),
+		/layer buffer write/,
+	);
+});

@@ -77,24 +77,40 @@ const common = [
 	),
 ].join("\n");
 
+// Resolve literal branches before scanning for required textures.
+function activeLines(rows) {
+	const stack = [];
+	let enabled = true;
+	const lines = [];
+	for (const { text } of rows) {
+		const directive = text.trim();
+		const start = /^#if\s+([01])$/.exec(directive);
+		if (start) {
+			stack.push({ parent: enabled, alternate: false });
+			enabled = enabled && start[1] === "1";
+		} else if (directive === "#else") {
+			const top = stack.at(-1);
+			if (!top || top.alternate) throw Error("unexpected #else");
+			top.alternate = true;
+			enabled = top.parent && !enabled;
+		} else if (directive === "#endif") {
+			if (!stack.length) throw Error("unexpected #endif");
+			enabled = stack.pop().parent;
+		} else if (enabled) lines.push(text);
+	}
+	if (stack.length) throw Error("missing #endif");
+	return lines;
+}
+
 export function translate(rows, stage, library) {
 	if (!rows.length) return null;
-	const code = rows
-		.sort((a, b) => a.number - b.number)
-		.map((r) => r.text)
+	const code = activeLines(rows.sort((a, b) => a.number - b.number))
 		.join("\n")
 		.replace(/\btex2d\b/gi, "tex2D")
 		.replace(/\btex3d\b/gi, "tex3D")
 		// HLSL's unary minus needs an explicit numeric cast on a comparison.
 		.replace(/-\s*\((lum\(\w+\)\s*[<>]\s*sin\([^()]*\))\)/g, "-float($1)");
-	// Permit only literal conditional directives.
-	const checked = code.replace(
-		/^[ \t]*#(?:if[ \t]+[01]|else|endif)[ \t]*$/gm,
-		"",
-	);
-	if (
-		/#|\\|\b(?:for|while|do|discard|asm|register|RWTexture\w*)\b/.test(checked)
-	)
+	if (/#|\\|\b(?:for|while|do|discard|asm|register|RWTexture\w*)\b/.test(code))
 		throw Error(stage + ": unsupported shader directive or control flow");
 	const parts = code
 		.replace(/\bfloat4\s+texsize_\w+\s*;/g, "")
@@ -107,7 +123,8 @@ export function translate(rows, stage, library) {
 	)
 		throw Error(stage + ": expected shader_body block");
 	const bindings = new Set(["main", "blur1", "blur2", "blur3"]);
-	for (const m of code.matchAll(/\bsampler_(\w+)/g)) bindings.add(m[1]);
+	for (const m of parts.join("\n").matchAll(/\b(?:sampler|texsize)_(\w+)/g))
+		bindings.add(m[1]);
 	const declarations = [];
 	const sized = new Set();
 	for (const name of bindings) {

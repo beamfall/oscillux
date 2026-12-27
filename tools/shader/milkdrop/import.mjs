@@ -59,9 +59,7 @@ export function compile(source, textureDirectory, zeroVariables = false) {
 		lines.some(
 			(l) =>
 				/^\s*(warp|comp)_\d+\s*=/.test(l) &&
-				/\bsampler_(?!(?:[fp][cw]_)?(?:main|blur[123]|noise_(?:[lmh]q|lq_lite)|noisevol_[lh]q)\b)/.test(
-					l.split("//")[0],
-				),
+				/\bsampler_(?!(?:pw_)?noise_lq\b)/.test(l.split("//")[0]),
 		) ||
 		!lines.some((l) => /^\s*warp_\d+\s*=/i.test(l)) ||
 		!lines.some((l) => /^\s*comp_\d+\s*=/i.test(l))

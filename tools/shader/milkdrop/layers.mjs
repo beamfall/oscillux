@@ -113,7 +113,11 @@ export function layers(lines, issues) {
 			}
 			layer[stage] = joined.flatMap(({ value, line }) => {
 				try {
-					return equations(value, line, false, true);
+					const program = equations(value, line, false, true);
+					// A frame-only DSP trace never executes layers. Keep shared memory read-only here.
+					if (program.some((s) => s.index !== undefined))
+						throw Error("line " + line + ": unsupported layer buffer write");
+					return program;
 				} catch (e) {
 					issues.push(e.message);
 					return [];
