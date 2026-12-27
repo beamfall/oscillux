@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-function milkBindings(gl, program, w, h) {
+function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 	const { warp, comp } = preset.translated;
 	if (!warp && !comp) return null;
 	const stages = [warp, comp].map((code) => (code ? program(code) : null));
 	// Pair adjacent taps using bilinear filtering. The two kernels each
 	// sum to 36.6 across both sides of the sample.
-	const down = program(`uniform vec2 stepUV, range;
+	const down = program(`uniform vec2 stepUV, origin, range;
  uniform float edge;
  vec3 pairAt(float distanceUV) {
    vec2 offset=distanceUV*stepUV;
-   return texture(image,uv-offset).rgb+texture(image,uv+offset).rgb;
+   return texture(image,uv+origin-offset).rgb+texture(image,uv+origin+offset).rgb;
  }
  void main(){
    vec3 c;
@@ -25,16 +25,15 @@ function milkBindings(gl, program, w, h) {
  }`);
 	const levels = [];
 	const textures = Object.create(null);
-	for (const [name, image] of Object.entries(preset.textures ?? {})) {
-		const pixels = Uint8Array.from(atob(image.rgba), (c) => c.charCodeAt(0));
+	function upload(name, width, height, pixels) {
 		const tex = gl.createTexture();
 		gl.bindTexture(gl.TEXTURE_2D, tex);
 		gl.texImage2D(
 			gl.TEXTURE_2D,
 			0,
 			gl.RGBA,
-			image.width,
-			image.height,
+			width,
+			height,
 			0,
 			gl.RGBA,
 			gl.UNSIGNED_BYTE,
@@ -42,16 +41,19 @@ function milkBindings(gl, program, w, h) {
 		);
 		textures[name] = tex;
 	}
-	let seed = 66;
-	function random() {
-		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-		return seed / 4294967296;
-	}
+	for (const [name, image] of Object.entries(preset.textures ?? {}))
+		upload(
+			name,
+			image.width,
+			image.height,
+			Uint8Array.from(atob(image.rgba), (c) => c.charCodeAt(0)),
+		);
+	let frameVector;
 	function target(width, height) {
 		const tex = gl.createTexture(),
 			fb = gl.createFramebuffer();
 		gl.bindTexture(gl.TEXTURE_2D, tex);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, feedbackFormat, width, height);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -67,42 +69,6 @@ function milkBindings(gl, program, w, h) {
 			throw Error("Blur target unavailable");
 		return { fb, tex, width, height };
 	}
-	function noise(name) {
-		const volume = name.startsWith("noisevol");
-		const size = volume || name.endsWith("lite") ? 32 : 256;
-		const bytes = new Uint8Array(4 * size * size * (volume ? size : 1));
-		for (let i = 0; i < bytes.length; i++) bytes[i] = random() * 256;
-		const tex = gl.createTexture();
-		if (volume) {
-			gl.bindTexture(gl.TEXTURE_3D, tex);
-			gl.texImage3D(
-				gl.TEXTURE_3D,
-				0,
-				gl.RGBA,
-				size,
-				size,
-				size,
-				0,
-				gl.RGBA,
-				gl.UNSIGNED_BYTE,
-				bytes,
-			);
-		} else {
-			gl.bindTexture(gl.TEXTURE_2D, tex);
-			gl.texImage2D(
-				gl.TEXTURE_2D,
-				0,
-				gl.RGBA,
-				size,
-				size,
-				0,
-				gl.RGBA,
-				gl.UNSIGNED_BYTE,
-				bytes,
-			);
-		}
-		return tex;
-	}
 	const maps = stages.map((p) => {
 		if (!p) return [];
 		const names = Object.keys(p).filter((k) => k.startsWith("sampler_"));
@@ -111,27 +77,49 @@ function milkBindings(gl, program, w, h) {
 		return names.map((key, i) => {
 			const suffix = key.slice(8),
 				name = suffix.replace(/^[fp][cw]_/, "");
-			if (name.startsWith("noise")) textures[name] ??= noise(name);
 			const sampler = gl.createSampler();
 			const filter = /^p[cw]_/.test(suffix) ? gl.NEAREST : gl.LINEAR;
 			gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, filter);
 			gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, filter);
-			return { key, sampler, name, i, suffix };
+			const wrap =
+				/^[fp]c_/.test(suffix) || /^blur[123]$/.test(suffix)
+					? gl.CLAMP_TO_EDGE
+					: gl.REPEAT;
+			gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, wrap);
+			gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, wrap);
+			return { key, sampler, name, i };
 		});
 	});
-	const values = new Float32Array(64);
+	const values = new Float32Array(19 * 4);
 	let depth = 0;
+	const wanted = new Set();
 	for (const { name } of maps.flat()) {
+		if (name.startsWith("noise") && !textures[name]) wanted.add(name);
 		if (/^blur[123]$/.test(name)) depth = Math.max(depth, Number(name[4]));
 	}
+	for (const [name, { size, bytes }] of milkNoise(wanted))
+		upload(name, size, size, bytes);
+	const clampSampler = gl.createSampler();
+	gl.samplerParameteri(clampSampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+	for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+		gl.samplerParameteri(clampSampler, axis, gl.CLAMP_TO_EDGE);
 	let low = 0,
 		high = 1;
+	// Only the first horizontal pass halves the source. Vertical passes
+	// halve both axes. Alignment affects storage, not the next logical size.
+	let width = w,
+		height = h;
+	function blurTarget(halve) {
+		if (halve) {
+			width = Math.max(16, width >> 1);
+			height = Math.max(16, height >> 1);
+		}
+		return target((width + 3) & ~15, (height + 3) & ~3);
+	}
 	for (let i = 0; i < depth; i++) {
-		const width = Math.max(1, w >> (i + 1));
-		const height = Math.max(1, h >> (i + 1));
 		const { min, max, edge } = preset.blur[i];
-		const temp = target(width, Math.max(1, h >> i));
-		const level = target(width, height);
+		const temp = blurTarget(i === 0);
+		const level = blurTarget(true);
 		textures["blur" + (i + 1)] = level.tex;
 		levels.push({
 			temp,
@@ -144,16 +132,18 @@ function milkBindings(gl, program, w, h) {
 		high = max;
 	}
 	function reset() {
+		random = milkShaderRandom();
 		for (const { level } of levels) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, level.fb);
 			gl.clear(gl.COLOR_BUFFER_BIT);
 		}
 	}
-	function filter(src, dst, dx, dy, scale, bias, edge, count) {
+	function filter(src, dst, dx, dy, ox, oy, scale, bias, edge, count) {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
 		gl.bindTexture(gl.TEXTURE_2D, src);
 		gl.viewport(0, 0, dst.width, dst.height);
 		gl.uniform2f(down.stepUV, dx, dy);
+		gl.uniform2f(down.origin, ox, oy);
 		gl.uniform2f(down.range, scale, bias);
 		gl.uniform1f(down.edge, edge);
 		gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
@@ -164,16 +154,42 @@ function milkBindings(gl, program, w, h) {
 		if (!levels.length) return;
 		gl.activeTexture(gl.TEXTURE0);
 		gl.useProgram(down.p);
-		let width = w;
+		gl.bindSampler(0, clampSampler);
+		let width = w,
+			height = h;
 		for (const { temp, level, scale, bias, edge } of levels) {
-			filter(tex, temp, 1 / width, 0, scale, bias, 0, count);
-			filter(temp.tex, level, 0, 1 / temp.height, 1, 0, edge, count);
-			({ tex, width } = level);
+			filter(
+				tex,
+				temp,
+				1 / width,
+				0,
+				1 / width,
+				1 / height,
+				scale,
+				bias,
+				0,
+				count,
+			);
+			filter(
+				temp.tex,
+				level,
+				0,
+				1 / temp.height,
+				1 / temp.width,
+				0,
+				1,
+				0,
+				edge,
+				count,
+			);
+			({ tex, width, height } = level);
 		}
+		gl.bindSampler(0, null);
 		gl.viewport(0, 0, w, h);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
 	}
 	function draw(index, s, tex, fb, count) {
+		if (index === 0) frameVector = random.vector();
 		const p = stages[index];
 		if (!p) return false;
 		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -196,26 +212,21 @@ function milkBindings(gl, program, w, h) {
 			(s.bass_att + s.mid_att + s.treb_att) / 3,
 		]);
 		for (let n = 1; n <= 32; n++) values[n + 11] = s["q" + n] ?? 0;
-		values.set([w, h, 1 / w, 1 / h, 1, h / w, 1, w / h], 44);
-		seed = (s.frame + 1) * 6547;
-		for (let k = 52; k < 56; k++) values[k] = random();
-		values.set([0.13, 0.27, 0.59, 0.89], 56);
-		for (let k = 0; k < 3; k++)
-			values[60 + k] = 0.8 + 0.2 * Math.sin(s.time * 0.65 + k * 2);
+		const ax = Math.min(1, w / h),
+			ay = Math.min(1, h / w);
+		values.set([w, h, 1 / w, 1 / h, ax, ay, 1 / ax, 1 / ay], 44);
+		values.set(frameVector, 52);
+		values.set(random.presetVector, 56);
+		if (index === 1) {
+			const shades = updateHue(s.time, 1);
+			for (let i = 0; i < 12; i++)
+				values[60 + i + Math.floor(i / 3)] = shades[i];
+		}
 		if (p["Params[0]"]) gl.uniform4fv(p["Params[0]"], values);
-		for (const { key, sampler, name, i, suffix } of maps[index]) {
-			const wrap =
-				/^[fp]c_/.test(suffix) || (suffix === "main" && !s.wrap)
-					? gl.CLAMP_TO_EDGE
-					: gl.REPEAT;
-			gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, wrap);
-			gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, wrap);
+		for (const { key, sampler, name, i } of maps[index]) {
 			gl.activeTexture(gl.TEXTURE0 + i);
 			gl.bindSampler(i, sampler);
-			gl.bindTexture(
-				/^noisevol_[lh]q$/.test(name) ? gl.TEXTURE_3D : gl.TEXTURE_2D,
-				name === "main" ? tex : textures[name],
-			);
+			gl.bindTexture(gl.TEXTURE_2D, name === "main" ? tex : textures[name]);
 			gl.uniform1i(p[key], i);
 		}
 		gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);

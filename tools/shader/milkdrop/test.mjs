@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { createHash } from "node:crypto";
+import { strokeMesh } from "./strokes.js";
+import { translate } from "./translate.mjs";
+import { milkNoise, milkShaderRandom } from "./noise.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
@@ -281,8 +285,8 @@ test("motion controls follow frame equations, including initially invisible pres
 	m.reset();
 	assert.equal(m.frame(input(0, 1)).mv_a, 0);
 });
-test("motion geometry uses both warp triangles and preserves signed displacement", () => {
-	// Only the upper-right corner moves. Bilinear interpolation would affect both halves.
+test("motion vectors use bottom-origin bilinear displacement and signed length", () => {
+	// Only the lower-right mesh corner moves. Its weight is x * (1 - y).
 	const mesh = [0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0.75, 1];
 	const lines = new Float32Array(64 * 48 * 4);
 	const grid = {
@@ -296,11 +300,11 @@ test("motion geometry uses both warp triangles and preserves signed displacement
 	const draw = (overrides) =>
 		motionLines({ ...grid, ...overrides }, mesh, 1, 1, 800, 600, lines);
 	assert.equal(draw({}), 2);
-	assert.deepEqual([...lines.slice(0, 4)], [0.75, 0.75, 0.5, 0.75]);
+	assert.deepEqual([...lines.slice(0, 4)], [0.75, 0.75, 0.65625, 0.75]);
 	assert.equal(draw({ mv_l: -1 }), 2);
-	assert.equal(lines[2], 0.875);
+	assert.equal(lines[2], 0.796875);
 	assert.equal(draw({ mv_dx: -0.25, mv_dy: 0.25 }), 2);
-	assert.ok(lines[2] > 0.25 && lines[2] < 0.26);
+	assert.equal(lines[2], 0.15625);
 	assert.equal(draw({ mv_a: 0 }), 0);
 	assert.equal(draw({ mv_y: 0 }), 0);
 	assert.equal(draw({ mv_dx: 2 }), 0);
@@ -653,4 +657,98 @@ test("Metal waveform smoothing uses four weighted taps including the endpoint", 
 	// SampleBuffer::Smooth derives all four weights from (1 - smoothing).
 	prepareWave(block, samples, 2, 1, 1);
 	assert.ok(samples.every((value) => value === 0));
+});
+
+// SHA-256 of the six RGBA readbacks from milkdrop2020 9354242, Apple Metal.
+test("shader noise matches the reference across quality levels and sampler order", () => {
+	const hashes = {
+		noise_hq:
+			"ed9b3f60889a02a08fd97c053f01642ac26e659524011de651e3f1a05c9f96de",
+		noise_lq:
+			"193650f20ddff7de2e556a15eb24c8fbb2c98fd47cad7f480683f02acf54dc3f",
+		noise_lq_lite:
+			"a75bcff1dc8e243070878dc984e23ca480458afa0c68d8acf6ff04ee77043cd6",
+		noise_mq:
+			"e0110d70a8779e5b73bfb48ced62e5dffc4fe3b6be9a265a1666b6990dfcc4c6",
+		noisevol_hq:
+			"4f9cd655cd29dbe211806303024882d2881f2ab8dff765763405831a23f0d5bc",
+		noisevol_lq:
+			"5a2bf738dc9344822d30ae1acc6a93edc9111fa17836123be531f47e5df9caca",
+	};
+	const all = milkNoise(new Set(Object.keys(hashes)));
+	for (const [name, expected] of Object.entries(hashes)) {
+		const { size, bytes } = all.get(name);
+		assert.equal(size, name === "noise_lq_lite" ? 32 : 256);
+		assert.equal(
+			createHash("sha256").update(bytes).digest("hex"),
+			expected,
+			name,
+		);
+	}
+	const one = milkNoise(new Set(["noise_hq"]));
+	assert.equal(one.size, 1);
+	assert.deepEqual(one.get("noise_hq"), all.get("noise_hq"));
+});
+
+test("shader frame vectors match Metal after setup and restart", () => {
+	const first = [0.7362973094, 0.5663794875, 0.4822073281, 0.3995325565].map(
+		Math.fround,
+	);
+	const second = [0.8397371769, 0.698900938, 0.7521598935, 0.5861299038].map(
+		Math.fround,
+	);
+	const stream = milkShaderRandom();
+	assert.deepEqual(stream.vector().map(Math.fround), first);
+	assert.deepEqual(stream.vector().map(Math.fround), second);
+	assert.deepEqual(milkShaderRandom().vector().map(Math.fround), first);
+});
+
+test("stroke coverage resets at disconnected segments and fades the edges", () => {
+	const out = new Float32Array(4 * 4 * 6);
+	strokeMesh(
+		[0, 0, 1, 0, 1, 0, 1, 1],
+		4,
+		[1, 0.5, 0, 1],
+		true,
+		false,
+		100,
+		100,
+		out,
+	);
+	assert.ok(Math.abs(out[1] - 0.0075) < 1e-7);
+	assert.deepEqual([out[5], out[11], out[17], out[23]], [0, 1, 1, 0]);
+	assert.equal(out[24], 1);
+	assert.equal(out[49], 0);
+	assert.ok(out[48] < 1);
+});
+test("custom wave midpoints hold the earlier vertex color", () => {
+	const input = [0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0.5];
+	const result = new Float32Array(24);
+	assert.equal(smoothWave(input, 2, result, 8), 3);
+	assert.deepEqual([...result.slice(8, 16)], [0.5, 0.5, 0, 0, 1, 0, 0, 1]);
+	assert.deepEqual([...result.slice(16)], input.slice(8));
+});
+test("translated volume noise uses the reference plane and magnitude power", () => {
+	const source = translate(
+		[
+			{
+				number: 1,
+				text: "shader_body { float z=uv.x-.5; ret=tex3D(sampler_noisevol_hq,float3(uv*texsize_noisevol_hq.z,z)).rgb*pow(z,.7); }",
+			},
+		],
+		"comp",
+	);
+	assert.match(source, /sampler2D sampler_noisevol_hq/);
+	assert.match(source, /0\.00390625/);
+	assert.match(source, /abs\(/);
+});
+
+test("mesh preview preserves the straight-line fixture hash and leaves recovery off", () => {
+	const mesh = compile(raw, undefined, false, { mesh: true });
+	assert.equal(mesh.sha256, preset.sha256);
+	assert.ok(mesh.legacy && mesh.translated.warp && mesh.translated.comp);
+	assert.deepEqual(mesh.warnings, []);
+	assert.throws(() =>
+		compile(raw + "\nunsupported_field=1", undefined, false, { mesh: true }),
+	);
 });

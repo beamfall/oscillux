@@ -78,7 +78,7 @@ function createPreview(canvas) {
  void main(){
  color=vec4(texture(image,sampleUV).rgb*fade,1.);
  }`);
-	const wave = program("uniform vec4 ink; void main(){color=ink;}");
+	const stroke = makeStrokes(gl, program, w, h);
 	const center = program(`uniform float aspect;
  void main(){
    vec2 d=abs(uv-.5);
@@ -178,44 +178,35 @@ function createPreview(canvas) {
 		const bright = s.maximizewavecolor
 			? Math.max(0.001, s.wave_r, s.wave_g, s.wave_b)
 			: 1;
-		gl.useProgram(wave.p);
-		gl.uniform4f(
-			wave.ink,
+		const color = [
 			clamp(s.wave_r / bright),
 			clamp(s.wave_g / bright),
 			clamp(s.wave_b / bright),
 			clamp(alpha),
-		);
+		];
 		gl.blendFunc(
 			gl.SRC_ALPHA,
 			s.additivewave ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
 		);
-		gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 		for (let ch = 0; ch < (mode === 7 ? 2 : 1); ch++) {
 			wavePoints(s, mode, stereo, count, ch, w, h, points);
 			const vertices = smoothWave(points, count, curve);
-			for (
-				let pass = 0;
-				pass < ((s.wave_thick || s.wave_dots) && w >= 512 ? 4 : 1);
-				pass++
-			) {
-				if (pass)
-					for (let i = 0; i < vertices * 2; i += 2) {
-						curve[i] += (pass === 2 ? -1 : 1) / w;
-						if (pass === 2) curve[i + 1] += 1 / h;
-					}
-				gl.bufferSubData(gl.ARRAY_BUFFER, 0, curve, 0, vertices * 2);
-				gl.drawArrays(s.wave_dots ? gl.POINTS : gl.LINE_STRIP, 0, vertices);
-			}
+			const thick = (s.wave_thick || s.wave_dots) && w >= 512;
+			stroke(curve, vertices, color, thick, s.wave_dots ? (thick ? 4 : 1) : 0);
 		}
 	}
-	const drawLayers = makeLayers(gl, machine, program, w, h);
-	const custom = milkBindings(gl, program, w, h);
-	// Stable phase offsets let a reset replay the same preset-specific hue.
-	const phases = [0, 8, 16].map(
-		(i) =>
-			(parseInt(preset.sha256.slice(i, i + 8), 16) * 2 * Math.PI) / 4294967296,
+	const drawLayers = makeLayers(gl, machine, program, w, h, stroke);
+	const shaderRandom = milkShaderRandom();
+	const custom = milkBindings(
+		gl,
+		program,
+		w,
+		h,
+		feedbackFormat,
+		shaderRandom,
+		updateHue,
 	);
+	const phases = shaderRandom.phases;
 	const shades = new Float32Array(12);
 	function updateHue(time, amount) {
 		const strength = clamp(amount);
@@ -230,7 +221,7 @@ function createPreview(canvas) {
 				shades[3 * i + 1] = 1 + 0.5 * strength * (g / peak - 1);
 				shades[3 * i + 2] = 1 + 0.5 * strength * (b / peak - 1);
 			}
-		gl.uniform3fv(display["shades[0]"], shades);
+		return shades;
 	}
 	function draw(frame, input) {
 		const test = input === undefined;
@@ -258,18 +249,8 @@ function createPreview(canvas) {
 		if (count) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, prev.fb);
 			gl.enable(gl.BLEND);
-			gl.useProgram(wave.p);
-			gl.uniform4f(
-				wave.ink,
-				clamp(s.mv_r),
-				clamp(s.mv_g),
-				clamp(s.mv_b),
-				clamp(s.mv_a),
-			);
 			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-			gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-			gl.bufferSubData(gl.ARRAY_BUFFER, 0, lines, 0, count * 2);
-			gl.drawArrays(gl.LINES, 0, count);
+			stroke(lines, count, [s.mv_r, s.mv_g, s.mv_b, s.mv_a], false, 0, true);
 			gl.disable(gl.BLEND);
 		}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, next.fb);
@@ -317,15 +298,17 @@ function createPreview(canvas) {
 		}
 		gl.disable(gl.BLEND);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		// Metal binds the previous image to custom composite shaders until
+		// the end-of-frame swap. Fixed display reads the newly drawn image.
+		if (custom?.draw(1, s, prev.tex, null, indices.length)) return s;
 		gl.bindTexture(gl.TEXTURE_2D, next.tex);
-		if (custom?.draw(1, s, next.tex, null, indices.length)) return s;
 		// Echo may address outside the image. Never inherit the wrap state
 		// from the last time this ping-pong target was sampled by warp.
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 		gl.useProgram(display.p);
 		gl.uniform1i(display.present, 1);
-		updateHue(s.time, s.shader);
+		gl.uniform3fv(display["shades[0]"], updateHue(s.time, s.shader));
 		gl.uniform4f(
 			display.echo,
 			Math.max(0.01, s.echo_zoom),

@@ -64,6 +64,7 @@ export function compile(
 	});
 	if (
 		mixed ||
+		options.mesh ||
 		options.toneMap ||
 		options.guardLayers ||
 		options.recover ||
@@ -298,6 +299,7 @@ if (
 	const flags = new Set(args.filter((a) => a.startsWith("--")));
 	const zeroVariables = flags.has("--zero-variables");
 	const options = {
+		mesh: flags.has("--mesh"),
 		recover: flags.has("--recover"),
 		toneMap: flags.has("--tone-map"),
 		guardLayers: flags.has("--guard-layers"),
@@ -305,6 +307,7 @@ if (
 	for (const flag of flags)
 		if (
 			![
+				"--mesh",
 				"--zero-variables",
 				"--recover",
 				"--tone-map",
@@ -315,7 +318,7 @@ if (
 	const [file, out, textureDirectory] = args.filter((a) => !a.startsWith("--"));
 	if (!file || !out)
 		throw Error(
-			"usage: node import.mjs INPUT.milk NEW_DIRECTORY [TEXTURE_DIRECTORY] [--zero-variables] [--recover] [--tone-map] [--guard-layers]",
+			"usage: node import.mjs INPUT.milk NEW_DIRECTORY [TEXTURE_DIRECTORY] [--mesh] [--zero-variables] [--recover] [--tone-map] [--guard-layers]",
 		);
 	const preset = compile(
 		readFileSync(file),
@@ -350,16 +353,18 @@ if (
 				read("sample.js") +
 				"\n" +
 				(preset.legacy
-					? read("wave.js").replaceAll("export function ", "function ") +
-						"\n" +
-						read("motion.js").replaceAll("export function ", "function ") +
-						"\n" +
-						read("layer-renderer.js").replace(
-							"export function filterWave",
-							"function filterWave",
-						) +
-						"\n" +
-						read("bindings.js")
+					? [
+							"wave.js",
+							"motion.js",
+							"layer-renderer.js",
+							"strokes.js",
+							"noise.js",
+							"bindings.js",
+						]
+							.map((name) =>
+								read(name).replaceAll("export function ", "function "),
+							)
+							.join("\n")
 					: "") +
 				"\n" +
 				"\n" +

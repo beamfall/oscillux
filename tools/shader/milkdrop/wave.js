@@ -26,17 +26,20 @@ export function prepareWave(pcm, stereo, mode, scale, smoothing) {
 
 // Insert one interpolated point between neighbors. The endpoint samples
 // repeat so the curve does not need data from the previous frame.
-export function smoothWave(points, count, out) {
+export function smoothWave(points, count, out, stride = 2) {
 	for (let i = 0; i < count; i++) {
-		for (let ch = 0; ch < 2; ch++) {
-			const j = i * 2 + ch;
-			out[4 * i + ch] = points[j];
-			if (i + 1 < count) {
-				const outer =
-					points[i ? j - 2 : j] + points[i + 2 < count ? j + 4 : j + 2];
-				out[4 * i + 2 + ch] =
-					0.575 * (points[j] + points[j + 2]) - 0.075 * outer;
-			}
+		const base = i * stride;
+		for (let ch = 0; ch < stride; ch++) {
+			const j = base + ch;
+			out[2 * base + ch] = points[j];
+			if (i + 1 === count) continue;
+			// The interpolated point inherits the preceding vertex's color.
+			const before = points[i ? j - stride : j],
+				after = points[i + 2 < count ? j + 2 * stride : j + stride];
+			out[2 * base + stride + ch] =
+				ch < 2
+					? 0.575 * (points[j] + points[j + stride]) - 0.075 * (before + after)
+					: points[j];
 		}
 	}
 	return count * 2 - 1;

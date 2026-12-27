@@ -36,7 +36,7 @@ function milkSpectrum(samples) {
 	return result;
 }
 
-function makeLayers(gl, machine, program, w, h) {
+function makeLayers(gl, machine, program, w, h, stroke) {
 	const layers = preset.layers;
 	if (!layers.length) return () => {};
 	const layer = program(
@@ -48,8 +48,7 @@ function makeLayers(gl, machine, program, w, h) {
  layout(location=1) in vec4 rgba;
  out vec2 sampleUV;
  out vec4 tint;
- uniform vec2 offset;
- void main(){gl_Position=vec4(point.xy*2.-1.+offset,0.,1.);sampleUV=point.zw;tint=rgba;gl_PointSize=2.;}`,
+ void main(){gl_Position=vec4((point.xy*2.-1.)*vec2(1.,-1.),0.,1.);sampleUV=point.zw;tint=rgba;gl_PointSize=2.;}`,
 	);
 	const meshBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
 	const vao = gl.createVertexArray(),
@@ -75,14 +74,12 @@ function makeLayers(gl, machine, program, w, h) {
 		data[j + 6] = b;
 		data[j + 7] = a;
 	}
-	function paint(mode, count, additive, textured, thick) {
-		gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * 8);
+	function outline(points, count, additive, thick, dots = 0) {
 		gl.blendFunc(gl.SRC_ALPHA, additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
-		gl.uniform1i(layer.textured, textured ? 1 : 0);
-		for (let k = 0; k < (thick ? 4 : 1); k++) {
-			gl.uniform2f(layer.offset, ((k & 1) * 2) / w, ((k >> 1) * 2) / h);
-			gl.drawArrays(mode, 0, count);
-		}
+		stroke(points, count, null, thick, dots);
+		gl.bindVertexArray(vao);
+		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+		gl.useProgram(layer.p);
 	}
 	function polygon(v) {
 		const n = Math.max(3, Math.min(100, Math.trunc(v.sides)));
@@ -104,9 +101,12 @@ function makeLayers(gl, machine, program, w, h) {
 				v.a2,
 			);
 		}
-		paint(gl.TRIANGLE_FAN, n + 2, v.additive, v.textured, false);
+		gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, (n + 2) * 8);
+		gl.blendFunc(gl.SRC_ALPHA, v.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+		gl.uniform1i(layer.textured, v.textured ? 1 : 0);
+		gl.drawArrays(gl.TRIANGLE_FAN, 0, n + 2);
 		if (v.border_a > 0) {
-			for (let i = 0; i < n; i++)
+			for (let i = 0; i <= n; i++)
 				vertex(
 					i,
 					data[(i + 1) * 8],
@@ -118,9 +118,10 @@ function makeLayers(gl, machine, program, w, h) {
 					v.border_b,
 					v.border_a,
 				);
-			paint(gl.LINE_LOOP, n, v.additive, false, v.thickoutline);
+			outline(data, n + 1, v.additive, v.thickoutline);
 		}
 	}
+	const curve = new Float32Array(1023 * 8);
 	const filtered = new Float32Array(1024);
 	function wave(spec, v, samples, scale) {
 		const count = Math.max(2, Math.min(512, Math.trunc(v.samples)));
@@ -151,13 +152,21 @@ function makeLayers(gl, machine, program, w, h) {
 				v.a,
 			);
 		}
-		paint(
-			v.busedots ? gl.POINTS : gl.LINE_STRIP,
-			count,
-			v.badditive,
-			false,
-			v.bdrawthick,
-		);
+		if (v.busedots)
+			outline(
+				data,
+				count,
+				v.badditive,
+				false,
+				(w >= 1024 ? 2 : 1) + (v.bdrawthick ? 1 : 0),
+			);
+		else
+			outline(
+				curve,
+				smoothWave(data, count, curve, 8),
+				v.badditive,
+				v.bdrawthick,
+			);
 	}
 	const samples = new Float32Array(1024);
 	return (sample, feedback, scale) => {

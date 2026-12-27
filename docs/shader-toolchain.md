@@ -14,7 +14,7 @@ ships as the legs' `catalog.json`; hosts own selection, gating and defaults on t
 From the repository root, supply a new output directory for each run.
 
 ```sh
-node tools/shader/milkdrop/import.mjs tools/shader/milkdrop/corallo.milk out-corallo
+node tools/shader/milkdrop/import.mjs tools/shader/milkdrop/corallo.milk out-corallo --mesh
 node tools/shader/capture-corallo.mjs out-captures out-corallo/index.html
 node tools/shader/milkdrop/trace.mjs tools/shader/milkdrop/corallo.milk bands.json
 ```
@@ -39,19 +39,23 @@ draws approximate built-in waveform modes 0–7, applies feedback decay, borders
 echo, gain and color filters. Enabled custom waves have their own frame and point state, sample colors,
 stereo PCM or a Hann-windowed FFT. Custom polygons support instances, radial
 gradients, feedback textures and outlines. Layer counts, vertices and samples
-are bounded. Visible motion vectors and legacy hue shading still need work.
+are bounded. Motion vectors sample the previous mesh. Waves and outlines use
+antialiased strips with translucent edges.
 
-Mixed shader presets use glslangValidator and spirv-cross on PATH during offline
-import. The importer translates HLSL into GLSL ES 300 for the WebGL preview.
-It supplies frame and band inputs, q registers, feedback, downsampled blur,
-deterministic noise and filtered or point samplers. External textures, loops
-and directives are refused. Texture generation, blur, spectrum scaling, hue,
-timing and coordinate mapping are approximate. Check actual frames and replay
-after reset before treating any imported program as usable. Compilation does not prove fidelity.
-The browser
-checks GLSL types at link and compile time. Use curated inputs only. There is no
-catalog registration, native backend or runtime file picker. Blur kernels, noise,
-warp coordinates, random sequence and smoothing are approximations.
+Mixed shader presets require `glslangValidator` and `spirv-cross` on PATH during
+offline import. Use `--mesh` to run straight-line shaders such as Corallo Vivo
+through the same renderer. Omitting that flag preserves the lightweight path
+for those inputs. Trace generation is unchanged.
+
+The mesh renderer follows the [MilkDrop 2020 Metal port](https://github.com/iaddis/milkdrop2020/tree/9354242ccf17909be7e9ab2f140d8508030bc3b1).
+Custom composite shaders sample the preceding feedback image and the refreshed
+blur levels. Volume noise uses the reference's two-dimensional projection. Noise
+and shader random values replay independently of preset equation randomness.
+Feedback and blur use normalized 16-bit channels where available and 8-bit
+channels otherwise. Spectrum scaling, geometry and GPU rounding can still differ.
+Compare frames after reset with identical audio before relying on a preview.
+Use curated inputs only. This tool does not register presets in the catalog or
+provide native playback.
 
 ### Inspecting a preset's audio response
 

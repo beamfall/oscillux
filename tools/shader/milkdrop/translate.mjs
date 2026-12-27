@@ -48,25 +48,25 @@ const constants = names
 	.join("\n");
 const common = (blur) =>
 	[
-		"cbuffer Params { float4 uData[16]; };",
+		"cbuffer Params { float4 uData[19]; };",
 		constants,
 		...Array.from(
 			"abcdefgh",
 			(c, i) => "#define _q" + c + " (uData[" + (3 + i) + "])",
 		),
-		"#define M_PI_2 1.5707963267948966",
+		"#define M_PI_2 6.283185307179586",
 		"#define M_PI 3.141592653589793",
-		"#define roam_cos cos(time*float4(.3,1.3,5,20))",
-		"#define roam_sin sin(time*float4(.3,1.3,5,20))",
-		"#define slow_roam_cos cos(time*float4(.005,.008,.013,.022))",
-		"#define slow_roam_sin sin(time*float4(.005,.008,.013,.022))",
+		"#define roam_cos (.5+.5*cos(time*float4(.329,1.293,5.070,20.051)+float4(1.2,3.9,2.5,5.4)))",
+		"#define roam_sin (.5+.5*sin(time*float4(.329,1.293,5.070,20.051)+float4(1.2,3.9,2.5,5.4)))",
+		"#define slow_roam_cos (.5+.5*cos(time*float4(.005,.0085,.0133,.0217)+float4(2.7,5.3,4.5,3.8)))",
+		"#define slow_roam_sin (.5+.5*sin(time*float4(.005,.0085,.0133,.0217)+float4(2.7,5.3,4.5,3.8)))",
 		"#define M_INV_PI_2 0.15915494309189535",
 		"#define texsize (uData[11])",
 		"#define aspect (uData[12])",
 		"#define rand_frame (uData[13])",
 		"#define rand_preset (uData[14])",
-		"#define hue_shader (uData[15].xyz)",
-		"float lum(float3 c){return dot(c,float3(.32,.49,.19));}",
+		"#define hue_shader lerp(lerp(uData[16].xyz,uData[15].xyz,original.x),lerp(uData[18].xyz,uData[17].xyz,original.x),original.y)",
+		"float lum(float3 c){return dot(c,float3(.32,.49,.29));}",
 		"float2 GetPixelSize(){return texsize.zw;}",
 		"float3 GetPixel(float2 p){return tex2D(sampler_main,p).xyz;}",
 		...[1, 2, 3].map(
@@ -157,12 +157,7 @@ export function translate(rows, stage, library, toneMap = false, blur) {
 				);
 			}
 		}
-		declarations.push(
-			(/^noisevol_[lh]q$/.test(source) ? "sampler3D" : "sampler2D") +
-				" sampler_" +
-				name +
-				";",
-		);
+		declarations.push("sampler2D sampler_" + name + ";");
 	}
 	for (const name of [
 		"noise_lq",
@@ -172,11 +167,7 @@ export function translate(rows, stage, library, toneMap = false, blur) {
 		"noisevol_lq",
 		"noisevol_hq",
 	]) {
-		const n = name.startsWith("noisevol")
-			? 32
-			: name.endsWith("lite")
-				? 32
-				: 256;
+		const n = name.endsWith("lite") ? 32 : 256;
 		declarations.push(
 			"static const float4 texsize_" +
 				name +
@@ -187,6 +178,10 @@ export function translate(rows, stage, library, toneMap = false, blur) {
 	}
 	const source = [
 		...declarations,
+		// The Metal reference projects volume textures onto the xy plane.
+		"#define tex3D(s,p) tex2D(s,(p).xy)",
+		// The reference shader compiler defines power on the magnitude.
+		"#define pow(x,y) pow(abs(x),(y))",
 		common(blur),
 		// MilkDrop globals are writable scratch values, not HLSL uniforms.
 		parts[0]
@@ -197,6 +192,7 @@ export function translate(rows, stage, library, toneMap = false, blur) {
 			(stage === "warp" ? "mapped" : "original") +
 			";",
 		"float2 centered=(original-.5)*aspect.xy; float rad=length(centered)*2; float ang=atan2(centered.y,centered.x);",
+		stage === "comp" ? "rad/=length(aspect.xy); if(ang<0) ang+=M_PI_2;" : "",
 		// Shader writes to q registers are private to the current fragment.
 		...names
 			.filter(
