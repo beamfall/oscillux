@@ -54,3 +54,4 @@
 - [ ] Compare polygon stages against Metal, verify textured and untextured shapes, and check 99 complete replays and resets.
 - [ ] Compare clip coordinates and early main and blur buffers, then replay the unchanged 99 presets.
 - [ ] Verify frame-rate rounding at the pixel equation boundary and check the 99 reset sequences.
+- [ ] Verify dot sampling in isolation, then check whole-frame effects across the corpus.

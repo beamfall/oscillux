@@ -265,3 +265,8 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **WHEN** the offline preview supplies a 60 Hz single-precision time step
 - **THEN** the equation frame rate is its single-precision reciprocal
 - **AND** truncating five times that rate yields 299, preserving the reference random range
+
+#### Scenario: A stroke blends into the feedback surface
+- **WHEN** a dot or line is drawn without a texture
+- **THEN** its RGB passes through the same white texture sample as a plain polygon and its opacity is preserved
+- **AND** drawing the next textured shape or feedback pass still uses the intended input
