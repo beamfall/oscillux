@@ -221,3 +221,8 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 #### Scenario: Vertical angle in the mesh
 - **WHEN** a legacy mesh equation takes the arctangent of a nonzero vertical displacement divided by zero horizontal displacement
 - **THEN** it receives the signed right angle while stored equation results remain finite
+
+#### Scenario: Independent wave and frame accumulators
+- **WHEN** a wave and its parent frame both accumulate a variable with the same name
+- **THEN** each starts with its own value and advances independently
+- **AND** common inputs and q registers still reach the layer

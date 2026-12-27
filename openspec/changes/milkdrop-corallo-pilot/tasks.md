@@ -44,3 +44,4 @@
 - [ ] Compare successive feedback, mesh and register snapshots for Cream #68, #50, #76 and #85, then verify the frozen 99 and replay.
 - [ ] Trace custom layer order, instance scratch, colour packing and wave spacing against the feedback captures.
 - [ ] Verify stereo spectrum weighting and precision in the offline mesh preview.
+- [ ] Check independent frame and custom layer accumulators across reset.
