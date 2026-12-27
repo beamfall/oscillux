@@ -295,3 +295,8 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **WHEN** a warp or composite shader calls GetBlur1, GetBlur2 or GetBlur3
 - **THEN** the renderer passes each level's scale and bias as single-precision uniforms, including the identity range
 - **AND** the shader restores the sampled color range before further arithmetic
+
+#### Scenario: Mesh equations use inverse sine at the unit boundary
+- **WHEN** a legacy mesh equation consumes asin or the inverse target aspect
+- **THEN** its input and result use the reference single-precision boundaries, including the signed endpoint values of Darwin asinf
+- **AND** finite domain clamping and the original trace compiler's double precision are preserved
