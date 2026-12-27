@@ -226,3 +226,7 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **WHEN** a wave and its parent frame both accumulate a variable with the same name
 - **THEN** each starts with its own value and advances independently
 - **AND** common inputs and q registers still reach the layer
+
+#### Scenario: Sequential frame timing
+- **WHEN** the mesh preview plays consecutive frames at 60 Hz
+- **THEN** its clock advances by the reference single-precision step and returns to zero on replay
