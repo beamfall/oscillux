@@ -182,3 +182,7 @@ The offline preview SHALL generate deterministic quality-specific noise independ
 #### Scenario: Stroke coverage
 - **WHEN** waves or motion vectors draw into a feedback texture
 - **THEN** thin and thick strokes use bounded joint geometry with translucent edges and separate vector segments do not connect
+
+#### Scenario: Mesh preview for straight-line shaders
+- **WHEN** the offline importer receives `--mesh` for a supported straight-line preset
+- **THEN** it uses the same mesh and feedback renderer as mixed programs without enabling recovery, changing the source hash or changing the default trace compiler
