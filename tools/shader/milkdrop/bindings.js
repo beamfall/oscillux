@@ -48,7 +48,6 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 			image.height,
 			Uint8Array.from(atob(image.rgba), (c) => c.charCodeAt(0)),
 		);
-	let frameVector;
 	function target(width, height) {
 		const tex = gl.createTexture(),
 			fb = gl.createFramebuffer();
@@ -189,7 +188,15 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
 	}
 	function draw(index, s, tex, fb, count) {
-		if (index === 0) frameVector = random.vector();
+		// Prepare shared uniforms before either stage, including composite-only
+		// programs. Warp must never inherit the last composite's hue on reset.
+		if (index === 0) {
+			values.set(random.vector(), 52);
+			values.set(random.presetVector, 56);
+			const shades = updateHue(s.time, 1);
+			for (let i = 0; i < 12; i++)
+				values[60 + i + Math.floor(i / 3)] = shades[i];
+		}
 		const p = stages[index];
 		if (!p) return false;
 		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -215,13 +222,6 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		const ax = Math.min(1, w / h),
 			ay = Math.min(1, h / w);
 		values.set([w, h, 1 / w, 1 / h, ax, ay, 1 / ax, 1 / ay], 44);
-		values.set(frameVector, 52);
-		values.set(random.presetVector, 56);
-		if (index === 1) {
-			const shades = updateHue(s.time, 1);
-			for (let i = 0; i < 12; i++)
-				values[60 + i + Math.floor(i / 3)] = shades[i];
-		}
 		if (p["Params[0]"]) gl.uniform4fv(p["Params[0]"], values);
 		for (const { key, sampler, name, i } of maps[index]) {
 			gl.activeTexture(gl.TEXTURE0 + i);
