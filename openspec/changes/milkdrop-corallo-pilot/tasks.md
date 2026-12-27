@@ -47,3 +47,4 @@
 - [ ] Check independent frame and custom layer accumulators across reset.
 - [ ] Check the mesh clock against the reference timestamps and repeat the 99 reset checks.
 - [ ] Measure subpixel warp error before and after rounding grid positions.
+- [ ] Compare early dot coverage and accumulated error for the spectrum waves.
