@@ -134,3 +134,10 @@ The offline mesh preview SHALL evaluate pixel controls in aspect-correct coordin
 #### Scenario: Paired evaluation
 - **WHEN** comparing with the frozen OSC-0066 reference
 - **THEN** report individual improvements and regressions on identical inputs and exclude failed captures from matches
+
+### Requirement: Filtered history
+The mesh preview SHALL keep blur levels across frames, filter the previous feedback once after warp, and apply nested preset blur ranges when encoding and sampling the levels.
+
+#### Scenario: Reset
+- **WHEN** a warp reads a blur level immediately after reset
+- **THEN** previous playback does not contribute to that sample

@@ -37,3 +37,4 @@
 - [ ] Check all nine outstanding cases separately and rerun the 99 original hashes.
 
 - [ ] Verify mesh coordinates, reset and feedback against the frozen 99. Report additional collection coverage separately.
+- [ ] Check nested blur ranges, first-frame history and collection imports.
