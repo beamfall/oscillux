@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Motion vectors use a bottom-origin grid and bilinear displacement.
 // The warp mesh is stored in top-origin order.
-// Mesh vertices contain screen XY followed by the source UV before wrapping.
+// Mesh vertices contain clip-space XY followed by the source UV before wrapping.
 export function motionLines(s, mesh, nx, ny, width, _height, lines) {
 	const cols = Math.min(64, s.mv_x),
 		rows = Math.min(48, s.mv_y);
@@ -55,8 +55,9 @@ function stretch(value) {
 // Store top-origin texture coordinates. Only the pixel equations and the
 // rotation operate in aspect-correct space. The oscillator uses the full grid.
 export function warpMesh(machine, s, mesh, nx, ny, width, height) {
-	const ax = Math.min(1, width / height);
-	const ay = Math.min(1, height / width);
+	const f = Math.fround;
+	const ax = f(Math.min(1, width / height));
+	const ay = f(Math.min(1, height / width));
 	const t = s.time * s.warpspeed;
 	const scale = 1 / Math.max(0.01, s.warpscale);
 	const a = (11.68 + 4 * Math.cos(1.413 * t + 10)) * scale;
@@ -66,28 +67,31 @@ export function warpMesh(machine, s, mesh, nx, ny, width, height) {
 	// Evaluate from the bottom up, preserving the top-origin mesh layout.
 	for (let j = ny; j >= 0; j--) {
 		let i = 4 * j * (nx + 1);
-		const y = j / ny,
-			vy = 1 - 2 * y,
-			py = vy * ay;
+		const vy = f(2 * f((ny - j) / ny) - 1),
+			py = f(vy * ay);
 		for (let k = 0; k <= nx; k++) {
-			const x = k / nx,
-				vx = 2 * x - 1,
-				px = vx * ax;
-			const r = Math.hypot(px, py);
+			const vx = f(2 * f(k / nx) - 1),
+				px = f(vx * ax);
+			const radiusX = f(f(vx * vx) * ax) * ax;
+			const radiusY = f(f(f(vy * vy) * ay) * ay);
+			const r = f(Math.sqrt(f(radiusX + radiusY)));
 			const v = machine.pixel(
-				0.5 + px / 2,
-				0.5 - py / 2,
+				f(0.5 + px / 2),
+				f(0.5 - py / 2),
 				r,
-				Math.atan2(py, px),
+				f(Math.atan2(py, px)),
 			);
 			const power = Math.pow(
-				Math.min(10, Math.max(0.01, v.zoomexp)),
-				2 * r - 1,
+				f(Math.min(10, Math.max(0.01, v.zoomexp))),
+				f(2 * r - 1),
 			);
-			const z = 0.5 / Math.pow(Math.min(100, Math.max(0.01, v.zoom)), power);
+			const zoom = Math.min(100, Math.max(0.01, v.zoom));
+			const z = f(0.5 / f(Math.pow(f(zoom), f(power))));
+			const cx = f(v.cx),
+				cy = f(v.cy);
 			const amount = v.warp * 0.0035;
-			let u = (0.5 - v.cx + px * z) / stretch(v.sx);
-			let q = (0.5 - v.cy - py * z) / stretch(v.sy);
+			let u = f(f(f(0.5 + px * z) - cx) / stretch(f(v.sx)) + cx);
+			let q = f(f(f(0.5 - py * z) - cy) / stretch(f(v.sy)) + cy);
 			if (amount) {
 				u +=
 					amount *
@@ -98,12 +102,19 @@ export function warpMesh(machine, s, mesh, nx, ny, width, height) {
 					(Math.cos(t * 0.375 - vx * c - vy * b) +
 						Math.sin(t * 0.825 + vx * a + vy * d));
 			}
-			const sn = Math.sin(v.rot),
-				cs = Math.cos(v.rot);
-			mesh[i++] = x;
-			mesh[i++] = y;
-			mesh[i++] = 0.5 + (v.cx - v.dx - 0.5 + cs * u - sn * q) / ax;
-			mesh[i++] = 0.5 + (v.cy - v.dy - 0.5 + sn * u + cs * q) / ay;
+			// Keep the rounding boundaries between warp, rotation and translation.
+			const sn = f(Math.sin(f(v.rot))),
+				cs = f(Math.cos(f(v.rot)));
+			const du = f(f(u) - cx),
+				dv = f(f(q) - cy);
+			const rx = f(cs * du - f(sn * dv));
+			const ry = f(sn * du + f(cs * dv));
+			const tx = f(f(rx + cx) - f(v.dx));
+			const ty = f(f(ry + cy) - f(v.dy));
+			mesh[i++] = vx;
+			mesh[i++] = -vy;
+			mesh[i++] = 0.5 + f(tx - 0.5) * f(1 / ax);
+			mesh[i++] = 0.5 + f(ty - 0.5) * f(1 / ay);
 		}
 	}
 }

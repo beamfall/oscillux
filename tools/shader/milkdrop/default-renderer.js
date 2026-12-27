@@ -37,8 +37,8 @@ function createPreview(canvas) {
  uniform bool present;
  out vec2 uv, sampleUV;
  void main(){
-   uv=point.xy;sampleUV=point.zw;
-   gl_Position=vec4(uv*2.-1.,0.,1.);
+   uv=point.xy*.5+.5;sampleUV=point.zw;
+   gl_Position=vec4(point.xy,0.,1.);
    if(present) gl_Position.y=-gl_Position.y;
    gl_PointSize=2.;
  }`;
@@ -277,7 +277,7 @@ function createPreview(canvas) {
 			gl.uniform1f(warp.fade, clamp(s.decay));
 			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
 		}
-		custom?.blur(prev.tex, next.fb, indices.length);
+		custom?.blur(prev.tex, next.fb);
 		gl.enable(gl.BLEND);
 		drawLayers(
 			(i, ch) =>
@@ -301,8 +301,20 @@ function createPreview(canvas) {
 			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 			gl.useProgram(borders.p);
 			gl.uniform2f(borders.sizes, s.ob_size, s.ib_size);
-			gl.uniform4f(borders.outerInk, s.ob_r, s.ob_g, s.ob_b, s.ob_a);
-			gl.uniform4f(borders.innerInk, s.ib_r, s.ib_g, s.ib_b, s.ib_a);
+			gl.uniform4f(
+				borders.outerInk,
+				layerChannel(s.ob_r),
+				layerChannel(s.ob_g),
+				layerChannel(s.ob_b),
+				layerChannel(s.ob_a),
+			);
+			gl.uniform4f(
+				borders.innerInk,
+				layerChannel(s.ib_r),
+				layerChannel(s.ib_g),
+				layerChannel(s.ib_b),
+				layerChannel(s.ib_a),
+			);
 			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
 		}
 		gl.disable(gl.BLEND);

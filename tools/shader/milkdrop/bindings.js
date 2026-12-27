@@ -19,7 +19,12 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 	const stages = [warp, comp].map((code) => (code ? program(code) : null));
 	// Pair adjacent taps using bilinear filtering. The two kernels each
 	// sum to 36.6 across both sides of the sample.
-	const down = program(`uniform vec2 stepUV, origin, range;
+	// Use the reference single-precision pair weights, tap offsets and
+	// reciprocal. Recomputing them from decimal sums changes rounding.
+	// Blur interpolates across one quad. Reusing the warp grid introduces
+	// small UV changes that grow through repeated feedback.
+	const down = program(
+		`uniform vec2 stepUV, origin, range;
  uniform float edge;
  vec3 pairAt(float distanceUV) {
    vec2 offset=distanceUV*stepUV;
@@ -28,15 +33,22 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
  void main(){
    vec3 c;
    if(stepUV.x>0.){
-     c=7.8*pairAt(7.6/7.8)+6.4*pairAt(2.+5.8/6.4)
-       +3.1*pairAt(4.+2.4/3.1)+pairAt(6.6);
+     c=7.8*pairAt(0.9743589162826538)+6.4*pairAt(2.90625)
+       +3.1*pairAt(4.77419376373291)+pairAt(6.6);
    }else{
-     c=14.2*pairAt(12.8/14.2)+4.1*pairAt(2.+2./4.1);
+     c=14.200000762939453*pairAt(0.9014084339141846)+4.1*pairAt(2.487804889678955);
    }
    vec2 border=min(uv,1.-uv);
    float mask=mix(1.,clamp(sqrt(min(border.x,border.y))*5.,0.,1.),edge);
-   color=vec4((c/36.6*range.x+range.y)*mask,1.);
- }`);
+   color=vec4((c*0.027322402223944664*range.x+range.y)*mask,1.);
+ }`,
+		`#version 300 es
+ out vec2 uv;
+ void main(){
+   uv=vec2(gl_VertexID&1,gl_VertexID>>1);
+   gl_Position=vec4(uv*2.-1.,0.,1.);
+ }`,
+	);
 	const levels = [];
 	const textures = Object.create(null);
 	function upload(name, width, height, pixels) {
@@ -146,7 +158,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 			gl.clear(gl.COLOR_BUFFER_BIT);
 		}
 	}
-	function filter(src, dst, dx, dy, ox, oy, scale, bias, edge, count) {
+	function filter(src, dst, dx, dy, ox, oy, scale, bias, edge) {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
 		gl.bindTexture(gl.TEXTURE_2D, src);
 		gl.viewport(0, 0, dst.width, dst.height);
@@ -154,11 +166,11 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		gl.uniform2f(down.origin, ox, oy);
 		gl.uniform2f(down.range, scale, bias);
 		gl.uniform1f(down.edge, edge);
-		gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 	}
 	// Warp samples the preceding blur. Composite samples the refreshed
 	// history, before the new frame's shapes, waves and borders.
-	function blur(tex, fb, count) {
+	function blur(tex, fb) {
 		if (!levels.length) return;
 		gl.activeTexture(gl.TEXTURE0);
 		gl.useProgram(down.p);
@@ -166,18 +178,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		let width = w,
 			height = h;
 		for (const { temp, level, scale, bias, edge } of levels) {
-			filter(
-				tex,
-				temp,
-				1 / width,
-				0,
-				1 / width,
-				1 / height,
-				scale,
-				bias,
-				0,
-				count,
-			);
+			filter(tex, temp, 1 / width, 0, 1 / width, 1 / height, scale, bias, 0);
 			filter(
 				temp.tex,
 				level,
@@ -188,7 +189,6 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 				1,
 				0,
 				edge,
-				count,
 			);
 			({ tex, width, height } = level);
 		}

@@ -501,10 +501,10 @@ test("mesh evaluates aspect-correct pixel inputs and rotates in pixel units", ()
 	const state = { time: 0, warpspeed: 1, warpscale: 1 };
 	const draw = () => warpMesh(machine, state, mesh, 2, 2, 800, 400);
 	draw();
-	assert.deepEqual(inputs[1], [0.5, 0.75, 0.5, -Math.PI / 2]);
+	assert.deepEqual(inputs[1], [0.5, 0.75, 0.5, Math.fround(-Math.PI / 2)]);
 	for (let i = 0; i < mesh.length; i += 4) {
-		assert.equal(mesh[i], mesh[i + 2]);
-		assert.equal(mesh[i + 1], mesh[i + 3]);
+		assert.equal(0.5 + mesh[i] / 2, mesh[i + 2]);
+		assert.equal(0.5 + mesh[i + 1] / 2, mesh[i + 3]);
 	}
 	controls.rot = Math.PI / 2;
 	draw();
@@ -827,6 +827,44 @@ test("spectrum smooths each channel before windowing and weighting", () => {
 	assert.ok(bins.every((v, i) => i % 2 === 0 || v === 0));
 	for (let i = 0; i < 512; i++) samples[i * 2] = i % 2 === 0 ? 1 : -1;
 	assert.ok(milkSpectrum(samples).every((v) => v === 0));
+});
+
+test("stereo spectrum preserves reference bins through the final butterfly", () => {
+	// Synthetic stereo ramp, measured with MilkDrop 2020 fft.cpp at 9354242.
+	const samples = Float32Array.from(
+		{ length: 1024 },
+		(_, i) => (((i * 37) % 257) - 128) / 256,
+	);
+	const bins = milkSpectrum(samples);
+	for (const [n, left, right] of [
+		[1, 0.0006471764645539224, 0.0005648804362863302],
+		[128, 0.5749292373657227, 0.4618832767009735],
+		[457, 0.5048796534538269, 0.277424693107605],
+		[509, 0.10387101769447327, 0.07706723362207413],
+		[511, 0.11955179274082184, 0.09244094789028168],
+	]) {
+		assert.equal(bins[2 * n], left);
+		assert.equal(bins[2 * n + 1], right);
+	}
+});
+
+test("spectrum gain retains packed opacity on either side of a byte boundary", () => {
+	const bins = new Float32Array(1024),
+		values = new Float32Array(1024);
+	bins[2 * 509] = 0.18813587725162506;
+	bins[2 * 511] = 0.030085261911153793;
+	filterWave(
+		bins,
+		values,
+		512,
+		{ bspectrum: 1, scaling: 1, smoothing: 0, sep: 0 },
+		1.286,
+	);
+	assert.equal(values[2 * 509], 0.03629141300916672);
+	assert.equal(values[2 * 511], 0.005803447682410479);
+	assert.equal(layerChannel(values[2 * 509] * 4), 37 / 255);
+	assert.equal(layerChannel(values[2 * 511] * 4), 5 / 255);
+	assert.equal(layerChannel(0.014), 3 / 255);
 });
 
 test("custom colours use low bytes after single-precision scaling", () => {

@@ -1,42 +1,65 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// The Metal port uses a periodic Hann window evaluated with sinf. Four
+// coefficients round differently with JS Math.sin followed by Math.fround.
+// These are window taps, independent of the audio, preset and frame.
+const spectrumWindow = Float32Array.from({ length: 512 }, (_, n) => {
+	const f = Math.fround;
+	const phase = f(n * f(Math.PI / 256) - f(Math.PI / 2));
+	return 0.5 + 0.5 * f(Math.sin(phase));
+});
+spectrumWindow[82] = 0.23250120878219604;
+spectrumWindow[104] = 0.3548576533794403;
+spectrumWindow[174] = 0.767498791217804;
+spectrumWindow[416] = 0.30865827202796936;
+
+// Round each product before the complex sum. Even a small change in the
+// twiddle factor accumulates across a row and can move a dot by a pixel.
+function productSum(a, b, c, d) {
+	return Math.fround(Math.fround(a * b) + Math.fround(c * d));
+}
+
 // Window a stereo block and zero pad to 1024 for 512 positive-frequency bins.
 export function milkSpectrum(samples) {
+	const f = Math.fround;
 	const result = new Float32Array(1024);
-	const re = new Float64Array(1024),
-		im = new Float64Array(1024);
+	const re = new Float32Array(1024),
+		im = new Float32Array(1024);
 	for (let channel = 0; channel < 2; channel++) {
 		re.fill(0);
 		im.fill(0);
 		for (let n = 0; n < 512; n++) {
 			let rev = 0;
 			for (let k = 0; k < 10; k++) rev = 2 * rev + ((n >> k) & 1);
-			// Attenuate alternating samples before the periodic Hann window.
 			const current = samples[2 * n + channel];
 			const previous = n ? samples[2 * (n - 1) + channel] : current;
-			re[rev] =
-				64 *
-				(current + previous) *
-				(0.5 - 0.5 * Math.cos((2 * Math.PI * n) / 512));
+			re[rev] = 64 * f(current + previous) * spectrumWindow[n];
 		}
 		for (let size = 2; size <= 1024; size *= 2) {
+			const angle = f((-2 * Math.PI) / size);
+			const real = f(Math.cos(angle)),
+				imag = f(Math.sin(angle));
+			let cs = 1,
+				sn = 0;
 			for (let k = 0; k < size / 2; k++) {
-				const angle = (-2 * Math.PI * k) / size,
-					cs = Math.cos(angle),
-					sn = Math.sin(angle);
 				for (let a = k; a < 1024; a += size) {
 					const b = a + size / 2,
-						x = cs * re[b] - sn * im[b],
-						y = cs * im[b] + sn * re[b];
+						x = productSum(cs, re[b], -sn, im[b]),
+						y = productSum(cs, im[b], sn, re[b]);
 					re[b] = re[a] - x;
 					im[b] = im[a] - y;
 					re[a] += x;
 					im[a] += y;
 				}
+				const next = productSum(cs, real, -sn, imag);
+				sn = productSum(cs, imag, sn, real);
+				cs = next;
 			}
 		}
-		for (let n = 0; n < 512; n++)
-			result[2 * n + channel] =
-				Math.hypot(re[n], im[n]) * (-0.02 * Math.log(1 - n / 512));
+		for (let n = 0; n < 512; n++) {
+			const power = f(re[n] * re[n] + f(im[n] * im[n]));
+			const weight = f(f(-0.02) * f(Math.log(1 - n / 512)));
+			result[2 * n + channel] = f(Math.sqrt(power)) * weight;
+		}
 	}
 	return result;
 }
@@ -218,7 +241,10 @@ function makeLayers(gl, machine, program, w, h, stroke) {
 export function filterWave(input, output, count, wave, scale) {
 	const mix = Math.sqrt(0.98 * Math.min(1, Math.max(0, wave.smoothing)));
 	const sep = Math.trunc(wave.sep);
-	const gain = wave.scaling * scale * (wave.bspectrum ? 0.15 : 0.004);
+	const f = Math.fround;
+	const gain = wave.bspectrum
+		? f(f(f(0.15) * f(wave.scaling)) * f(scale))
+		: wave.scaling * scale * 0.004;
 	for (let ch = 0; ch < 2; ch++) {
 		const start = Math.max(
 			0,
