@@ -29,3 +29,5 @@
 - [ ] Run focused checks, the required landing gate and independent review on the exact head.
 
 - [ ] Verify external samplers and extended equations against the same 99 hashes.
+
+- [ ] Check motion geometry, dynamic controls, reset and the pinned corpus.

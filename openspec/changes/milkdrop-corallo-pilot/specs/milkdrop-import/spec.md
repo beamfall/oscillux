@@ -82,3 +82,14 @@ The importer SHALL bind bounded, explicitly supplied local textures and evaluate
 
 - **WHEN** equations use floor, base-ten logarithm or seeded random values
 - **THEN** replay from reset produces the same results
+
+### Requirement: Motion vector previews
+
+The mesh renderer SHALL draw a bounded grid of alpha-blended motion vectors into feedback, using the preset frame controls and warped coordinates.
+
+#### Scenario: Animated vector controls
+
+- **WHEN** a preset changes vector density, offset, length, color or opacity
+- **THEN** the preview applies the change for that frame
+- **AND** zero opacity or empty grids produce no vector marks
+- **AND** replay after reset reproduces the same frame

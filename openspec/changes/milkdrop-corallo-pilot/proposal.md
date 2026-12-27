@@ -43,3 +43,5 @@ Beamfall clients that host Oscillux as its acceptance target.
 ## Extended offline compatibility
 
 Resolve explicit local texture assets and expand deterministic equation evaluation for OSC-0066.
+
+Extend OSC-0066 offline previews with motion vectors driven by the feedback mesh.
