@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { equations } from "./equations.mjs";
+import { equations, joinedRows } from "./equations.mjs";
 
 // Keys are case insensitive in older presets. Map player settings to the
 // equation names so each frame starts from the file's initial values.
@@ -52,6 +52,7 @@ const base = {
 	wave_r: 1,
 	wave_g: 1,
 	wave_b: 1,
+
 	mv_a: 0,
 	mv_l: 0,
 	mv_dx: 0,
@@ -77,7 +78,38 @@ Object.assign(base, {
 const controls = new Set(
 	"zoom rot cx cy dx dy sx sy warp zoomexp x y rad ang".split(" "),
 );
-export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
+export function legacyProfile(
+	lines,
+	sha256,
+	textureDirectory,
+	zeroVariables,
+	{ recover = false, toneMap = false, guardLayers = false } = {},
+) {
+	const warnings = [];
+	if (toneMap) warnings.push("Reinhard tone mapping on final composite");
+	if (recover) {
+		const keys = new Set();
+		let skipped = 0;
+		lines = lines.map((text, i) => {
+			const key = text.split("=")[0].trim().toLowerCase();
+			if (!text.includes("=") && /^(per_frame_\d+|wavecode_\d+_)$/.test(key)) {
+				warnings.push("Skipped incomplete row " + (i + 1));
+				return "";
+			}
+			if (!/^(?:shapecode_\d+_\w+|shape_\d+_per_frame\d+)$/.test(key))
+				return text;
+			if (keys.has(key)) {
+				skipped++;
+				return "";
+			}
+			keys.add(key);
+			return text;
+		});
+		if (skipped)
+			warnings.push(
+				"Kept first definitions for " + skipped + " repeated shape rows",
+			);
+	}
 	const library = textureLibrary(textureDirectory);
 	const settings = { ...base };
 	const rows = { init: [], frame: [], pixel: [] };
@@ -136,6 +168,8 @@ export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
 		}
 		if (
 			key === "b1ed" ||
+			(/^nechowrap_[xy]$/.test(key) && n === 0) ||
+			(/^nwrapmode_[xy]$/.test(key) && n === settings.wrap) ||
 			key === "frating" ||
 			(key === "bmotionvectorson" && n === 0)
 		)
@@ -169,7 +203,18 @@ export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
 		else settings[name] = n;
 	}
 	if (!seen.has("[preset00]")) issues.push("missing preset header");
+	if (toneMap && !stages.comp.length)
+		issues.push("tone mapping needs a custom composite");
 	const active = layers(lines, issues);
+	if (
+		stages.warp.concat(stages.comp).some((r) => /\bdouble[1-4]?\b/.test(r.text))
+	) {
+		if (!recover) issues.push("double precision requires --recover");
+		else warnings.push("WebGL float substituted for double");
+	}
+
+	if (guardLayers)
+		warnings.push("Finite range guard enabled for layer arithmetic");
 
 	if (
 		!Number.isInteger(settings.wave_mode) ||
@@ -180,24 +225,16 @@ export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
 	const programs = {};
 	let loopBudget = 32768;
 	for (const [stage, group] of Object.entries(rows)) {
-		const joined = [];
-		for (const row of group.sort((a, b) => a.index - b.index)) {
-			const prev = joined.at(-1);
-			if (prev && /\w_$/.test(prev.value) && /^\w+\s*[-+*/%]/.test(row.value))
-				prev.value += row.value;
-			else if (
-				prev &&
-				(/[,+*/%=(\-]$/.test(prev.value) ||
-					(/^loop\s*\(/.test(prev.value) && !/;\s*\)\s*;?$/.test(prev.value)))
-			)
-				prev.value += " " + row.value;
-			else joined.push(row);
-		}
+		const joined = joinedRows(group.sort((a, b) => a.index - b.index));
 		programs[stage] = joined.flatMap(({ value, line }) => {
 			try {
 				// Accept standalone literal loops only. No nesting or data-dependent work.
 				const loop = /^loop\s*\(\s*(\d+)\s*,(.*);\s*\)\s*;?$/.exec(value);
-				if (stage !== "pixel" && loop) {
+				if (
+					stage !== "pixel" &&
+					loop &&
+					!/\b(?:loop|megabuf|while)\s*\(/.test(loop[2])
+				) {
 					const count = Number(loop[1]);
 					const body = equations(loop[2], line, false, true);
 					loopBudget -= count * body.length;
@@ -241,7 +278,18 @@ export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
 				issues.push("line " + s.line + ": unsupported target " + s.target);
 			known.add(s.target);
 		}
+		function track(node) {
+			if (!Array.isArray(node)) return;
+			if (node[0] === "set") known.add(node[1]);
+			node.slice(1).forEach(track);
+		}
+		for (const s of statements) track(s.expression);
 		function visit(node, line) {
+			if (Array.isArray(node) && node[0] === "store") {
+				visit(node[2], line);
+				visit(node[4], line);
+				return;
+			}
 			if (Array.isArray(node)) node.slice(1).forEach((n) => visit(n, line));
 			else if (
 				typeof node === "string" &&
@@ -262,12 +310,14 @@ export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
 	return {
 		format: "oscillux-milk/1",
 		legacy: true,
+		warnings,
+		guardLayers,
 		layers: active,
 		zeroVariables: [...implicit],
 		textures: library.images,
 		translated: {
 			warp: translate(stages.warp, "warp", library),
-			comp: translate(stages.comp, "comp", library),
+			comp: translate(stages.comp, "comp", library, toneMap),
 		},
 		sha256,
 		settings,

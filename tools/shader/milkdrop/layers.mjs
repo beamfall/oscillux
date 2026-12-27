@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { equations } from "./equations.mjs";
+import { equations, joinedRows } from "./equations.mjs";
 
 const shared = { enabled: 0, r: 1, g: 1, b: 1, a: 1 };
 const shapes = {
@@ -37,6 +37,14 @@ const waves = {
 };
 export function layers(lines, issues) {
 	const groups = new Map();
+	const textured = new Set();
+	for (const line of lines) {
+		const match =
+			/^\s*shape(?:code)?_(\d+)_(?:textured\s*=\s*([^/]+)|per_frame\d+\s*=.*\btextured\s*=)/i.exec(
+				line,
+			);
+		if (match && Number(match[2]) !== 0) textured.add(match[1]);
+	}
 	for (const [i, text] of lines.entries()) {
 		const m = /^\s*(wave|shape)(code)?_(\d+)_(\w+)\s*=(.*)$/i.exec(text);
 		if (!m) continue;
@@ -56,6 +64,19 @@ export function layers(lines, issues) {
 			key = m[4].toLowerCase(),
 			value = m[5].split("//")[0].trim();
 		if (m[2]) {
+			if (
+				kind === "shape" &&
+				value &&
+				key === "bdrawback" &&
+				Number(value) === 0
+			)
+				continue;
+			if (
+				kind === "shape" &&
+				/^(?:x_wrap_mode|y_wrap_mode|tex_capture|tex_cx|tex_cy)$/.test(key) &&
+				!textured.has(m[3])
+			)
+				continue;
 			if (
 				!Object.hasOwn(layer.params, key) ||
 				!value ||
@@ -94,26 +115,15 @@ export function layers(lines, issues) {
 				p.sides > 100
 			)
 				issues.push("active custom layer outside polygon budget");
-		} else if (
-			!Number.isInteger(p.samples) ||
-			p.samples < 2 ||
-			p.samples > 512 ||
-			!layer.point.length
-		)
-			issues.push(
-				"active custom layer needs 2-512 samples and point equations",
-			);
+		} else if (!Number.isInteger(p.samples) || p.samples < 2 || p.samples > 512)
+			issues.push("active custom layer needs 2-512 samples");
 		for (const stage of ["init", "frame", "point"]) {
-			const joined = [];
-			for (const row of layer[stage].sort((a, b) => a.number - b.number)) {
-				const prev = joined.at(-1);
-				if (prev && /[,+*/%=(\-]$/.test(prev.value))
-					prev.value += " " + row.value;
-				else joined.push(row);
-			}
+			const joined = joinedRows(
+				layer[stage].sort((a, b) => a.number - b.number),
+			);
 			layer[stage] = joined.flatMap(({ value, line }) => {
 				try {
-					const program = equations(value, line, false, true);
+					const program = equations(value, line, false, true, "layer");
 					// A frame-only DSP trace never executes layers. Keep shared memory read-only here.
 					if (program.some((s) => s.index !== undefined))
 						throw Error("line " + line + ": unsupported layer buffer write");

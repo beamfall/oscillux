@@ -41,7 +41,12 @@ for (const key of "fVideoEchoAlpha nVideoEchoOrientation nWaveMode bAdditiveWave
 ))
 	defaults[key] = 0;
 
-export function compile(source, textureDirectory, zeroVariables = false) {
+export function compile(
+	source,
+	textureDirectory,
+	zeroVariables = false,
+	options = {},
+) {
 	if (source.length > 262144) throw Error("preset exceeds 256 KiB");
 	const lines = source.toString().split(/\r\n?|\n/);
 	const sha256 = createHash("sha256").update(source).digest("hex");
@@ -56,6 +61,9 @@ export function compile(source, textureDirectory, zeroVariables = false) {
 	});
 	if (
 		mixed ||
+		options.toneMap ||
+		options.guardLayers ||
+		options.recover ||
 		lines.some((l) =>
 			/^\s*per_frame_(?:init_)?\d+\s*=.*\bmv_a\b/i.test(l.split("//")[0]),
 		) ||
@@ -69,7 +77,13 @@ export function compile(source, textureDirectory, zeroVariables = false) {
 		!lines.some((l) => /^\s*warp_\d+\s*=/i.test(l)) ||
 		!lines.some((l) => /^\s*comp_\d+\s*=/i.test(l))
 	)
-		return legacyProfile(lines, sha256, textureDirectory, zeroVariables);
+		return legacyProfile(
+			lines,
+			sha256,
+			textureDirectory,
+			zeroVariables,
+			options,
+		);
 	const disabled = new Set();
 	for (const l of lines) {
 		const m =
@@ -278,14 +292,35 @@ if (
 	resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
 	const args = process.argv.slice(2);
-	const zeroVariables = args.at(-1) === "--zero-variables";
-	if (zeroVariables) args.pop();
-	const [file, out, textureDirectory] = args;
+	const flags = new Set(args.filter((a) => a.startsWith("--")));
+	const zeroVariables = flags.has("--zero-variables");
+	const options = {
+		recover: flags.has("--recover"),
+		toneMap: flags.has("--tone-map"),
+		guardLayers: flags.has("--guard-layers"),
+	};
+	for (const flag of flags)
+		if (
+			![
+				"--zero-variables",
+				"--recover",
+				"--tone-map",
+				"--guard-layers",
+			].includes(flag)
+		)
+			throw Error("unknown option " + flag);
+	const [file, out, textureDirectory] = args.filter((a) => !a.startsWith("--"));
 	if (!file || !out)
 		throw Error(
-			"usage: node import.mjs INPUT.milk NEW_DIRECTORY [TEXTURE_DIRECTORY] [--zero-variables]",
+			"usage: node import.mjs INPUT.milk NEW_DIRECTORY [TEXTURE_DIRECTORY] [--zero-variables] [--recover] [--tone-map] [--guard-layers]",
 		);
-	const preset = compile(readFileSync(file), textureDirectory, zeroVariables);
+	const preset = compile(
+		readFileSync(file),
+		textureDirectory,
+		zeroVariables,
+		options,
+	);
+	for (const warning of preset.warnings ?? []) console.warn(warning);
 	if (preset.zeroVariables?.length)
 		console.warn(
 			"Zero-initialized variables: " + preset.zeroVariables.join(", "),

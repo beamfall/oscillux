@@ -103,10 +103,13 @@ function activeLines(rows) {
 	return lines;
 }
 
-export function translate(rows, stage, library) {
+export function translate(rows, stage, library, toneMap = false) {
 	if (!rows.length) return null;
 	const raw = activeLines(rows.sort((a, b) => a.number - b.number))
 		.join("\n")
+		.replace(/\bdouble([1-4]?)\b/g, "float$1")
+		.replace(/^\s*#define\s+sat\s+saturate\s*$/gm, "")
+		.replace(/\bsat\s*\(/g, "saturate(")
 		.replace(/\btex2d\b/gi, "tex2D")
 		.replace(/\btex3d\b/gi, "tex3D")
 		// HLSL's unary minus needs an explicit numeric cast on a comparison.
@@ -181,10 +184,9 @@ export function translate(rows, stage, library) {
 		...declarations,
 		common,
 		// MilkDrop globals are writable scratch values, not HLSL uniforms.
-		parts[0].replace(
-			/^(\s*)(float[1-4]?\s+\w+(?:\s*,\s*\w+)*\s*;)/gm,
-			"$1static $2",
-		),
+		parts[0]
+			.replace(/;[ \t]+(?=float[1-4]?\s+\w+\s*[,;])/g, ";\n")
+			.replace(/^(\s*)(float[1-4]?\s+\w+(?:\s*,\s*\w+)*\s*;)/gm, "$1static $2"),
 		"float4 main(float2 original:TEXCOORD0,float2 mapped:TEXCOORD1):SV_Target {",
 		"float2 uv_orig=original;float2 uv=" +
 			(stage === "warp" ? "mapped" : "original") +
@@ -213,6 +215,7 @@ export function translate(rows, stage, library) {
 			),
 		"float3 ret=0;",
 		parts[1].trim().slice(1, -1),
+		toneMap ? "ret=max(ret,0.0); ret=ret/(1.0+ret);" : "",
 		"return float4(ret,1.0); }",
 	].join("\n");
 	const dir = mkdtempSync(join(tmpdir(), "osc-milk-"));

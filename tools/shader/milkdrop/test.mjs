@@ -126,7 +126,12 @@ test("older shader versions retain custom program checks", () => {
 });
 test("active content is never silently downgraded to a basic visual", () => {
 	assert.throws(
-		() => compile(basic.replace("enabled=0", "enabled=1")),
+		() =>
+			compile(
+				basic
+					.replace("enabled=0", "enabled=1")
+					.replace("samples=256", "samples=999"),
+			),
 		/active custom layer/,
 	);
 	assert.throws(
@@ -370,5 +375,74 @@ test("legacy fShader survives frame evaluation and reset", () => {
 		assert.equal(m.frame(input(0, 1)).shader, amount);
 		m.reset();
 		assert.equal(m.frame(input(0, 1)).shader, amount);
+	}
+});
+
+test("legacy masks and default wave coordinates allow missing point programs", () => {
+	const p = compile(
+		basic.replace("enabled=0", "enabled=1") + "per_pixel_2=dx=7&3;",
+	);
+	const m = milkMachine(p);
+	m.frame(input(0, 1));
+	assert.equal(m.pixel(0, 0, 0, 0).dx, 3);
+	const v = m.layer(p.layers[0], 0);
+	Object.assign(v, { x: 0.2, y: 0.4 });
+	m.point(p.layers[0], v);
+	assert.deepEqual([v.x, v.y], [0.2, 0.4]);
+});
+test("nested loops, sequence assignments and local memory reset independently", () => {
+	const p = compile(`[preset00]
+shapecode_0_enabled=1
+shape_0_per_frame1=x=megabuf(1);megabuf(1)=gmegabuf(1);
+per_frame_init_1=megabuf(1)=5;
+per_frame_1=n=0;loop(2,
+per_frame_2=loop(2,megabuf(1)+=1;);n+=1;);
+per_frame_3=while(exec2(n+=1;,n<4));
+per_frame_4=if(n==4 && megabuf(1)>0,gmegabuf(1)=megabuf(1);q1=n;,0);
+`);
+	const m = milkMachine(p),
+		shape = p.layers[0];
+	assert.equal(m.frame(input(0, 1)).q1, 4);
+	assert.equal(m.layer(shape, 0).x, 0);
+	m.frame(input(1, 1));
+	assert.equal(m.layer(shape, 0).x, 9);
+	m.reset();
+	m.frame(input(0, 1));
+	assert.equal(m.layer(shape, 0).x, 0);
+});
+test("unbounded EEL fails at the execution limit and layer writes stay local", () => {
+	for (const code of ["while(1);", "n=100000;loop(n,n+=1;);"]) {
+		const m = milkMachine(compile("[preset00]\nper_frame_1=" + code));
+		assert.throws(() => m.frame(input(0, 1)), /budget/);
+	}
+	assert.throws(
+		() =>
+			compile(
+				"[preset00]\nshapecode_0_enabled=1\nshape_0_per_frame1=if(1,gmegabuf(2)=1;,0);",
+			),
+		/layer buffer write/,
+	);
+});
+test("malformed rows, shader precision and range recovery require opt-in", () => {
+	const src =
+		basic + "per_frame_8\nshapecode_0_enabled=1\nshapecode_0_enabled=0";
+	assert.throws(() => compile(src), /malformed/);
+	const recovered = compile(src, undefined, false, { recover: true });
+	assert.equal(recovered.layers.length, 1);
+	assert.equal(recovered.warnings.length, 2);
+	const shader = basic + "comp_1=shader_body {double3 x=GetPixel(uv);ret=x;}";
+	assert.throws(() => compile(shader), /double precision/);
+	const mapped = compile(shader, undefined, false, {
+		recover: true,
+		toneMap: true,
+	});
+	assert.equal(mapped.warnings.length, 2);
+	const runaway =
+		basic + "shapecode_0_enabled=1\nshape_0_per_frame1=t1=1e29*100;";
+	for (const guardLayers of [false, true]) {
+		const p = compile(runaway, undefined, false, { guardLayers });
+		const m = milkMachine(p);
+		m.frame(input(0, 1));
+		assert.equal(m.layer(p.layers[0], 0).t1, guardLayers ? 1e30 : 1e29 * 100);
 	}
 });

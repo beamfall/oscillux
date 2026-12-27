@@ -371,7 +371,11 @@ function createPreview(canvas) {
 			s.echo_orient & 2 ? -1 : 1,
 		);
 		gl.uniform4f(display.filters, s.brighten, s.darken, s.solarize, s.invert);
-		gl.uniform1f(display.gain, s.gamma);
+		// Video echo draws its base image once before any extra gamma passes.
+		gl.uniform1f(
+			display.gain,
+			s.echo_alpha > 0.001 ? Math.max(1, s.gamma) : s.gamma,
+		);
 		gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
 		return s;
 	}

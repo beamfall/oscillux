@@ -10,6 +10,17 @@ export function milkMachine(preset) {
 		throw Error("Unsupported MilkDrop program");
 	let state;
 	let buffer;
+	const localBuffers = new Map();
+	let owner, remaining;
+	function memory(kind) {
+		if (kind === "gmegabuf") return (buffer ??= new Float64Array(65536));
+		if (!localBuffers.has(owner))
+			localBuffers.set(owner, new Float64Array(65536));
+		return localBuffers.get(owner);
+	}
+	function spend() {
+		if (--remaining < 0) throw Error("equation work budget exceeded");
+	}
 	function address(value) {
 		const i = Math.trunc(value);
 		if (!Number.isFinite(i) || i < 0 || i >= 65536)
@@ -17,6 +28,7 @@ export function milkMachine(preset) {
 		return i;
 	}
 	const binary = {
+		"&": (a, b) => Math.trunc(a) & Math.trunc(b),
 		"<": (a, b) => Number(a < b),
 		">": (a, b) => Number(a > b),
 		"<=": (a, b) => Number(a <= b),
@@ -68,7 +80,56 @@ export function milkMachine(preset) {
 	function evaluate(node, env) {
 		if (typeof node === "number") return node;
 		if (typeof node === "string") return env[node] ?? state[node] ?? 0;
+		const op = node[0];
+		if (op === "seq" || op === "exec2") {
+			let last = 0;
+			for (let j = 1; j < node.length; j++) last = evaluate(node[j], env);
+			return last;
+		}
+		if (op === "set") {
+			const v = evaluate(node[2], env);
+			if (!Number.isFinite(v)) throw Error("non-finite assignment");
+			return (env[node[1]] = v);
+		}
+		if (op === "store") {
+			const index = Math.trunc(evaluate(node[2], env));
+			const v = evaluate(node[4], env);
+			// Legacy initializers sometimes clear negative, nonexistent cells.
+			if (index < 0 && v === 0 && !node[3]) return 0;
+			const cell = address(index),
+				mem = memory(node[1]);
+			const next = node[3] ? binary[node[3]](mem[cell], v) : v;
+			if (!Number.isFinite(next)) throw Error("non-finite buffer value");
+			return (mem[cell] = next);
+		}
+		if (op === "while") {
+			let value;
+			do {
+				spend();
+				value = evaluate(node[1], env);
+			} while (Math.abs(value) >= 1e-5);
+			return value;
+		}
 		const a = evaluate(node[1], env);
+		if (op === "megabuf") return memory(op)[address(a)];
+		if (op === "loop") {
+			const count = Math.trunc(a);
+			if (count > remaining) throw Error("loop budget exceeded");
+			let value = 0;
+			for (let j = 0; j < count; j++) {
+				spend();
+				value = evaluate(node[2], env);
+			}
+			return value;
+		}
+		if (op === "&&")
+			return Number(
+				Math.abs(a) >= 1e-5 && Math.abs(evaluate(node[2], env)) >= 1e-5,
+			);
+		if (op === "||")
+			return Number(
+				Math.abs(a) >= 1e-5 || Math.abs(evaluate(node[2], env)) >= 1e-5,
+			);
 		if (node[0] === "if")
 			return evaluate(Math.abs(a) >= 1e-5 ? node[2] : node[3], env);
 		return node.length === 2
@@ -85,7 +146,9 @@ export function milkMachine(preset) {
 				statement.index === undefined
 					? undefined
 					: address(evaluate(statement.index, env));
-			const value = evaluate(statement.expression, env);
+			let value = evaluate(statement.expression, env);
+			if (preset.guardLayers && owner !== preset && Math.abs(value) > 1e30)
+				value = Math.sign(value) * 1e30;
 			if (!Number.isFinite(value))
 				throw Error("non-finite value on line " + statement.line);
 			if (index === undefined) env[statement.target] = value;
@@ -94,6 +157,8 @@ export function milkMachine(preset) {
 		return env;
 	}
 	function frame(inputs) {
+		owner = preset;
+		remaining = state ? 8192 : 32768;
 		const init = !state;
 		state ??= Object.create(null);
 		Object.assign(state, preset.settings, inputs);
@@ -159,6 +224,7 @@ export function milkMachine(preset) {
 	let layerSeed = 71,
 		pixelSeed = 73;
 	function layer(spec, instance) {
+		owner = spec;
 		let table = instances.get(spec);
 		if (!table) {
 			table = [];
@@ -177,6 +243,7 @@ export function milkMachine(preset) {
 		return env;
 	}
 	function point(spec, env) {
+		owner = spec;
 		const saved = seed;
 		seed = layerSeed;
 		run(spec.point, env);
@@ -191,6 +258,7 @@ export function milkMachine(preset) {
 		wave,
 		reset() {
 			instances.clear();
+			localBuffers.clear();
 			buffer = undefined;
 			pixelSeed = 73;
 			layerSeed = 71;
