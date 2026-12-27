@@ -88,9 +88,11 @@ function createPreview(canvas) {
  }`);
 	const display = program(`uniform vec4 echo, filters;
  uniform float gain;
+ uniform vec3 shades[4];
  void main(){
  vec3 c=mix(texture(image,uv).rgb,texture(image,(uv-.5)*echo.zw/echo.x+.5).rgb,echo.y);
- c=clamp(c*gain,0.,1.);
+ vec3 tint=mix(mix(shades[3],shades[2],uv.x),mix(shades[1],shades[0],uv.x),uv.y);
+ c=clamp(c*tint*gain,0.,1.);
  if(filters.x>.5)c=sqrt(c);
  if(filters.y>.5)c*=c;
  if(filters.z>.5)c=4.*c*(1.-c);
@@ -264,6 +266,27 @@ function createPreview(canvas) {
 	}
 	const drawLayers = makeLayers(gl, machine, program, w, h);
 	const custom = milkBindings(gl, program, w, h);
+	// Stable phase offsets let a reset replay the same preset-specific hue.
+	const phases = [0, 8, 16].map(
+		(i) =>
+			(parseInt(preset.sha256.slice(i, i + 8), 16) * 2 * Math.PI) / 4294967296,
+	);
+	const shades = new Float32Array(12);
+	function updateHue(time, amount) {
+		const strength = clamp(amount);
+		if (!strength) shades.fill(1);
+		else
+			for (let i = 0; i < 4; i++) {
+				const r = 0.6 + 0.3 * Math.sin(0.429 * time + 3 + 21 * i + phases[0]);
+				const g = 0.6 + 0.3 * Math.sin(0.321 * time + 1 + 13 * i + phases[1]);
+				const b = 0.6 + 0.3 * Math.sin(0.387 * time + 6 + 9 * i + phases[2]);
+				const peak = Math.max(r, g, b);
+				shades[3 * i] = 1 + 0.5 * strength * (r / peak - 1);
+				shades[3 * i + 1] = 1 + 0.5 * strength * (g / peak - 1);
+				shades[3 * i + 2] = 1 + 0.5 * strength * (b / peak - 1);
+			}
+		gl.uniform3fv(display["shades[0]"], shades);
+	}
 	function draw(frame, input) {
 		const test = input === undefined;
 		const bass = test
@@ -339,6 +362,7 @@ function createPreview(canvas) {
 		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
 		if (custom?.(1, s, next.tex, null, indices.length)) return s;
 		gl.useProgram(display.p);
+		updateHue(s.time, s.shader);
 		gl.uniform4f(
 			display.echo,
 			Math.max(0.01, s.echo_zoom),

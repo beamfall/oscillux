@@ -8,6 +8,7 @@ import { textureLibrary } from "./textures.mjs";
 import { translate } from "./translate.mjs";
 const aliases = {
 	fgammaadj: "gamma",
+	fshader: "shader",
 	fdecay: "decay",
 	fvideoechozoom: "echo_zoom",
 	fvideoechoalpha: "echo_alpha",
@@ -81,7 +82,7 @@ export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
 	const settings = { ...base };
 	const rows = { init: [], frame: [], pixel: [] };
 	const stages = { warp: [], comp: [] };
-	const hasComp = lines.some((l) => /^\s*comp_\d+\s*=/i.test(l));
+
 	const seen = new Set(),
 		issues = [];
 	for (const [i, l] of lines.entries()) {
@@ -135,15 +136,12 @@ export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
 		}
 		if (
 			key === "b1ed" ||
-			(key === "fshader" && hasComp) ||
 			key === "frating" ||
 			(key === "bmotionvectorson" && n === 0)
 		)
 			continue;
 		if (
-			["fshader", "bredbluestereo", "b1n", "b2n", "b3n", "b1ed"].includes(
-				key,
-			) &&
+			["bredbluestereo", "b1n", "b2n", "b3n", "b1ed"].includes(key) &&
 			n === 0
 		)
 			continue;

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { compile } from "./import.mjs";
+import { expandLoops } from "./loops.mjs";
 import { motionLines } from "./motion.js";
 import { milkMachine } from "./runtime.js";
 const raw = readFileSync(new URL("./corallo.milk", import.meta.url), "utf8");
@@ -324,4 +325,42 @@ test("projectM grid clips marks exactly on viewport edges at zero offset", () =>
 	assert.equal(count(2, 2), 1);
 	assert.equal(count(64, 48), 63 * 47);
 	assert.equal(count(64, 1.25), 63);
+});
+
+test("counted shader loops expand with block scope and inclusive bounds", () => {
+	const forLoop = "for(int i=0;i<3;i++){float v=float(i);ret+=v;}";
+	const whileLoop = "float n=1; int end=3; while(n<=end){ret+=n;n++;}";
+	for (const src of [forLoop, whileLoop]) {
+		const expanded = expandLoops(src, "comp");
+		assert.equal(expanded.match(/ret\+=/g).length, 3);
+		assert.doesNotMatch(expanded, /\b(?:for|while)\b/);
+		const p = compile(basic + "comp_1=shader_body {" + src + "}");
+		assert.match(p.translated.comp, /void main/);
+	}
+	assert.equal(
+		expandLoops("for(int i=5;i<2;i++){ret+=1;}", "warp").includes("ret"),
+		false,
+	);
+});
+test("reject variable, mutated, nested and over-budget shader loops", () => {
+	for (const src of [
+		"while(true){ret++;}",
+		"int n=0; while(n<=n){n++;}",
+		"int n=0; while(n<time){n++;}",
+		"int n=0; while(n<3){if(time>0)n++;}",
+		"int n=0; while(n<2){n=0;n++;}",
+		"int end=2;int n=0;while(n<end){end++;n++;}",
+		"for(int i=0;i<2;i++){while(true){}}",
+		"for(int i=0;i<33;i++){ret++;}",
+		"for(int i=0;i<17;i++){ret++;}".repeat(2),
+	])
+		assert.throws(() => expandLoops(src, "warp"), /control flow/);
+});
+test("legacy fShader survives frame evaluation and reset", () => {
+	for (const amount of [0, 0.2, 1]) {
+		const m = milkMachine(compile(basic + "fShader=" + amount));
+		assert.equal(m.frame(input(0, 1)).shader, amount);
+		m.reset();
+		assert.equal(m.frame(input(0, 1)).shader, amount);
+	}
 });

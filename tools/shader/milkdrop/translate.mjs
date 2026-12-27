@@ -2,6 +2,7 @@
 // Curated offline imports only. No project files, include directives or
 // runtime compilation tools are needed in the resulting WebGL preview.
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { expandLoops } from "./loops.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -104,12 +105,13 @@ function activeLines(rows) {
 
 export function translate(rows, stage, library) {
 	if (!rows.length) return null;
-	const code = activeLines(rows.sort((a, b) => a.number - b.number))
+	const raw = activeLines(rows.sort((a, b) => a.number - b.number))
 		.join("\n")
 		.replace(/\btex2d\b/gi, "tex2D")
 		.replace(/\btex3d\b/gi, "tex3D")
 		// HLSL's unary minus needs an explicit numeric cast on a comparison.
 		.replace(/-\s*\((lum\(\w+\)\s*[<>]\s*sin\([^()]*\))\)/g, "-float($1)");
+	const code = expandLoops(raw, stage);
 	if (/#|\\|\b(?:for|while|do|discard|asm|register|RWTexture\w*)\b/.test(code))
 		throw Error(stage + ": unsupported shader directive or control flow");
 	const parts = code
