@@ -69,13 +69,11 @@ export function compile(source) {
 			);
 		if (m) {
 			if (!groups.has(m[1])) groups.set(m[1], []);
-			groups
-				.get(m[1])
-				.push({
-					index: Number(m[2]),
-					text: value.replace(/^`/, "").trim(),
-					line,
-				});
+			groups.get(m[1]).push({
+				index: Number(m[2]),
+				text: value.replace(/^`/, "").trim(),
+				line,
+			});
 			continue;
 		}
 		const n = Number(value);
@@ -159,9 +157,11 @@ export function compile(source) {
 		"treb_att",
 		...Object.keys(settings),
 	]);
-	function check(program, initial) {
+	function check(program, initial, wave = false) {
 		const known = new Set([...initial, ...program.map((s) => s.target)]);
 		function visit(node, line) {
+			if (wave && Array.isArray(node) && node[0] === "rand")
+				throw Error("line " + line + ": random wave equations unsupported");
 			if (Array.isArray(node)) node.slice(1).forEach((n) => visit(n, line));
 			else if (typeof node === "string" && !known.has(node))
 				throw Error("line " + line + ": unknown input " + node);
@@ -169,10 +169,38 @@ export function compile(source) {
 		for (const s of program) visit(s.expression, s.line);
 		return known;
 	}
-	const globals = check([...programs.init, ...programs.frame], shared);
+	const frameProgram = [...programs.init, ...programs.frame];
+	// These MilkDrop names change host rendering, not private scratch variables.
+	const unsupportedControls = new Set([
+		...Object.keys(defaults).map((name) => name.toLowerCase()),
+		"decay",
+		"gamma",
+		"zoomexp",
+		"echo_zoom",
+		"echo_alpha",
+		"echo_orient",
+		"wave_a",
+		"wave_x",
+		"wave_y",
+		"wave_mode",
+		"wrap",
+		"invert",
+		"brighten",
+		"darken",
+		"solarize",
+		"darken_center",
+		"wave_dots",
+		"wave_thick",
+		"additivewave",
+	]);
+	for (const { target, line } of frameProgram) {
+		if (unsupportedControls.has(target.toLowerCase()))
+			throw Error("line " + line + ": unsupported frame control " + target);
+	}
+	const globals = check(frameProgram, shared);
 	for (const w of channels) {
-		const local = check(w.frame, [...globals, ...Object.keys(w.params)]);
-		check(w.point, [...local, "sample", "value1", "value2"]);
+		const local = check(w.frame, [...globals, ...Object.keys(w.params)], true);
+		check(w.point, [...local, "sample", "value1", "value2"], true);
 	}
 	const warp = rows("warp_"),
 		comp = rows("comp_");

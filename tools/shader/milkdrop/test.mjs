@@ -65,6 +65,9 @@ test("unsupported inputs fail with source diagnostics", () => {
 	for (const [key, change] of [
 		["bass-bm", "unknown-bm"],
 		["abs(", "mystery("],
+		["monitor = kick", "warp = 1"],
+		["monitor = kick", "decay = 0.8"],
+		["value1*0.40", "value1*rand(2)"],
 		["GetBlur1", "GetBlur4"],
 		["mv_a=0", "mv_a=1"],
 		["wavecode_0_samples=512", "wavecode_0_samples=1024"],
