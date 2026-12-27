@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { compile } from "./import.mjs";
 import { expandLoops } from "./loops.mjs";
 import { motionLines, warpMesh } from "./motion.js";
-import { filterWave } from "./layer-renderer.js";
+import { filterWave, milkSpectrum, layerChannel } from "./layer-renderer.js";
 import { milkMachine } from "./runtime.js";
 const raw = readFileSync(new URL("./corallo.milk", import.meta.url), "utf8");
 const preset = compile(raw);
@@ -500,7 +500,7 @@ test("mesh evaluates aspect-correct pixel inputs and rotates in pixel units", ()
 	const state = { time: 0, warpspeed: 1, warpscale: 1 };
 	const draw = () => warpMesh(machine, state, mesh, 2, 2, 800, 400);
 	draw();
-	assert.deepEqual(inputs[1], [0.5, 0.25, 0.5, Math.PI / 2]);
+	assert.deepEqual(inputs[1], [0.5, 0.75, 0.5, -Math.PI / 2]);
 	for (let i = 0; i < mesh.length; i += 4) {
 		assert.equal(mesh[i], mesh[i + 2]);
 		assert.equal(mesh[i + 1], mesh[i + 3]);
@@ -751,4 +751,82 @@ test("mesh preview preserves the straight-line fixture hash and leaves recovery 
 	assert.throws(() =>
 		compile(raw + "\nunsupported_field=1", undefined, false, { mesh: true }),
 	);
+});
+
+test("mesh scratch survives vertices while frame registers restart from init", () => {
+	const p = compile(`[preset00]
+per_frame_init_1=q1=4;
+per_frame_1=q1=q1+1;q8=q8+1;count=90;
+per_pixel_1=count=count+1;dx=dx+count;q1=q1+1;dy=q1;`);
+	const m = milkMachine(p);
+	for (let replay = 0; replay < 2; replay++) {
+		const frame = m.frame(input(0, 1));
+		assert.equal(frame.q8, 1);
+		const vertex = () => {
+			const { dx, dy } = m.pixel(0, 0, 0, 0);
+			return [dx, dy];
+		};
+		assert.deepEqual(vertex(), [1, 6]);
+		assert.deepEqual(vertex(), [2, 7]);
+		assert.equal(frame.q1, 5);
+		m.frame(input(1, 1));
+		assert.deepEqual(vertex(), [3, 6]);
+		m.reset();
+	}
+});
+
+test("shape instances advance private scratch and wave points ignore frame scratch", () => {
+	const p = compile(`[preset00]
+per_frame_1=q1=bass;offset=100;
+shapecode_0_enabled=1
+shapecode_0_num_inst=2
+shape_0_per_frame1=offset=offset+1;x=x+offset;
+wavecode_0_enabled=1
+wave_0_per_point1=offset=offset+q1;x=offset;`);
+	const m = milkMachine(p);
+	const [shape, wave] = p.layers;
+	for (let i = 0; i < 2; i++) {
+		m.frame(input(0, 3));
+		assert.equal(m.layer(shape, 0).x, 1.5);
+		assert.equal(m.layer(shape, 1).x, 2.5);
+		const v = m.layer(wave, 0);
+		m.point(wave, v);
+		assert.equal(v.x, 3);
+		m.point(wave, v);
+		assert.equal(v.x, 6);
+		m.reset();
+	}
+});
+
+test("vertical pixel slopes retain sign without storing infinities", () => {
+	const m = milkMachine(
+		compile("[preset00]\nper_pixel_1=dx=atan(y/x);dy=y/x;"),
+	);
+	m.frame(input(0, 1));
+	for (const y of [-1, 0, 1]) {
+		const v = m.pixel(0, y, 0, 0);
+		assert.equal(v.dx, Math.fround((y * Math.PI) / 2));
+		assert.equal(v.dy, 0);
+	}
+});
+
+test("spectrum smooths each channel before windowing and weighting", () => {
+	const samples = new Float32Array(1024);
+	for (let n = 0; n < 512; n++) samples[2 * n] = 1;
+	const bins = milkSpectrum(samples);
+	// Periodic Hann at bin 2 of the padded transform has magnitude 512/4.
+	assert.ok(
+		Math.abs(bins[4] - 128 * 128 * (-0.02 * Math.log(510 / 512))) < 1e-6,
+	);
+	assert.ok(bins[0] === 0);
+	assert.ok(bins.every((v, i) => i % 2 === 0 || v === 0));
+	for (let i = 0; i < 512; i++) samples[i * 2] = i % 2 === 0 ? 1 : -1;
+	assert.ok(milkSpectrum(samples).every((v) => v === 0));
+});
+
+test("custom colours use low bytes after single-precision scaling", () => {
+	assert.equal(layerChannel(0.5), 127 / 255);
+	assert.equal(layerChannel(1), 1);
+	assert.equal(layerChannel(1.5), 126 / 255);
+	assert.equal(layerChannel(-1), 0);
 });

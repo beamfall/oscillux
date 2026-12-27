@@ -17,7 +17,9 @@ function createPreview(canvas) {
 	for (let y = 0, i = 0; y < ny; y++)
 		for (let x = 0; x < nx; x++) {
 			const p = y * stride + x;
-			indices.set([p, p + 1, p + stride, p + stride, p + 1, p + stride + 1], i);
+			// Metal indexes the bottom row first, so the shared edge runs
+			// from top left to bottom right in this top-origin buffer.
+			indices.set([p + stride, p + stride + 1, p, p + stride + 1, p, p + 1], i);
 			i += 6;
 		}
 	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
@@ -130,8 +132,12 @@ function createPreview(canvas) {
 	}
 	const buffers = [target(), target()];
 	let hasMesh = false;
+	let nextFrame, elapsed;
+	const tick = Math.fround(1 / 60);
 	function reset() {
 		hasMesh = false;
+		nextFrame = 0;
+		elapsed = 0;
 		custom?.reset();
 		machine.reset();
 		for (const b of buffers) {
@@ -230,8 +236,11 @@ function createPreview(canvas) {
 				? 4
 				: 1
 			: (input?.bass ?? 0);
+		const time = frame === nextFrame ? elapsed : Math.fround(frame / 60);
+		nextFrame = frame + 1;
+		elapsed = Math.fround(time + tick);
 		const s = machine.frame({
-			time: frame / 60,
+			time,
 			frame,
 			fps: 60,
 			aspectx: Math.max(1, h / w),

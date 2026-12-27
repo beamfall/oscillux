@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Window a stereo block and zero pad to 1024 for 512 positive-frequency bins.
-function milkSpectrum(samples) {
+export function milkSpectrum(samples) {
 	const result = new Float32Array(1024);
 	const re = new Float64Array(1024),
 		im = new Float64Array(1024);
@@ -10,9 +10,13 @@ function milkSpectrum(samples) {
 		for (let n = 0; n < 512; n++) {
 			let rev = 0;
 			for (let k = 0; k < 10; k++) rev = 2 * rev + ((n >> k) & 1);
+			// Attenuate alternating samples before the periodic Hann window.
+			const current = samples[2 * n + channel];
+			const previous = n ? samples[2 * (n - 1) + channel] : current;
 			re[rev] =
-				samples[2 * n + channel] *
-				(0.5 - 0.5 * Math.cos((2 * Math.PI * n) / 511));
+				64 *
+				(current + previous) *
+				(0.5 - 0.5 * Math.cos((2 * Math.PI * n) / 512));
 		}
 		for (let size = 2; size <= 1024; size *= 2) {
 			for (let k = 0; k < size / 2; k++) {
@@ -31,13 +35,23 @@ function milkSpectrum(samples) {
 			}
 		}
 		for (let n = 0; n < 512; n++)
-			result[2 * n + channel] = Math.hypot(re[n], im[n]) / 128;
+			result[2 * n + channel] =
+				Math.hypot(re[n], im[n]) * (-0.02 * Math.log(1 - n / 512));
 	}
 	return result;
 }
 
+// The reference packs colours before interpolation. Values above one
+// contribute their low byte, which is visible in bright custom waves.
+export function layerChannel(value) {
+	return (Math.fround(Math.fround(Math.max(value, 0)) * 255) & 255) / 255;
+}
+
 function makeLayers(gl, machine, program, w, h, stroke) {
-	const layers = preset.layers;
+	const layers = [
+		...preset.layers.filter((spec) => spec.kind === "shape"),
+		...preset.layers.filter((spec) => spec.kind === "wave"),
+	];
 	if (!layers.length) return () => {};
 	const layer = program(
 		`in vec4 tint;
@@ -69,10 +83,10 @@ function makeLayers(gl, machine, program, w, h, stroke) {
 		data[j + 1] = y;
 		data[j + 2] = u;
 		data[j + 3] = v;
-		data[j + 4] = r;
-		data[j + 5] = g;
-		data[j + 6] = b;
-		data[j + 7] = a;
+		data[j + 4] = layerChannel(r);
+		data[j + 5] = layerChannel(g);
+		data[j + 6] = layerChannel(b);
+		data[j + 7] = layerChannel(a);
 	}
 	function outline(points, count, additive, thick, dots = 0) {
 		gl.blendFunc(gl.SRC_ALPHA, additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
@@ -127,8 +141,10 @@ function makeLayers(gl, machine, program, w, h, stroke) {
 		const count = Math.max(2, Math.min(512, Math.trunc(v.samples)));
 		filterWave(samples, filtered, count, v, scale);
 		const { r, g, b, a } = v;
+		// The rounded reciprocal is reused even for high-frequency equations.
+		const step = Math.fround(1 / (count - 1));
 		for (let i = 0; i < count; i++) {
-			const t = i / (count - 1);
+			const t = Math.fround(i * step);
 			v.r = r;
 			v.g = g;
 			v.b = b;

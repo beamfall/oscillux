@@ -13,6 +13,8 @@ export function milkMachine(preset) {
 	if (preset.format !== "oscillux-milk/1")
 		throw Error("Unsupported MilkDrop program");
 	let state;
+	const common = Object.create(null);
+	const initialQ = Object.create(null);
 	let buffer;
 	const localBuffers = new Map();
 	let owner, remaining;
@@ -59,6 +61,10 @@ export function milkMachine(preset) {
 		min: Math.min,
 		max: Math.max,
 	};
+	// The mesh interpreter uses single-precision trig even though its
+	// equation registers are doubles. The trace compiler keeps JS precision.
+	const trig = (fn) =>
+		preset.legacy ? (x) => Math.fround(fn(Math.fround(x))) : fn;
 	const unary = {
 		gmegabuf: (n) => (buffer ??= new Float64Array(65536))[address(n)],
 		int: Math.trunc,
@@ -69,14 +75,14 @@ export function milkMachine(preset) {
 		sqrt: (a) => Math.sqrt(Math.abs(a)),
 		sqr: (a) => a * a,
 		bnot: (a) => Number(Math.abs(a) < 1e-5),
-		tan: Math.tan,
+		tan: trig(Math.tan),
 		asin: (a) => Math.asin(Math.min(1, Math.max(-1, a))),
 		sign: Math.sign,
-		atan: Math.atan,
+		atan: trig(Math.atan),
 		log: (a) => Math.log(Math.max(1e-20, Math.abs(a))),
 		neg: (a) => -a,
-		sin: Math.sin,
-		cos: Math.cos,
+		sin: trig(Math.sin),
+		cos: trig(Math.cos),
 		abs: Math.abs,
 		exp: Math.exp,
 		rand: random,
@@ -92,9 +98,21 @@ export function milkMachine(preset) {
 			);
 		return value;
 	}
+	// Instances have separate parameters and registers. Only private
+	// scratch belongs to the shape and advances across instances.
+	function assign(env, key, value) {
+		if (
+			context.kind === "shape" &&
+			!Object.hasOwn(env, key) &&
+			!/^[qt]\d+$/.test(key)
+		)
+			return (instances.get(context).scratch[key] = value);
+		return (env[key] = value);
+	}
 	function evaluate(node, env) {
 		if (typeof node === "number") return node;
-		if (typeof node === "string") return env[node] ?? state[node] ?? 0;
+		if (typeof node === "string")
+			return env[node] ?? (preset.legacy ? 0 : (state[node] ?? 0));
 		const op = node[0];
 		if (op === "seq" || op === "exec2") {
 			let last = 0;
@@ -103,7 +121,7 @@ export function milkMachine(preset) {
 		}
 		if (op === "set") {
 			const v = evaluate(node[2], env);
-			return (env[node[1]] = finite(v, "non-finite assignment"));
+			return assign(env, node[1], finite(v, "non-finite assignment"));
 		}
 		if (op === "store") {
 			const index = Math.trunc(evaluate(node[2], env));
@@ -122,6 +140,12 @@ export function milkMachine(preset) {
 				value = evaluate(node[1], env);
 			} while (Math.abs(value) >= 1e-5);
 			return value;
+		}
+		// Let atan consume a vertical slope without storing an infinity.
+		if (preset.legacy && op === "atan" && node[1][0] === "/") {
+			const y = evaluate(node[1][1], env);
+			const x = evaluate(node[1][2], env);
+			return x === 0 && y === 0 ? 0 : unary.atan(y / x);
 		}
 		const a = evaluate(node[1], env);
 		if (op === "megabuf") return memory(op)[address(a)];
@@ -163,7 +187,7 @@ export function milkMachine(preset) {
 					? undefined
 					: address(evaluate(statement.index, env));
 			const value = finite(evaluate(statement.expression, env), statement.line);
-			if (index === undefined) env[statement.target] = value;
+			if (index === undefined) assign(env, statement.target, value);
 			else (buffer ??= new Float64Array(65536))[index] = value;
 		}
 		return env;
@@ -184,8 +208,37 @@ export function milkMachine(preset) {
 			state.treb = inputs.treb ?? inputs.treb_att;
 		}
 		if (init) run(preset.programs.init, state);
+		if (preset.legacy && init) {
+			for (let i = 1; i <= 32; i++) initialQ["q" + i] = state["q" + i] ?? 0;
+		} else if (preset.legacy) {
+			Object.assign(state, initialQ);
+		}
 		remaining = 8192;
-		return run(preset.programs.frame, state);
+		run(preset.programs.frame, state);
+		if (preset.legacy) {
+			for (const name of [
+				"time",
+				"frame",
+				"fps",
+				"progress",
+				"bass",
+				"mid",
+				"treb",
+				"bass_att",
+				"mid_att",
+				"treb_att",
+				"meshx",
+				"meshy",
+				"pixelsx",
+				"pixelsy",
+				"aspectx",
+				"aspecty",
+			])
+				common[name] = state[name] ?? 0;
+			for (let i = 1; i <= 32; i++) common["q" + i] = state["q" + i] ?? 0;
+			Object.assign(local, common);
+		}
+		return state;
 	}
 	function wave(w, points, sample) {
 		const env = Object.assign(Object.create(null), state, w.params);
@@ -205,11 +258,10 @@ export function milkMachine(preset) {
 		}
 		return env;
 	}
-	// Pixel-local writes never leak into the next mesh vertex or frame.
-	const local = Object.create(null);
-	const targets = [...new Set(preset.programs.pixel.map((s) => s.target))];
+	// Custom variables live in the pixel kernel. Only the vertex inputs
+	// are reloaded at every invocation.
+	let local = Object.create(null);
 	function pixel(x, y, rad, ang) {
-		for (const name of targets) local[name] = state[name] ?? 0;
 		for (const key of [
 			"zoom",
 			"rot",
@@ -236,12 +288,12 @@ export function milkMachine(preset) {
 		owner = spec;
 		let table = instances.get(spec);
 		if (!table) {
-			table = [];
+			table = { scratch: Object.create(null), rows: [] };
 			instances.set(spec, table);
 		}
-		const first = !table[instance];
-		const env = (table[instance] ??= Object.create(null));
-		Object.assign(env, spec.params, { instance });
+		const first = !table.rows[instance];
+		const env = (table.rows[instance] ??= Object.create(table.scratch));
+		Object.assign(env, common, spec.params, { instance });
 		context = spec;
 		if (first) run(spec.init, env);
 		run(spec.frame, env);
@@ -259,6 +311,7 @@ export function milkMachine(preset) {
 		frame,
 		wave,
 		reset() {
+			local = Object.create(null);
 			instances.clear();
 			localBuffers.clear();
 			buffer = undefined;

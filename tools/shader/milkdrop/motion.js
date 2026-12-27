@@ -63,7 +63,9 @@ export function warpMesh(machine, s, mesh, nx, ny, width, height) {
 	const b = (8.77 + 3 * Math.cos(1.113 * t + 7)) * scale;
 	const c = (10.54 + 3 * Math.cos(1.233 * t + 3)) * scale;
 	const d = (11.49 + 4 * Math.cos(0.933 * t + 5)) * scale;
-	for (let j = 0, i = 0; j <= ny; j++) {
+	// Evaluate from the bottom up, preserving the top-origin mesh layout.
+	for (let j = ny; j >= 0; j--) {
+		let i = 4 * j * (nx + 1);
 		const y = j / ny,
 			vy = 1 - 2 * y,
 			py = vy * ay;
