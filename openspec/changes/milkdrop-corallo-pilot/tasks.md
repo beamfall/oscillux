@@ -51,9 +51,9 @@
 - [x] Verify external image orientation for Cream #68, #70 and #80 and check all 99 replays.
 - [x] Compare the intermediate FFT and first divergent spectrum points with the pinned Metal port and verify all 99 feedback replays.
 - [x] Check warp vertices against the recorded coordinates at frames 1, 2, 3, 10, 30 and 120. Compare the blur levels and rerun the unchanged corpus.
-- [ ] Compare polygon stages against Metal, verify textured and untextured shapes, and check 99 complete replays and resets.
-- [ ] Compare clip coordinates and early main and blur buffers, then replay the unchanged 99 presets.
-- [ ] Verify frame-rate rounding at the pixel equation boundary and check the 99 reset sequences.
-- [ ] Verify dot sampling in isolation, then check whole-frame effects across the corpus.
-- [ ] Verify radial powers independently of rendered images, then check display interpolation, frame uniforms and the 99 paired resets.
-- [ ] Verify direct band sine translation, compare the final composite and rerun the paired collection.
+- [x] Compare polygon stages against Metal, verify textured and untextured shapes, and check 99 complete replays and resets.
+- [x] Compare clip coordinates and early main and blur buffers, then replay the unchanged 99 presets.
+- [x] Verify frame-rate rounding at the pixel equation boundary and check the 99 reset sequences.
+- [x] Verify dot sampling in isolation, then check whole-frame effects across the corpus.
+- [x] Verify radial powers independently of rendered images, then check display interpolation, frame uniforms and the 99 paired resets.
+- [x] Verify direct band sine translation, compare the final composite and rerun the paired collection.

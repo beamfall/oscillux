@@ -70,7 +70,38 @@ export function layerChannel(value) {
 	return (Math.fround(Math.fround(Math.max(value, 0)) * 255) & 255) / 255;
 }
 
-function makeLayers(gl, machine, program, w, h, stroke) {
+// Keep positions in clip space until rasterization. Rounding to normalized
+// coordinates first can move a fan edge and change its interpolated opacity.
+export function shapeVertices(v, w, h, vertex) {
+	const n = Math.max(3, Math.min(100, Math.trunc(v.sides)));
+	const f = Math.fround;
+	const x = f(v.x * 2 - 1),
+		y = f(1 - v.y * 2);
+	const aspect = f(h / w),
+		radius = f(v.rad);
+	vertex(0, x, y, 0.5, 0.5, v.r, v.g, v.b, v.a);
+	for (let i = 0; i <= n; i++) {
+		// Reuse the starting angle for the closing vertex.
+		const angle = (f((i % n) / n) + 0.125) * Math.PI * 2;
+		const a = f(angle + f(v.ang)),
+			t = f(angle + f(v.tex_ang)),
+			z = 0.5 / Math.max(0.001, v.tex_zoom);
+		vertex(
+			i + 1,
+			x + f(radius * f(Math.cos(a))) * aspect,
+			y + radius * f(Math.sin(a)),
+			0.5 + (Math.cos(t) * z * h) / w,
+			0.5 + Math.sin(t) * z,
+			v.r2,
+			v.g2,
+			v.b2,
+			v.a2,
+		);
+	}
+	return n;
+}
+
+function makeLayers(gl, machine, program, w, h, stroke, white) {
 	const layers = [
 		...preset.layers.filter((spec) => spec.kind === "shape"),
 		...preset.layers.filter((spec) => spec.kind === "wave"),
@@ -78,14 +109,13 @@ function makeLayers(gl, machine, program, w, h, stroke) {
 	if (!layers.length) return () => {};
 	const layer = program(
 		`in vec4 tint;
- uniform bool textured;
- void main(){color=tint;if(textured)color.rgb*=texture(image,sampleUV).rgb;}`,
+ void main(){color=vec4(tint.rgb*texture(image,sampleUV).rgb,tint.a);}`,
 		`#version 300 es
  layout(location=0) in vec4 point;
  layout(location=1) in vec4 rgba;
  out vec2 sampleUV;
  out vec4 tint;
- void main(){gl_Position=vec4((point.xy*2.-1.)*vec2(1.,-1.),0.,1.);sampleUV=point.zw;tint=rgba;gl_PointSize=2.;}`,
+ void main(){gl_Position=vec4(point.xy,0.,1.);sampleUV=point.zw;tint=rgba;gl_PointSize=2.;}`,
 	);
 	const meshBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
 	const vao = gl.createVertexArray(),
@@ -118,36 +148,18 @@ function makeLayers(gl, machine, program, w, h, stroke) {
 		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 		gl.useProgram(layer.p);
 	}
-	function polygon(v) {
-		const n = Math.max(3, Math.min(100, Math.trunc(v.sides)));
-		vertex(0, v.x, v.y, 0.5, 0.5, v.r, v.g, v.b, v.a);
-		for (let i = 0; i <= n; i++) {
-			const angle = (i / n + 0.125) * Math.PI * 2;
-			const a = angle + v.ang,
-				t = angle + v.tex_ang,
-				z = 0.5 / Math.max(0.001, v.tex_zoom);
-			vertex(
-				i + 1,
-				v.x + (v.rad * 0.5 * Math.cos(a) * h) / w,
-				v.y - v.rad * 0.5 * Math.sin(a),
-				0.5 + (Math.cos(t) * z * h) / w,
-				0.5 + Math.sin(t) * z,
-				v.r2,
-				v.g2,
-				v.b2,
-				v.a2,
-			);
-		}
+	function polygon(v, feedback) {
+		const n = shapeVertices(v, w, h, vertex);
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, (n + 2) * 8);
 		gl.blendFunc(gl.SRC_ALPHA, v.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
-		gl.uniform1i(layer.textured, v.textured ? 1 : 0);
+		gl.bindTexture(gl.TEXTURE_2D, v.textured ? feedback : white);
 		gl.drawArrays(gl.TRIANGLE_FAN, 0, n + 2);
 		if (v.border_a > 0) {
 			for (let i = 0; i <= n; i++)
 				vertex(
 					i,
-					data[(i + 1) * 8],
-					data[(i + 1) * 8 + 1],
+					0.5 + data[(i + 1) * 8] / 2,
+					0.5 - data[(i + 1) * 8 + 1] / 2,
 					0,
 					0,
 					v.border_r,
@@ -213,14 +225,13 @@ function makeLayers(gl, machine, program, w, h, stroke) {
 		gl.bindVertexArray(vao);
 		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 		gl.activeTexture(gl.TEXTURE0);
-		gl.bindTexture(gl.TEXTURE_2D, feedback);
 		gl.useProgram(layer.p);
 		let spectrum;
 		for (let i = 0; i < 1024; i++) samples[i] = sample(i >> 1, i & 1);
 		for (const spec of layers) {
 			if (spec.kind === "shape") {
 				for (let i = 0; i < spec.params.num_inst; i++)
-					polygon(machine.layer(spec, i));
+					polygon(machine.layer(spec, i), feedback);
 			} else {
 				const v = machine.layer(spec, 0);
 				wave(
@@ -231,6 +242,7 @@ function makeLayers(gl, machine, program, w, h, stroke) {
 				);
 			}
 		}
+		gl.bindTexture(gl.TEXTURE_2D, feedback);
 		gl.bindVertexArray(null);
 		gl.bindBuffer(gl.ARRAY_BUFFER, saved);
 	};

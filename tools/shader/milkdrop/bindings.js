@@ -13,10 +13,86 @@ export function externalPixels({ width, height, rgba }) {
 	return out;
 }
 
+// The display mesh is independent of feedback. Duplicate the center
+// axes so no triangle interpolates through a quadrant boundary.
+export function compositeMesh() {
+	const f = Math.fround;
+	function axis(i) {
+		const t = f((i - (i >= 16 ? 1 : 0)) * f(1 / 30));
+		return f(0.5 + 0.5 * f(f(2 * t - 1) ** 3));
+	}
+	const vertices = new Float32Array(32 * 32 * 4),
+		indices = [];
+	for (let j = 0; j < 32; j++)
+		for (let i = 0; i < 32; i++) {
+			const u = axis(i),
+				v = axis(j),
+				k = j * 32 + i;
+			vertices.set([2 * u - 1, 2 * v - 1, u, v], k * 4);
+			if (i === 15 || j === 15 || i === 31 || j === 31) continue;
+			// Flip the diagonal in opposite quadrants and at the center cell.
+			const flip = i < 16 !== j < 16;
+			if (flip || (i === 16 && j === 16))
+				indices.push(k, k + 1, k + 33, k + 33, k + 32, k);
+			else indices.push(k + 32, k, k + 1, k + 1, k + 33, k + 32);
+		}
+	return { vertices, indices: new Uint16Array(indices) };
+}
+
+function compositeGeometry(gl) {
+	const { vertices, indices } = compositeMesh();
+	const buffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+	const vao = gl.createVertexArray();
+	gl.bindVertexArray(vao);
+	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+	gl.enableVertexAttribArray(0);
+	gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+	gl.bindVertexArray(null);
+	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+	return { vao, count: indices.length };
+}
+
+const roamRates = new Float32Array([
+	0.329, 1.293, 5.07, 20.051, 0.005, 0.0085, 0.0133, 0.0217,
+]);
+const roamPhases = new Float32Array([1.2, 3.9, 2.5, 5.4, 2.7, 5.3, 4.5, 3.8]);
+// Match the host's frame-wide float uniforms before shader arithmetic.
+export function updateRoam(values, time) {
+	const f = Math.fround;
+	for (let i = 0; i < 8; i++) {
+		const angle = f(f(time) * roamRates[i] + roamPhases[i]);
+		const offset = 76 + i + (i >= 4 ? 4 : 0);
+		values[offset] = 0.5 + 0.5 * f(Math.cos(angle));
+		values[offset + 4] = 0.5 + 0.5 * f(Math.sin(angle));
+	}
+}
+
 function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 	const { warp, comp } = preset.translated;
 	if (!warp && !comp) return null;
-	const stages = [warp, comp].map((code) => (code ? program(code) : null));
+	const stages = [
+		warp ? program(warp) : null,
+		comp
+			? program(
+					comp,
+					`#version 300 es
+ layout(location=0) in vec4 point;
+ out vec2 uv, sampleUV;
+ uniform highp vec4 Params[23];
+ flat out highp vec4 oscBandSin1, oscBandSin2;
+ void main(){
+   oscBandSin1=sin(Params[1]);
+   oscBandSin2=sin(Params[2]);
+   uv=point.zw;
+   sampleUV=uv;
+   gl_Position=vec4(point.xy,0.,1.);
+ }`,
+				)
+			: null,
+	];
 	// Pair adjacent taps using bilinear filtering. The two kernels each
 	// sum to 36.6 across both sides of the sample.
 	// Pass the single-precision kernel as uniforms as in the Metal port.
@@ -25,29 +101,33 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 	// small UV changes that grow through repeated feedback.
 	const down = program(
 		`uniform vec2 stepUV, origin, range;
- uniform float edge, normalization;
+ uniform vec3 edge;
+ uniform float normalization;
  uniform vec4 weights, distances;
  vec3 pairAt(float distanceUV) {
    vec2 offset=distanceUV*stepUV;
-   return texture(image,uv+origin-offset).rgb+texture(image,uv+origin+offset).rgb;
+   return texture(image,uv+origin+offset).rgb+texture(image,uv+origin-offset).rgb;
  }
  void main(){
-   vec3 c;
-   if(stepUV.x>0.){
-     c=weights.x*pairAt(distances.x)+weights.y*pairAt(distances.y)
+   if(stepUV.x>0.) {
+     vec3 c=weights.x*pairAt(distances.x)+weights.y*pairAt(distances.y)
        +weights.z*pairAt(distances.z)+weights.w*pairAt(distances.w);
-   }else{
-     c=weights.x*pairAt(distances.x)+weights.y*pairAt(distances.y);
+     color=vec4(c*normalization*range.x+range.y,1.);
+   } else {
+     vec3 c=weights.x*pairAt(distances.x)+weights.y*pairAt(distances.y);
+     float dist=min(min(uv.x,uv.y),1.-max(uv.x,uv.y));
+     float mask=edge.x+edge.y*clamp(sqrt(dist)*edge.z,0.,1.);
+     color=vec4(c*normalization*mask,1.);
    }
-   vec2 border=min(uv,1.-uv);
-   float mask=mix(1.,clamp(sqrt(min(border.x,border.y))*5.,0.,1.),edge);
-   color=vec4((c*normalization*range.x+range.y)*mask,1.);
  }`,
 		`#version 300 es
  out vec2 uv;
  void main(){
    uv=vec2(gl_VertexID&1,gl_VertexID>>1);
+   // Two flips restore orientation. The intermediate row order affects
+   // the edge fade and the precision of interpolated coordinates.
    gl_Position=vec4(uv*2.-1.,0.,1.);
+   gl_Position.y=-gl_Position.y;
  }`,
 	);
 	const levels = [];
@@ -70,11 +150,11 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 	}
 	for (const [name, image] of Object.entries(preset.textures ?? {}))
 		upload(name, image.width, image.height, externalPixels(image));
-	function target(width, height) {
+	function target(width, height, format = feedbackFormat) {
 		const tex = gl.createTexture(),
 			fb = gl.createFramebuffer();
 		gl.bindTexture(gl.TEXTURE_2D, tex);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, feedbackFormat, width, height);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -87,9 +167,13 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 			0,
 		);
 		if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
-			throw Error("Blur target unavailable");
+			throw Error("Render target unavailable");
 		return { fb, tex, width, height };
 	}
+	const display = comp
+		? { ...compositeGeometry(gl), ...target(w, h, gl.RGBA8) }
+		: null;
+	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 	const maps = stages.map((p) => {
 		if (!p) return [];
 		const names = Object.keys(p).filter((k) => k.startsWith("sampler_"));
@@ -111,7 +195,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 			return { key, sampler, name, i };
 		});
 	});
-	const values = new Float32Array(19 * 4);
+	const values = new Float32Array(23 * 4);
 	let depth = 0;
 	const wanted = new Set();
 	for (const { name } of maps.flat()) {
@@ -166,7 +250,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		gl.uniform2f(down.stepUV, dx, dy);
 		gl.uniform2f(down.origin, ox, oy);
 		gl.uniform2f(down.range, scale, bias);
-		gl.uniform1f(down.edge, edge);
+		gl.uniform3f(down.edge, 1 - edge, edge, 5);
 		if (dx) {
 			gl.uniform4f(down.weights, 7.8, 6.4, 3.1, 1);
 			gl.uniform4f(
@@ -215,6 +299,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		// Prepare shared uniforms before either stage, including composite-only
 		// programs. Warp must never inherit the last composite's hue on reset.
 		if (index === 0) {
+			updateRoam(values, s.time);
 			values.set(random.vector(), 52);
 			values.set(random.presetVector, 56);
 			const shades = updateHue(s.time, 1);
@@ -223,9 +308,9 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		}
 		const p = stages[index];
 		if (!p) return false;
-		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, index ? display.fb : fb);
 		gl.useProgram(p.p);
-		gl.uniform1i(p.present, index);
+		if (!index) gl.uniform1i(p.present, 0);
 		const vol = (s.bass + s.mid + s.treb) / 3;
 		values.set([
 			s.time,
@@ -253,7 +338,26 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 			gl.bindTexture(gl.TEXTURE_2D, name === "main" ? tex : textures[name]);
 			gl.uniform1i(p[key], i);
 		}
-		gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+		if (index) {
+			// Flip after rasterization so both GPUs interpolate in the same row order.
+			gl.bindVertexArray(display.vao);
+			gl.drawElements(gl.TRIANGLES, display.count, gl.UNSIGNED_SHORT, 0);
+			gl.bindVertexArray(null);
+			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fb);
+			gl.blitFramebuffer(
+				0,
+				0,
+				w,
+				h,
+				0,
+				h,
+				w,
+				0,
+				gl.COLOR_BUFFER_BIT,
+				gl.NEAREST,
+			);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+		} else gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
 		for (const { i } of maps[index]) gl.bindSampler(i, null);
 		gl.activeTexture(gl.TEXTURE0);
 		return true;

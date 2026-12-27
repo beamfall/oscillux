@@ -43,9 +43,9 @@ export function strokeMesh(input, count, ink, segments, thick, w, h, out) {
 	}
 }
 
-function makeStrokes(gl, program, w, h) {
+function makeStrokes(gl, program, w, h, white) {
 	const shader = program(
-		`in vec4 tint;void main(){color=tint;}`,
+		`in vec4 tint;void main(){color=vec4(tint.rgb*texture(image,vec2(0.)).rgb,tint.a);}`,
 		`#version 300 es
  layout(location=0) in vec2 xy;
  layout(location=1) in vec4 rgba;
@@ -90,6 +90,7 @@ function makeStrokes(gl, program, w, h) {
 		gl.bindVertexArray(vao);
 		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 		gl.useProgram(shader.p);
+		gl.bindTexture(gl.TEXTURE_2D, white);
 		gl.uniform1f(shader.direction, segments ? 1 : -1);
 		gl.uniform1f(shader.pointSize, dots || 1);
 		if (dots) {

@@ -80,7 +80,23 @@ function createPreview(canvas) {
  void main(){
  color=vec4(texture(image,sampleUV).rgb*fade,1.);
  }`);
-	const stroke = makeStrokes(gl, program, w, h);
+	// Metal samples white even for plain geometry. Bypassing the sample
+	// changes low bits of the blend, which accumulate in 16-bit feedback.
+	const white = gl.createTexture();
+	gl.bindTexture(gl.TEXTURE_2D, white);
+	gl.texImage2D(
+		gl.TEXTURE_2D,
+		0,
+		gl.RGBA,
+		1,
+		1,
+		0,
+		gl.RGBA,
+		gl.UNSIGNED_BYTE,
+		new Uint8Array([255, 255, 255, 255]),
+	);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+	const stroke = makeStrokes(gl, program, w, h, white);
 	const center = program(`uniform float aspect;
  void main(){
    vec2 d=abs(uv-.5);
@@ -201,7 +217,7 @@ function createPreview(canvas) {
 			stroke(curve, vertices, color, thick, s.wave_dots ? (thick ? 4 : 1) : 0);
 		}
 	}
-	const drawLayers = makeLayers(gl, machine, program, w, h, stroke);
+	const drawLayers = makeLayers(gl, machine, program, w, h, stroke, white);
 	const shaderRandom = milkShaderRandom();
 	const custom = milkBindings(
 		gl,
@@ -242,7 +258,9 @@ function createPreview(canvas) {
 		const s = machine.frame({
 			time,
 			frame,
-			fps: 60,
+			// The port derives fps from its float time step. Truncating
+			// fps * 5 gives 299, which can change pixel random ranges.
+			fps: Math.fround(1 / tick),
 			aspectx: Math.max(1, h / w),
 			aspecty: Math.max(1, w / h),
 			bass,

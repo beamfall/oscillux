@@ -48,7 +48,7 @@ const constants = names
 	.join("\n");
 const common = (blur) =>
 	[
-		"cbuffer Params { float4 uData[19]; };",
+		"cbuffer Params { float4 uData[23]; };",
 		constants,
 		...Array.from(
 			"abcdefgh",
@@ -56,10 +56,10 @@ const common = (blur) =>
 		),
 		"#define M_PI_2 6.283185307179586",
 		"#define M_PI 3.141592653589793",
-		"#define roam_cos (.5+.5*cos(time*float4(.329,1.293,5.070,20.051)+float4(1.2,3.9,2.5,5.4)))",
-		"#define roam_sin (.5+.5*sin(time*float4(.329,1.293,5.070,20.051)+float4(1.2,3.9,2.5,5.4)))",
-		"#define slow_roam_cos (.5+.5*cos(time*float4(.005,.0085,.0133,.0217)+float4(2.7,5.3,4.5,3.8)))",
-		"#define slow_roam_sin (.5+.5*sin(time*float4(.005,.0085,.0133,.0217)+float4(2.7,5.3,4.5,3.8)))",
+		"#define roam_cos (uData[19])",
+		"#define roam_sin (uData[20])",
+		"#define slow_roam_cos (uData[21])",
+		"#define slow_roam_sin (uData[22])",
 		"#define M_INV_PI_2 0.15915494309189535",
 		"#define texsize (uData[11])",
 		"#define aspect (uData[12])",
@@ -106,6 +106,22 @@ function activeLines(rows) {
 	}
 	if (stack.length) throw Error("missing #endif");
 	return lines;
+}
+
+// Work on the compiler's flattened uniforms so local variables and
+// writes to q registers cannot be mistaken for frame inputs. Moving
+// these constant sines out of the fragment preserves Metal's grouping
+// of products before a fused multiply-subtract.
+function compositeBands(glsl) {
+	const direct = /\bsin\(Params\[([12])\]\.([xyzw])\)/g;
+	const result = glsl.replace(direct, "oscBandSin$1.$2");
+	if (result === glsl) return glsl;
+	if (/\boscBandSin[12]\b/.test(glsl))
+		throw Error("composite band varying name conflict");
+	return result.replace(
+		"void main()",
+		"flat in highp vec4 oscBandSin1, oscBandSin2;\nvoid main()",
+	);
 }
 
 export function translate(rows, stage, library, toneMap = false, blur) {
@@ -257,7 +273,11 @@ export function translate(rows, stage, library, toneMap = false, blur) {
 			],
 			dir,
 		);
-		return glsl.replace("precision mediump float", "precision highp float");
+		const highp = glsl.replace(
+			"precision mediump float",
+			"precision highp float",
+		);
+		return stage === "comp" ? compositeBands(highp) : highp;
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
-import { externalPixels } from "./bindings.js";
+import { compositeMesh, externalPixels, updateRoam } from "./bindings.js";
 import { strokeMesh } from "./strokes.js";
 import { translate } from "./translate.mjs";
 import { milkNoise, milkShaderRandom } from "./noise.js";
@@ -11,8 +11,13 @@ import { join } from "node:path";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { compile } from "./import.mjs";
 import { expandLoops } from "./loops.mjs";
-import { motionLines, warpMesh } from "./motion.js";
-import { filterWave, milkSpectrum, layerChannel } from "./layer-renderer.js";
+import { motionLines, radialPower, warpMesh } from "./motion.js";
+import {
+	filterWave,
+	milkSpectrum,
+	layerChannel,
+	shapeVertices,
+} from "./layer-renderer.js";
 import { milkMachine } from "./runtime.js";
 const raw = readFileSync(new URL("./corallo.milk", import.meta.url), "utf8");
 const preset = compile(raw);
@@ -876,6 +881,42 @@ test("spectrum gain retains packed opacity on either side of a byte boundary", (
 	assert.equal(layerChannel(0.014), 3 / 255);
 });
 
+test("polygon clip positions preserve the Metal fan and close at the first edge", () => {
+	// Captured before rasterization at 960 by 540. The fan crosses the viewport.
+	const points = [];
+	const sides = shapeVertices(
+		{
+			x: 0.305,
+			y: 0.134,
+			sides: 34,
+			rad: 0.88027,
+			ang: 0,
+			tex_ang: 0,
+			tex_zoom: 1,
+		},
+		960,
+		540,
+		(i, x, y, u, v) => {
+			points[i] = [x, y, u, v].map(Math.fround);
+		},
+	);
+	assert.equal(sides, 34);
+	assert.equal(points.length, sides + 2);
+	assert.deepEqual(
+		points[0],
+		[-0.38999998569488525, 0.7319999933242798, 0.5, 0.5],
+	);
+	assert.deepEqual(
+		points[1].slice(0, 2),
+		[-0.03987474739551544, 1.3544448614120483],
+	);
+	assert.deepEqual(
+		points[2].slice(0, 2),
+		[-0.11017162352800369, 1.4582204818725586],
+	);
+	assert.deepEqual(points.at(-1), points[1]);
+});
+
 test("custom colours use low bytes after single-precision scaling", () => {
 	assert.equal(layerChannel(0.5), 127 / 255);
 	assert.equal(layerChannel(1), 1);
@@ -890,4 +931,80 @@ test("external image upload reverses rows without changing pixel or channel orde
 	const image = { width: 2, height: 2, rgba };
 	assert.deepEqual([...externalPixels(image)], [...bottom, ...top]);
 	assert.equal(image.rgba, rgba);
+});
+
+test("radial powers round on the same side of float boundaries as Darwin", () => {
+	const base = Math.fround(0.24832);
+	const exponent = 1.0087697505950928;
+	assert.equal(radialPower(base, exponent), 0.24530482292175293);
+	assert.equal(radialPower(base, 1), base);
+	assert.equal(radialPower(2, exponent), Math.fround(2 ** exponent));
+});
+
+test("display grid covers all quadrants without interpolating across seams", () => {
+	const { vertices, indices } = compositeMesh();
+	assert.equal(vertices.length, 32 * 32 * 4);
+	assert.equal(indices.length, 30 * 30 * 6);
+	assert.deepEqual([...vertices.slice(0, 4)], [-1, -1, 0, 0]);
+	assert.deepEqual([...vertices.slice(-4)], [1, 1, 1, 1]);
+	assert.equal(vertices[6], 0.09348148107528687);
+	for (const stride of [4, 4 * 32]) {
+		assert.equal(vertices[15 * stride + (stride === 4 ? 2 : 3)], 0.5);
+		assert.equal(vertices[16 * stride + (stride === 4 ? 2 : 3)], 0.5);
+	}
+	for (let i = 0; i < indices.length; i += 3) {
+		const corners = indices.subarray(i, i + 3);
+		const quadrant = (k) => Number(k % 32 >= 16) + 2 * Number(k >= 512);
+		assert.ok(
+			corners.every((k) => k < 1024 && quadrant(k) === quadrant(corners[0])),
+		);
+	}
+	assert.deepEqual([...indices.slice(0, 6)], [32, 0, 1, 1, 33, 32]);
+	const center = 6 * (15 * 30 + 15);
+	assert.deepEqual(
+		[...indices.slice(center, center + 6)],
+		[528, 529, 561, 561, 560, 528],
+	);
+});
+
+test("roaming channels follow the shader constant layout and preserve hue", () => {
+	const values = new Float32Array(23 * 4).fill(-1);
+	updateRoam(values, 1);
+	assert.equal(values[75], -1);
+	assert.deepEqual(
+		[values[76], values[80], values[84], values[88]],
+		[
+			0.5208920836448669, 0.9995633363723755, 0.04690110683441162,
+			0.7114270329475403,
+		],
+	);
+	const source = translate(
+		[
+			{
+				number: 1,
+				text: "shader_body { ret=roam_cos.xyz+roam_sin.xyz+slow_roam_cos.xyz+slow_roam_sin.xyz; }",
+			},
+		],
+		"comp",
+	);
+	for (let i = 19; i <= 22; i++)
+		assert.ok(source.includes("Params[" + i + "]"));
+	assert.doesNotMatch(source, /\b(?:sin|cos)\(/);
+});
+
+test("only direct composite band sines move to the vertex shader", () => {
+	const rows = [
+		{
+			number: 1,
+			text: "shader_body { ret=float3(sin(bass_att),sin(vol),sin(mid_att+uv.x)); }",
+		},
+	];
+	const comp = translate(rows, "comp");
+	assert.match(comp, /flat in highp vec4 oscBandSin1, oscBandSin2;/);
+	assert.match(comp, /oscBandSin2\.x/);
+	assert.match(comp, /oscBandSin1\.w/);
+	assert.match(comp, /sin\(Params\[2\]\.y \+ uv\.x\)/);
+	const warp = translate(rows, "warp");
+	assert.doesNotMatch(warp, /oscBandSin/);
+	assert.match(warp, /sin\(Params\[2\]\.x\)/);
 });
