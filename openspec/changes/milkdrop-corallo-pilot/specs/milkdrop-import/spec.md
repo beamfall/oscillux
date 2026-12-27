@@ -199,3 +199,16 @@ The offline mesh renderer SHALL evaluate vertices in the Metal reference order, 
 #### Scenario: Frame registers
 - **WHEN** a frame equation modifies a q register
 - **THEN** its new value is available to that frame's shaders and the next frame begins from the initialized value
+
+### Requirement: Custom layers in accumulated feedback
+
+The offline mesh preview SHALL draw custom shapes before custom waves, pack their vertex colours to the reference byte precision and compute wave sample positions with single-precision spacing. A shape SHALL share private equation scratch across successive instances while reloading its input parameters. These changes SHALL leave the straight-line trace profile unchanged.
+
+#### Scenario: A shape traces a path
+- **WHEN** a shape updates a private offset for each instance
+- **THEN** the next instance continues the path with fresh drawing parameters
+- **AND** a replay starts the path from its original offset
+
+#### Scenario: Overlapping waves and shapes
+- **WHEN** a custom wave crosses an opaque shape
+- **THEN** the wave is visible over the shape in the history used by the next warp
