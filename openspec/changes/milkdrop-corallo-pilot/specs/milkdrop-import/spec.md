@@ -285,3 +285,13 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **WHEN** a composite shader takes the sine of a direct audio band or volume input, including an attenuated input
 - **THEN** the shader evaluates that sine at the vertices and passes a flat single-precision value to the fragment calculation
 - **AND** spatial expressions and warp shaders retain their original evaluation stage
+
+#### Scenario: A warp shader uses the grid radius and filtered history
+- **WHEN** a custom warp shader reads rad
+- **THEN** it receives the interpolated aspect-correct single-precision radius from the same grid vertices the pixel equations use
+- **AND** resizing the target before initialization determines the grid aspect independently of any preset identity
+
+#### Scenario: A shader samples normalized blur levels
+- **WHEN** a warp or composite shader calls GetBlur1, GetBlur2 or GetBlur3
+- **THEN** the renderer passes each level's scale and bias as single-precision uniforms, including the identity range
+- **AND** the shader restores the sampled color range before further arithmetic
