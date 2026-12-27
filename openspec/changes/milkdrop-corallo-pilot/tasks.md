@@ -57,4 +57,4 @@
 - [x] Verify dot sampling in isolation, then check whole-frame effects across the corpus.
 - [x] Verify radial powers independently of rendered images, then check display interpolation, frame uniforms and the 99 paired resets.
 - [x] Verify direct band sine translation, compare the final composite and rerun the paired collection.
-- [ ] Verify interpolated warp radii and blur read ranges, isolate the #73 regression and recheck all 99 presets including #76.
+- [x] Verify interpolated warp radii and blur read ranges, isolate the #73 regression and recheck all 99 presets including #76.

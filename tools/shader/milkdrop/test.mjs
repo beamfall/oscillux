@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { compile } from "./import.mjs";
 import { expandLoops } from "./loops.mjs";
-import { motionLines, radialPower, warpMesh } from "./motion.js";
+import { motionLines, radialPower, warpMesh, warpRadii } from "./motion.js";
 import {
 	filterWave,
 	milkSpectrum,
@@ -1007,4 +1007,32 @@ test("only direct composite band sines move to the vertex shader", () => {
 	const warp = translate(rows, "warp");
 	assert.doesNotMatch(warp, /oscBandSin/);
 	assert.match(warp, /sin\(Params\[2\]\.x\)/);
+});
+
+test("warp shader interpolates the same radius as the pixel grid", () => {
+	const wide = warpRadii(2, 2, 800, 400),
+		tall = warpRadii(2, 2, 400, 800);
+	assert.deepEqual([wide[1], wide[3], wide[4]], [0.5, 1, 0]);
+	assert.deepEqual([tall[1], tall[3], tall[4]], [1, 0.5, 0]);
+	assert.equal(wide[0], Math.fround(Math.sqrt(1.25)));
+	assert.equal(warpRadii(48, 36, 960, 540)[21 * 49], 1.0043848752975464);
+	const src = [{ number: 1, text: "shader_body {ret=float3(rad,uv.x,uv.y);}" }];
+	assert.match(translate(src, "warp"), /in highp float meshRadius;/);
+	assert.doesNotMatch(translate(src, "comp"), /meshRadius/);
+});
+
+test("blur reads preserve shader scale and bias for all three levels", () => {
+	const code = "shader_body {ret=GetBlur1(uv)+GetBlur2(uv)+GetBlur3(uv);}";
+	for (const stage of ["warp", "comp"]) {
+		const shader = translate([{ number: 1, text: code }], stage);
+		for (const uniform of [
+			"Params[23].x",
+			"Params[23].y",
+			"Params[23].z",
+			"Params[23].w",
+			"Params[24].x",
+			"Params[24].y",
+		])
+			assert.ok(shader.includes(uniform), uniform);
+	}
 });

@@ -250,9 +250,38 @@ export function radialPower(base, exponent) {
 	);
 }
 
+// Both the pixel equations and the warp shader use the radius rounded
+// at each mesh vertex. Interpolating coordinates before taking length
+// gives a different value throughout the interior of every triangle.
+export function warpRadii(nx, ny, width, height) {
+	const f = Math.fround;
+	const ax = f(Math.min(1, width / height)),
+		ay = f(Math.min(1, height / width));
+	const radii = new Float32Array((nx + 1) * (ny + 1));
+	for (let j = 0; j <= ny; j++) {
+		const vy = f(2 * f((ny - j) / ny) - 1);
+		const radiusY = f(f(f(vy * vy) * ay) * ay);
+		for (let k = 0; k <= nx; k++) {
+			const vx = f(2 * f(k / nx) - 1);
+			const radiusX = f(f(vx * vx) * ax) * ax;
+			radii[j * (nx + 1) + k] = Math.sqrt(f(radiusX + radiusY));
+		}
+	}
+	return radii;
+}
+
 // Store top-origin texture coordinates. Only the pixel equations and the
 // rotation operate in aspect-correct space. The oscillator uses the full grid.
-export function warpMesh(machine, s, mesh, nx, ny, width, height) {
+export function warpMesh(
+	machine,
+	s,
+	mesh,
+	nx,
+	ny,
+	width,
+	height,
+	radii = warpRadii(nx, ny, width, height),
+) {
 	const f = Math.fround;
 	const ax = f(Math.min(1, width / height));
 	const ay = f(Math.min(1, height / width));
@@ -270,9 +299,7 @@ export function warpMesh(machine, s, mesh, nx, ny, width, height) {
 		for (let k = 0; k <= nx; k++) {
 			const vx = f(2 * f(k / nx) - 1),
 				px = f(vx * ax);
-			const radiusX = f(f(vx * vx) * ax) * ax;
-			const radiusY = f(f(f(vy * vy) * ay) * ay);
-			const r = f(Math.sqrt(f(radiusX + radiusY)));
+			const r = radii[i >> 2];
 			const v = machine.pixel(
 				f(0.5 + px / 2),
 				f(0.5 - py / 2),

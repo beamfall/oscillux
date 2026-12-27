@@ -24,6 +24,11 @@ function createPreview(canvas) {
 		}
 	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
 	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+	const radii = warpRadii(nx, ny, w, h);
+	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(gl.ARRAY_BUFFER, radii, gl.STATIC_DRAW);
+	gl.enableVertexAttribArray(1);
+	gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0);
 	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 	const lines = new Float32Array(64 * 48 * 4);
 	gl.bufferData(
@@ -34,9 +39,12 @@ function createPreview(canvas) {
 	gl.enableVertexAttribArray(0);
 	const vertex = `#version 300 es
  layout(location=0) in vec4 point;
+ layout(location=1) in float radius;
+ out float meshRadius;
  uniform bool present;
  out vec2 uv, sampleUV;
  void main(){
+   meshRadius=radius;
    uv=point.xy*.5+.5;sampleUV=point.zw;
    gl_Position=vec4(point.xy,0.,1.);
    if(present) gl_Position.y=-gl_Position.y;
@@ -163,7 +171,7 @@ function createPreview(canvas) {
 	}
 	const clamp = (v, min = 0, max = 1) => Math.min(max, Math.max(min, v));
 	function transform(s) {
-		warpMesh(machine, s, mesh, nx, ny, w, h);
+		warpMesh(machine, s, mesh, nx, ny, w, h, radii);
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
 		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
 	}

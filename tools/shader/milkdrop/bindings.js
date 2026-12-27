@@ -81,7 +81,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 					`#version 300 es
  layout(location=0) in vec4 point;
  out vec2 uv, sampleUV;
- uniform highp vec4 Params[23];
+ uniform highp vec4 Params[25];
  flat out highp vec4 oscBandSin1, oscBandSin2;
  void main(){
    oscBandSin1=sin(Params[1]);
@@ -195,7 +195,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 			return { key, sampler, name, i };
 		});
 	});
-	const values = new Float32Array(23 * 4);
+	const values = new Float32Array(25 * 4);
 	let depth = 0;
 	const wanted = new Set();
 	for (const { name } of maps.flat()) {
@@ -223,6 +223,10 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 	}
 	for (let i = 0; i < depth; i++) {
 		const { min, max, edge } = preset.blur[i];
+		// Keep the read transform uniform even for an identity range. Folding
+		// it away changes rounding in expressions consuming the filtered texel.
+		values[92 + 2 * i] = Math.fround(max) - Math.fround(min);
+		values[93 + 2 * i] = min;
 		const temp = blurTarget(i === 0);
 		const level = blurTarget(true);
 		textures["blur" + (i + 1)] = level.tex;

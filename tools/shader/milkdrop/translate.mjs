@@ -46,9 +46,9 @@ const constants = names
 			"#define " + name + " (uData[" + (i >> 2) + "]." + "xyzw"[i % 4] + ")",
 	)
 	.join("\n");
-const common = (blur) =>
+const common = () =>
 	[
-		"cbuffer Params { float4 uData[23]; };",
+		"cbuffer Params { float4 uData[25]; };",
 		constants,
 		...Array.from(
 			"abcdefgh",
@@ -76,9 +76,11 @@ const common = (blur) =>
 				"(float2 p){return tex2D(sampler_blur" +
 				n +
 				",p).xyz" +
-				(blur
-					? "*" + (blur[n - 1].max - blur[n - 1].min) + "+" + blur[n - 1].min
-					: "") +
+				[
+					"*uData[23].x+uData[23].y",
+					"*uData[23].z+uData[23].w",
+					"*uData[24].x+uData[24].y",
+				][n - 1] +
 				";}",
 		),
 	].join("\n");
@@ -124,7 +126,7 @@ function compositeBands(glsl) {
 	);
 }
 
-export function translate(rows, stage, library, toneMap = false, blur) {
+export function translate(rows, stage, library, toneMap = false) {
 	if (!rows.length) return null;
 	const raw = activeLines(rows.sort((a, b) => a.number - b.number))
 		.join("\n")
@@ -198,16 +200,18 @@ export function translate(rows, stage, library, toneMap = false, blur) {
 		"#define tex3D(s,p) tex2D(s,(p).xy)",
 		// The reference shader compiler defines power on the magnitude.
 		"#define pow(x,y) pow(abs(x),(y))",
-		common(blur),
+		common(),
 		// MilkDrop globals are writable scratch values, not HLSL uniforms.
 		parts[0]
 			.replace(/;[ \t]+(?=float[1-4]?\s+\w+\s*[,;])/g, ";\n")
 			.replace(/^(\s*)(float[1-4]?\s+\w+(?:\s*,\s*\w+)*\s*;)/gm, "$1static $2"),
-		"float4 main(float2 original:TEXCOORD0,float2 mapped:TEXCOORD1):SV_Target {",
+		"float4 main(float2 original:TEXCOORD0,float2 mapped:TEXCOORD1,float vertexRadius:TEXCOORD2):SV_Target {",
 		"float2 uv_orig=original;float2 uv=" +
 			(stage === "warp" ? "mapped" : "original") +
 			";",
-		"float2 centered=(original-.5)*aspect.xy; float rad=length(centered)*2; float ang=atan2(centered.y,centered.x);",
+		"float2 centered=(original-.5)*aspect.xy; float rad=" +
+			(stage === "warp" ? "vertexRadius" : "length(centered)*2") +
+			"; float ang=atan2(centered.y,centered.x);",
 		stage === "comp" ? "rad/=length(aspect.xy); if(ang<0) ang+=M_PI_2;" : "",
 		// Shader writes to q registers are private to the current fragment.
 		...names
@@ -270,6 +274,10 @@ export function translate(rows, stage, library, toneMap = false, blur) {
 				"in",
 				"1",
 				"sampleUV",
+				"--rename-interface-variable",
+				"in",
+				"2",
+				"meshRadius",
 			],
 			dir,
 		);

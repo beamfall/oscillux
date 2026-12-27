@@ -328,8 +328,8 @@ export function legacyProfile(
 		textures: library.images,
 		blur,
 		translated: {
-			warp: translate(stages.warp, "warp", library, false, blur),
-			comp: translate(stages.comp, "comp", library, toneMap, blur),
+			warp: translate(stages.warp, "warp", library),
+			comp: translate(stages.comp, "comp", library, toneMap),
 		},
 		sha256,
 		settings,
