@@ -178,3 +178,7 @@ The offline preview SHALL generate deterministic quality-specific noise independ
 #### Scenario: Feedback drawing coordinates
 - **WHEN** shapes, waves and motion vectors contribute to feedback
 - **THEN** the preview applies the reference drawing orientation and samples motion displacement bilinearly from the preceding mesh
+
+#### Scenario: Stroke coverage
+- **WHEN** waves or motion vectors draw into a feedback texture
+- **THEN** thin and thick strokes use bounded joint geometry with translucent edges and separate vector segments do not connect
