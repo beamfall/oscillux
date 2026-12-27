@@ -59,3 +59,4 @@
 - [x] Verify direct band sine translation, compare the final composite and rerun the paired collection.
 - [x] Verify interpolated warp radii and blur read ranges, isolate the #73 regression and recheck all 99 presets including #76.
 - [ ] Check signed inverse sine endpoints, mesh uniforms, both 120-frame comparisons and all 99 resets.
+- [ ] Check signed vector intermediates, verify the layer arithmetic baseline, and confirm both complete sequences against the reference.

@@ -297,6 +297,15 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **AND** the shader restores the sampled color range before further arithmetic
 
 #### Scenario: Mesh equations use inverse sine at the unit boundary
-- **WHEN** a legacy mesh equation consumes asin or the inverse target aspect
+- **WHEN** a legacy per-frame equation consumes asin or the inverse target aspect
 - **THEN** its input and result use the reference single-precision boundaries, including the signed endpoint values of Darwin asinf
 - **AND** finite domain clamping and the original trace compiler's double precision are preserved
+
+#### Scenario: Composite arithmetic combines a negated vector with another term
+- **WHEN** a local vector initializer starts with a negated variable and adds another term
+- **THEN** the translation preserves the source order and the finite single-precision result at the assignment boundary
+- **AND** subsequent products consume that rounded vector without clipping signed values to the display range
+
+#### Scenario: A custom layer evaluates inverse sine independently
+- **WHEN** the frame interpreter supplies shared state to a custom layer
+- **THEN** the per-frame inverse sine correction does not change the layer's own inverse sine evaluation
