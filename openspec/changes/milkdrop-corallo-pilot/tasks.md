@@ -10,6 +10,10 @@
 
 ## Implementation
 
+- [ ] Extend version and expression support and the built-in renderer.
+- [ ] Expose and verify optional shared visual accents.
+- [ ] Rerun the pinned 99-preset corpus with separate render results.
+
 - [x] Compile the Corallo fixture and verify imported audio response, waveform and shader programs.
 
 - [ ] Port Corallo's feedback state, blur response, waveform geometry and colour composite.

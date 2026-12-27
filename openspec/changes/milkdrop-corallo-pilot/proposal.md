@@ -13,6 +13,9 @@ Beamfall clients that host Oscillux as its acceptance target.
 
 ## What changes
 
+- Extend version handling, scalar equations and default feedback/wave rendering. Measure the same 99 files at each revision.
+- Offer optional accent shaping at the common reaction sampler so all visuals can use it through existing uniforms.
+
 - Compile curated .milk files offline into versioned programs, including inspectable audio response equations.
 
 - Establish a deterministic reference capture for M0Rf30's MIT-licensed Corallo Vivo preset,

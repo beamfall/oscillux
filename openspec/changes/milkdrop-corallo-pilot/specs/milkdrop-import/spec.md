@@ -20,3 +20,33 @@ features SHALL produce a diagnostic before preview. The first fixture is Corallo
 - **WHEN** a supported preset is compiled
 - **THEN** the preview uses its programs for feedback, waveform geometry and display
 - **AND** an unsupported equation function is rejected with its source location
+
+### Requirement: Version profiles and default rendering
+
+Oscillux SHALL distinguish legacy files without shader bodies from versioned files,
+compile supported control expressions and provide a default feedback and waveform
+path. Unsupported active content SHALL produce diagnostics.
+
+#### Scenario: Legacy preview
+
+- **WHEN** a supported legacy file contains no custom shader bodies
+- **THEN** its base wave and pixel transforms render in the preview
+- **AND** import and rendered evidence are recorded separately for the pinned survey
+
+### Requirement: Shared visual accents
+
+The common reaction sampler SHALL offer an opt-in, allocation-free visual response
+mode across the catalog. It SHALL smooth bands, adapt accent strength to recent
+levels, suppress repeated triggers according to tempo and release by elapsed time.
+
+#### Scenario: Stable playback timing
+
+- **WHEN** a host enables accents
+- **THEN** existing band, onset and bass-impact fields supply the response
+- **AND** phase, beat timing and spectrum remain unchanged
+
+#### Scenario: Reset or silence
+
+- **WHEN** playback resets or becomes silent
+- **THEN** a reset clears history and silence cannot generate new accents
+- **AND** disabled mode preserves the existing reaction output
