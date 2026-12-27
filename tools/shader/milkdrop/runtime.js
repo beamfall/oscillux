@@ -106,7 +106,7 @@ export function milkMachine(preset) {
 			!Object.hasOwn(env, key) &&
 			!/^[qt]\d+$/.test(key)
 		)
-			return (instances.get(context).scratch[key] = value);
+			return (Object.getPrototypeOf(env)[key] = value);
 		return (env[key] = value);
 	}
 	function evaluate(node, env) {
@@ -287,6 +287,7 @@ export function milkMachine(preset) {
 	function layer(spec, instance) {
 		owner = spec;
 		let table = instances.get(spec);
+		const firstLayer = !table;
 		if (!table) {
 			table = { scratch: Object.create(null), rows: [] };
 			instances.set(spec, table);
@@ -295,7 +296,17 @@ export function milkMachine(preset) {
 		const env = (table.rows[instance] ??= Object.create(table.scratch));
 		Object.assign(env, common, spec.params, { instance });
 		context = spec;
-		if (first) run(spec.init, env);
+		if (first && spec.init.length) {
+			if (firstLayer) run(spec.init, env);
+			else {
+				// Later instances initialize their own registers without
+				// rewinding the path accumulated by earlier instances.
+				const scratch = Object.create(null);
+				const initial = Object.assign(Object.create(scratch), env);
+				run(spec.init, initial);
+				Object.assign(env, initial);
+			}
+		}
 		run(spec.frame, env);
 		return env;
 	}

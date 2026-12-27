@@ -780,15 +780,19 @@ test("shape instances advance private scratch and wave points ignore frame scrat
 per_frame_1=q1=bass;offset=100;
 shapecode_0_enabled=1
 shapecode_0_num_inst=2
-shape_0_per_frame1=offset=offset+1;x=x+offset;
+shape_0_init1=offset=2;t1=instance;
+shape_0_per_frame1=offset=offset+1;x=x+offset;y=t1;
 wavecode_0_enabled=1
 wave_0_per_point1=offset=offset+q1;x=offset;`);
 	const m = milkMachine(p);
 	const [shape, wave] = p.layers;
 	for (let i = 0; i < 2; i++) {
 		m.frame(input(0, 3));
-		assert.equal(m.layer(shape, 0).x, 1.5);
-		assert.equal(m.layer(shape, 1).x, 2.5);
+		const first = m.layer(shape, 0);
+		const second = m.layer(shape, 1);
+		assert.deepEqual([first.x, second.x, first.y, second.y], [3.5, 4.5, 0, 1]);
+		m.frame(input(1, 3));
+		assert.equal(m.layer(shape, 0).x, 5.5);
 		const v = m.layer(wave, 0);
 		m.point(wave, v);
 		assert.equal(v.x, 3);
