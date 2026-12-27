@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { compile } from "./import.mjs";
 import { expandLoops } from "./loops.mjs";
-import { motionLines } from "./motion.js";
+import { motionLines, warpMesh } from "./motion.js";
+import { filterWave } from "./layer-renderer.js";
 import { milkMachine } from "./runtime.js";
 const raw = readFileSync(new URL("./corallo.milk", import.meta.url), "utf8");
 const preset = compile(raw);
@@ -469,4 +470,87 @@ test("layer range guard applies inside sequences and local memory", () => {
 	m.frame(input(0, 1));
 	const { x, y } = m.layer(p.layers[0], 0);
 	assert.deepEqual([x, y], [1e30, -5e29]);
+});
+
+test("mesh evaluates aspect-correct pixel inputs and rotates in pixel units", () => {
+	const mesh = new Float32Array(36);
+	const controls = {
+		zoom: 1,
+		zoomexp: 1,
+		cx: 0.5,
+		cy: 0.5,
+		sx: 1,
+		sy: 1,
+		dx: 0,
+		dy: 0,
+		warp: 0,
+		rot: 0,
+	};
+	const inputs = [];
+	const machine = {
+		pixel(...args) {
+			inputs.push(args);
+			return controls;
+		},
+	};
+	const state = { time: 0, warpspeed: 1, warpscale: 1 };
+	const draw = () => warpMesh(machine, state, mesh, 2, 2, 800, 400);
+	draw();
+	assert.deepEqual(inputs[1], [0.5, 0.25, 0.5, Math.PI / 2]);
+	for (let i = 0; i < mesh.length; i += 4) {
+		assert.equal(mesh[i], mesh[i + 2]);
+		assert.equal(mesh[i + 1], mesh[i + 3]);
+	}
+	controls.rot = Math.PI / 2;
+	draw();
+	assert.deepEqual([...mesh.slice(6, 8)], [0.75, 0.5]);
+	// At the center and t=0 the displacement is (+.0035,+.0035).
+	// Rotation precedes translation, and only then is Y expanded.
+	controls.warp = 1;
+	controls.dx = 0.1;
+	controls.dy = 0.2;
+	draw();
+	assert.ok(Math.abs(mesh[18] - 0.3965) < 1e-6);
+	assert.ok(Math.abs(mesh[19] - 0.107) < 1e-6);
+});
+
+test("filtered history nests blur ranges and rejects empty intersections", () => {
+	const p = compile(
+		basic +
+			"b1n=.2\nb1x=.8\nb2x=.6\nb1ed=.25\ncomp_1=shader_body {ret=GetBlur2(uv);}",
+	);
+	assert.deepEqual(p.blur, [
+		{ min: 0.2, max: 0.8, edge: 0.25 },
+		{ min: 0.2, max: 0.6, edge: 0 },
+		{ min: 0.2, max: 0.6, edge: 0 },
+	]);
+	assert.match(p.translated.comp, /sampler_blur2/);
+	assert.throws(
+		() => compile(basic + "b1x=.4\nb2n=.6"),
+		/invalid blur range 2/,
+	);
+});
+
+test("custom waveform resamples centered stereo and holds the last sample", () => {
+	const input = new Float32Array(1024),
+		output = new Float32Array(1024);
+	const wave = { sep: 0, scaling: 1, smoothing: 0 };
+	for (let i = 0; i < 512; i++) {
+		input[2 * i] = i;
+		input[2 * i + 1] = -i;
+	}
+	filterWave(input, output, 2, wave, 1);
+	assert.ok(Math.abs(output[0] - ((239 * 512) / 480) * 0.004) < 1e-6);
+	assert.ok(Math.abs(output[3] + 256 * 0.004) < 1e-6);
+	filterWave(input, output, 512, wave, 1);
+	assert.equal(output[958], output[1022]);
+	for (let i = 0; i < 512; i++) {
+		input[2 * i] = 1;
+		input[2 * i + 1] = -2;
+	}
+	filterWave(input, output, 512, { ...wave, smoothing: 0.8 }, 2);
+	for (let i = 0; i < 512; i++) {
+		assert.equal(output[i * 2], Math.fround(0.008));
+		assert.equal(output[i * 2 + 1], Math.fround(-0.016));
+	}
 });

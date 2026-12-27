@@ -95,7 +95,7 @@ function makeLayers(gl, machine, program, w, h) {
 			vertex(
 				i + 1,
 				v.x + (v.rad * 0.5 * Math.cos(a) * h) / w,
-				v.y + v.rad * 0.5 * Math.sin(a),
+				v.y - v.rad * 0.5 * Math.sin(a),
 				0.5 + (Math.cos(t) * z * h) / w,
 				0.5 + Math.sin(t) * z,
 				v.r2,
@@ -121,32 +121,35 @@ function makeLayers(gl, machine, program, w, h) {
 			paint(gl.LINE_LOOP, n, v.additive, false, v.thickoutline);
 		}
 	}
+	const filtered = new Float32Array(1024);
 	function wave(spec, v, samples) {
 		const count = Math.max(2, Math.min(512, Math.trunc(v.samples)));
-		const smooth = Math.max(0, Math.min(0.999, v.smoothing));
-		let left = 0,
-			right = 0;
+		filterWave(samples, filtered, count, v, preset.settings.wave_scale);
 		const { r, g, b, a } = v;
 		for (let i = 0; i < count; i++) {
-			const t = i / (count - 1),
-				pos = Math.round(t * 511);
-			left = smooth * left + (1 - smooth) * v.scaling * samples[2 * pos];
-			right =
-				smooth * right +
-				(1 - smooth) *
-					v.scaling *
-					samples[2 * Math.max(0, Math.min(511, pos + Math.trunc(v.sep))) + 1];
+			const t = i / (count - 1);
 			v.r = r;
 			v.g = g;
 			v.b = b;
 			v.a = a;
 			v.sample = t;
-			v.value1 = left;
-			v.value2 = right;
-			v.x = t;
-			v.y = 0.5 + left;
+			v.value1 = filtered[2 * i];
+			v.value2 = filtered[2 * i + 1];
+			v.x = 0.5 + v.value1;
+			v.y = 0.5 + v.value2;
 			machine.point(spec, v);
-			vertex(i, v.x, v.y, 0, 0, v.r, v.g, v.b, v.a);
+			// Custom wave coordinates are measured in units of the longer axis.
+			vertex(
+				i,
+				0.5 + (v.x - 0.5) * Math.max(1, h / w),
+				0.5 + (v.y - 0.5) * Math.max(1, w / h),
+				0,
+				0,
+				v.r,
+				v.g,
+				v.b,
+				v.a,
+			);
 		}
 		paint(
 			v.busedots ? gl.POINTS : gl.LINE_STRIP,
@@ -182,4 +185,33 @@ function makeLayers(gl, machine, program, w, h) {
 		gl.bindVertexArray(null);
 		gl.bindBuffer(gl.ARRAY_BUFFER, saved);
 	};
+}
+
+// The Metal reference resamples its stereo input to 480 waveform values.
+// Short waves read a centered span. A longer wave holds the final sample.
+export function filterWave(input, output, count, wave, scale) {
+	const mix = Math.sqrt(0.98 * Math.min(1, Math.max(0, wave.smoothing)));
+	const sep = Math.trunc(wave.sep);
+	const gain = wave.scaling * scale * (wave.bspectrum ? 0.15 : 0.004);
+	for (let ch = 0; ch < 2; ch++) {
+		const start = Math.max(
+			0,
+			Math.trunc((480 - count) / 2) + (ch ? 1 : -1) * Math.trunc(sep / 2),
+		);
+		for (let i = 0; i < count; i++) {
+			const pos = wave.bspectrum
+				? Math.min(511, Math.max(0, Math.trunc((i * (512 - sep)) / count)))
+				: (Math.min(479, start + i) * 512) / 480;
+			const k = Math.floor(pos);
+			const left = input[2 * k + ch];
+			const value =
+				left + (pos - k) * (input[2 * Math.min(511, k + 1) + ch] - left);
+			const j = 2 * i + ch;
+			output[j] = i ? value * (1 - mix) + output[j - 2] * mix : value;
+		}
+		// Reverse smoothing removes the phase delay from the forward pass.
+		for (let j = 2 * (count - 2) + ch; j >= 0; j -= 2)
+			output[j] = output[j] * (1 - mix) + output[j + 2] * mix;
+	}
+	for (let j = 0; j < 2 * count; j++) output[j] *= gain;
 }

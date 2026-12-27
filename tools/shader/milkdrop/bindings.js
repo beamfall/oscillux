@@ -3,11 +3,25 @@ function milkBindings(gl, program, w, h) {
 	const { warp, comp } = preset.translated;
 	if (!warp && !comp) return null;
 	const stages = [warp, comp].map((code) => (code ? program(code) : null));
-	const down = program(`uniform vec2 stepUV;
+	// Pair adjacent taps using bilinear filtering. The two kernels each
+	// sum to 36.6 across both sides of the sample.
+	const down = program(`uniform vec2 stepUV, range;
+ uniform float edge;
+ vec3 pairAt(float distanceUV) {
+   vec2 offset=distanceUV*stepUV;
+   return texture(image,uv-offset).rgb+texture(image,uv+offset).rgb;
+ }
  void main(){
- vec2 d=stepUV;
- color=.4*texture(image,uv)+.15*(texture(image,uv+d)+texture(image,uv-d)
- +texture(image,uv+vec2(d.x,-d.y))+texture(image,uv+vec2(-d.x,d.y)));
+   vec3 c;
+   if(stepUV.x>0.){
+     c=7.8*pairAt(7.6/7.8)+6.4*pairAt(2.+5.8/6.4)
+       +3.1*pairAt(4.+2.4/3.1)+pairAt(6.6);
+   }else{
+     c=14.2*pairAt(12.8/14.2)+4.1*pairAt(2.+2./4.1);
+   }
+   vec2 border=min(uv,1.-uv);
+   float mask=mix(1.,clamp(sqrt(min(border.x,border.y))*5.,0.,1.),edge);
+   color=vec4((c/36.6*range.x+range.y)*mask,1.);
  }`);
 	const levels = [];
 	const textures = Object.create(null);
@@ -33,14 +47,14 @@ function milkBindings(gl, program, w, h) {
 		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
 		return seed / 4294967296;
 	}
-	for (let i = 1; i <= 3; i++) {
-		const width = Math.max(1, w >> i),
-			height = Math.max(1, h >> i);
+	function target(width, height) {
 		const tex = gl.createTexture(),
 			fb = gl.createFramebuffer();
 		gl.bindTexture(gl.TEXTURE_2D, tex);
 		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
 		gl.framebufferTexture2D(
 			gl.FRAMEBUFFER,
@@ -51,8 +65,7 @@ function milkBindings(gl, program, w, h) {
 		);
 		if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
 			throw Error("Blur target unavailable");
-		textures["blur" + i] = tex;
-		levels.push({ fb, tex, width, height });
+		return { fb, tex, width, height };
 	}
 	function noise(name) {
 		const volume = name.startsWith("noisevol");
@@ -107,27 +120,65 @@ function milkBindings(gl, program, w, h) {
 		});
 	});
 	const values = new Float32Array(64);
-	function blur(tex, count) {
+	let depth = 0;
+	for (const { name } of maps.flat()) {
+		if (/^blur[123]$/.test(name)) depth = Math.max(depth, Number(name[4]));
+	}
+	let low = 0,
+		high = 1;
+	for (let i = 0; i < depth; i++) {
+		const width = Math.max(1, w >> (i + 1));
+		const height = Math.max(1, h >> (i + 1));
+		const { min, max, edge } = preset.blur[i];
+		const temp = target(width, Math.max(1, h >> i));
+		const level = target(width, height);
+		textures["blur" + (i + 1)] = level.tex;
+		levels.push({
+			temp,
+			level,
+			edge,
+			scale: (high - low) / (max - min),
+			bias: (low - min) / (max - min),
+		});
+		low = min;
+		high = max;
+	}
+	function reset() {
+		for (const { level } of levels) {
+			gl.bindFramebuffer(gl.FRAMEBUFFER, level.fb);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+		}
+	}
+	function filter(src, dst, dx, dy, scale, bias, edge, count) {
+		gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
+		gl.bindTexture(gl.TEXTURE_2D, src);
+		gl.viewport(0, 0, dst.width, dst.height);
+		gl.uniform2f(down.stepUV, dx, dy);
+		gl.uniform2f(down.range, scale, bias);
+		gl.uniform1f(down.edge, edge);
+		gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+	}
+	// Warp samples the preceding blur. Composite samples the refreshed
+	// history, before the new frame's shapes, waves and borders.
+	function blur(tex, fb, count) {
+		if (!levels.length) return;
 		gl.activeTexture(gl.TEXTURE0);
 		gl.useProgram(down.p);
-		let width = w,
-			height = h;
-		for (const level of levels) {
-			gl.bindFramebuffer(gl.FRAMEBUFFER, level.fb);
-			gl.bindTexture(gl.TEXTURE_2D, tex);
-			gl.viewport(0, 0, level.width, level.height);
-			gl.uniform2f(down.stepUV, 1.5 / width, 1.5 / height);
-			gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
-			({ tex, width, height } = level);
+		let width = w;
+		for (const { temp, level, scale, bias, edge } of levels) {
+			filter(tex, temp, 1 / width, 0, scale, bias, 0, count);
+			filter(temp.tex, level, 0, 1 / temp.height, 1, 0, edge, count);
+			({ tex, width } = level);
 		}
 		gl.viewport(0, 0, w, h);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
 	}
 	function draw(index, s, tex, fb, count) {
 		const p = stages[index];
 		if (!p) return false;
-		if (maps[index].some((b) => b.name.startsWith("blur"))) blur(tex, count);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
 		gl.useProgram(p.p);
+		gl.uniform1i(p.present, index);
 		const vol = (s.bass + s.mid + s.treb) / 3;
 		values.set([
 			s.time,
@@ -172,5 +223,5 @@ function milkBindings(gl, program, w, h) {
 		gl.activeTexture(gl.TEXTURE0);
 		return true;
 	}
-	return draw;
+	return { draw, blur, reset };
 }

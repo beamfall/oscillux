@@ -46,37 +46,42 @@ const constants = names
 			"#define " + name + " (uData[" + (i >> 2) + "]." + "xyzw"[i % 4] + ")",
 	)
 	.join("\n");
-const common = [
-	"cbuffer Params { float4 uData[16]; };",
-	constants,
-	...Array.from(
-		"abcdefgh",
-		(c, i) => "#define _q" + c + " (uData[" + (3 + i) + "])",
-	),
-	"#define M_PI_2 1.5707963267948966",
-	"#define M_PI 3.141592653589793",
-	"#define roam_cos cos(time*float4(.3,1.3,5,20))",
-	"#define roam_sin sin(time*float4(.3,1.3,5,20))",
-	"#define slow_roam_cos cos(time*float4(.005,.008,.013,.022))",
-	"#define slow_roam_sin sin(time*float4(.005,.008,.013,.022))",
-	"#define M_INV_PI_2 0.15915494309189535",
-	"#define texsize (uData[11])",
-	"#define aspect (uData[12])",
-	"#define rand_frame (uData[13])",
-	"#define rand_preset (uData[14])",
-	"#define hue_shader (uData[15].xyz)",
-	"float lum(float3 c){return dot(c,float3(.32,.49,.19));}",
-	"float2 GetPixelSize(){return texsize.zw;}",
-	"float3 GetPixel(float2 p){return tex2D(sampler_main,p).xyz;}",
-	...[1, 2, 3].map(
-		(n) =>
-			"float3 GetBlur" +
-			n +
-			"(float2 p){return tex2D(sampler_blur" +
-			n +
-			",p).xyz;}",
-	),
-].join("\n");
+const common = (blur) =>
+	[
+		"cbuffer Params { float4 uData[16]; };",
+		constants,
+		...Array.from(
+			"abcdefgh",
+			(c, i) => "#define _q" + c + " (uData[" + (3 + i) + "])",
+		),
+		"#define M_PI_2 1.5707963267948966",
+		"#define M_PI 3.141592653589793",
+		"#define roam_cos cos(time*float4(.3,1.3,5,20))",
+		"#define roam_sin sin(time*float4(.3,1.3,5,20))",
+		"#define slow_roam_cos cos(time*float4(.005,.008,.013,.022))",
+		"#define slow_roam_sin sin(time*float4(.005,.008,.013,.022))",
+		"#define M_INV_PI_2 0.15915494309189535",
+		"#define texsize (uData[11])",
+		"#define aspect (uData[12])",
+		"#define rand_frame (uData[13])",
+		"#define rand_preset (uData[14])",
+		"#define hue_shader (uData[15].xyz)",
+		"float lum(float3 c){return dot(c,float3(.32,.49,.19));}",
+		"float2 GetPixelSize(){return texsize.zw;}",
+		"float3 GetPixel(float2 p){return tex2D(sampler_main,p).xyz;}",
+		...[1, 2, 3].map(
+			(n) =>
+				"float3 GetBlur" +
+				n +
+				"(float2 p){return tex2D(sampler_blur" +
+				n +
+				",p).xyz" +
+				(blur
+					? "*" + (blur[n - 1].max - blur[n - 1].min) + "+" + blur[n - 1].min
+					: "") +
+				";}",
+		),
+	].join("\n");
 
 // Resolve literal branches before scanning for required textures.
 function activeLines(rows) {
@@ -103,7 +108,7 @@ function activeLines(rows) {
 	return lines;
 }
 
-export function translate(rows, stage, library, toneMap = false) {
+export function translate(rows, stage, library, toneMap = false, blur) {
 	if (!rows.length) return null;
 	const raw = activeLines(rows.sort((a, b) => a.number - b.number))
 		.join("\n")
@@ -182,7 +187,7 @@ export function translate(rows, stage, library, toneMap = false) {
 	}
 	const source = [
 		...declarations,
-		common,
+		common(blur),
 		// MilkDrop globals are writable scratch values, not HLSL uniforms.
 		parts[0]
 			.replace(/;[ \t]+(?=float[1-4]?\s+\w+\s*[,;])/g, ";\n")

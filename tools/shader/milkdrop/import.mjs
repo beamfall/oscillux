@@ -347,12 +347,12 @@ if (
 				read("sample.js") +
 				"\n" +
 				(preset.legacy
-					? read("motion.js").replace(
-							"export function motionLines",
-							"function motionLines",
-						) +
+					? read("motion.js").replaceAll("export function ", "function ") +
 						"\n" +
-						read("layer-renderer.js") +
+						read("layer-renderer.js").replace(
+							"export function filterWave",
+							"function filterWave",
+						) +
 						"\n" +
 						read("bindings.js")
 					: "") +

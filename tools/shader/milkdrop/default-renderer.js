@@ -32,10 +32,12 @@ function createPreview(canvas) {
 	gl.enableVertexAttribArray(0);
 	const vertex = `#version 300 es
  layout(location=0) in vec4 point;
+ uniform bool present;
  out vec2 uv, sampleUV;
  void main(){
    uv=point.xy;sampleUV=point.zw;
    gl_Position=vec4(uv*2.-1.,0.,1.);
+   if(present) gl_Position.y=-gl_Position.y;
    gl_PointSize=2.;
  }`;
 	function program(fragment, vs = vertex) {
@@ -72,12 +74,17 @@ function createPreview(canvas) {
 		}
 		return { p, ...uniforms };
 	}
-	const warp = program(`uniform vec2 fade;
+	const warp = program(`uniform float fade;
  void main(){
- float mask=mix(1.,smoothstep(0.,.055,length(uv-.5)),fade.y);
- color=vec4(texture(image,sampleUV).rgb*fade.x*mask,1.);
+ color=vec4(texture(image,sampleUV).rgb*fade,1.);
  }`);
 	const wave = program("uniform vec4 ink; void main(){color=ink;}");
+	const center = program(`uniform float aspect;
+ void main(){
+   vec2 d=abs(uv-.5);
+   float weight=max(0.,1.-40.*(d.x*aspect+d.y));
+   color=vec4(0.,0.,0.,weight*3./32.);
+ }`);
 	const borders = program(`uniform vec4 outerInk,innerInk;
  uniform vec2 sizes;
  void main(){
@@ -99,11 +106,15 @@ function createPreview(canvas) {
  if(filters.w>.5)c=1.-c;
  color=vec4(c,1.);
  }`);
+	// Normalized feedback preserves faint trails across repeated decay
+	// without changing the saturation behavior of additive drawing.
+	const feedbackFormat =
+		gl.getExtension("EXT_texture_norm16")?.RGBA16_EXT ?? gl.RGBA8;
 	function target() {
 		const fb = gl.createFramebuffer(),
 			tex = gl.createTexture();
 		gl.bindTexture(gl.TEXTURE_2D, tex);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, feedbackFormat, w, h);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
 		gl.framebufferTexture2D(
@@ -118,7 +129,10 @@ function createPreview(canvas) {
 		return { fb, tex };
 	}
 	const buffers = [target(), target()];
+	let hasMesh = false;
 	function reset() {
+		hasMesh = false;
+		custom?.reset();
 		machine.reset();
 		for (const b of buffers) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb);
@@ -127,45 +141,7 @@ function createPreview(canvas) {
 	}
 	const clamp = (v, min = 0, max = 1) => Math.min(max, Math.max(min, v));
 	function transform(s) {
-		const t = s.time * s.warpspeed,
-			scale = 1 / Math.max(0.01, s.warpscale);
-		for (let j = 0, i = 0; j <= ny; j++)
-			for (let k = 0; k <= nx; k++) {
-				const x = k / nx,
-					y = j / ny,
-					ax = 2 * x - 1,
-					ay = ((2 * y - 1) * h) / w;
-				const r = Math.hypot(ax, ay);
-				const v = machine.pixel(x, y, r, Math.atan2(ay, ax));
-				const z = Math.pow(
-					clamp(v.zoom, 0.01, 100),
-					Math.pow(clamp(v.zoomexp, 0.01, 10), r * 2 - 1),
-				);
-				const dx = ((x - 0.5) / z + 0.5 - v.cx) / Math.max(0.001, v.sx);
-				const dy = ((y - 0.5) / z + 0.5 - v.cy) / Math.max(0.001, v.sy);
-				const sn = Math.sin(v.rot),
-					cs = Math.cos(v.rot);
-				mesh[i++] = x;
-				mesh[i++] = y;
-				mesh[i++] =
-					v.cx +
-					cs * dx -
-					sn * dy -
-					v.dx +
-					0.0035 *
-						v.warp *
-						(Math.sin(11 * ay * scale + t) +
-							Math.cos(7 * ax * scale - t * 0.7));
-				mesh[i++] =
-					v.cy +
-					sn * dx +
-					cs * dy -
-					v.dy +
-					0.0035 *
-						v.warp *
-						(Math.cos(9 * ax * scale + t) +
-							Math.sin(13 * ay * scale + t * 0.8));
-			}
+		warpMesh(machine, s, mesh, nx, ny, w, h);
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
 		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
 	}
@@ -298,8 +274,8 @@ function createPreview(canvas) {
 			time: frame / 60,
 			frame,
 			fps: 60,
-			aspectx: w / h,
-			aspecty: 1,
+			aspectx: Math.max(1, h / w),
+			aspecty: Math.max(1, w / h),
 			bass,
 			bass_att: input?.bass_att ?? bass,
 			mid_att: test ? 1 : (input?.mid_att ?? 0),
@@ -309,38 +285,10 @@ function createPreview(canvas) {
 		});
 		const prev = buffers[frame & 1],
 			next = buffers[1 - (frame & 1)];
-		gl.bindFramebuffer(gl.FRAMEBUFFER, next.fb);
-		gl.bindTexture(gl.TEXTURE_2D, prev.tex);
-		for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
-			gl.texParameteri(
-				gl.TEXTURE_2D,
-				axis,
-				s.wrap ? gl.REPEAT : gl.CLAMP_TO_EDGE,
-			);
-		transform(s);
-		if (!custom?.(0, s, prev.tex, next.fb, indices.length)) {
-			gl.useProgram(warp.p);
-			gl.uniform2f(warp.fade, clamp(s.decay), clamp(s.darken_center));
-			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
-		}
-		gl.enable(gl.BLEND);
-		if (s.ob_size + s.ib_size > 0) {
-			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-			gl.useProgram(borders.p);
-			gl.uniform2f(borders.sizes, s.ob_size, s.ib_size);
-			gl.uniform4f(borders.outerInk, s.ob_r, s.ob_g, s.ob_b, s.ob_a);
-			gl.uniform4f(borders.innerInk, s.ib_r, s.ib_g, s.ib_b, s.ib_a);
-			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
-		}
-		drawLayers(
-			(i, ch) =>
-				test
-					? coralloSample(frame * 735 + 223 + i, ch)
-					: (input?.pcm?.[2 * i + ch] ?? 0),
-			prev.tex,
-		);
-		const count = motionLines(s, mesh, nx, ny, w, h, lines);
+		const count = hasMesh && motionLines(s, mesh, nx, ny, w, h, lines);
 		if (count) {
+			gl.bindFramebuffer(gl.FRAMEBUFFER, prev.fb);
+			gl.enable(gl.BLEND);
 			gl.useProgram(wave.p);
 			gl.uniform4f(
 				wave.ink,
@@ -353,15 +301,60 @@ function createPreview(canvas) {
 			gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 			gl.bufferSubData(gl.ARRAY_BUFFER, 0, lines, 0, count * 2);
 			gl.drawArrays(gl.LINES, 0, count);
+			gl.disable(gl.BLEND);
 		}
+		gl.bindFramebuffer(gl.FRAMEBUFFER, next.fb);
+		gl.bindTexture(gl.TEXTURE_2D, prev.tex);
+		for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+			gl.texParameteri(
+				gl.TEXTURE_2D,
+				axis,
+				s.wrap ? gl.REPEAT : gl.CLAMP_TO_EDGE,
+			);
+		transform(s);
+		hasMesh = true;
+		if (!custom?.draw(0, s, prev.tex, next.fb, indices.length)) {
+			gl.useProgram(warp.p);
+			gl.uniform1f(warp.fade, clamp(s.decay));
+			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+		}
+		custom?.blur(prev.tex, next.fb, indices.length);
+		gl.enable(gl.BLEND);
+		drawLayers(
+			(i, ch) =>
+				test
+					? coralloSample(frame * 735 + 223 + i, ch)
+					: (input?.pcm?.[2 * i + ch] ?? 0),
+			prev.tex,
+		);
 		drawWave(s, input);
+
+		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
+		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+		if (s.darken_center) {
+			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+			gl.useProgram(center.p);
+			gl.uniform1f(center.aspect, w / h);
+			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+		}
+		if (s.ob_size + s.ib_size > 0) {
+			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+			gl.useProgram(borders.p);
+			gl.uniform2f(borders.sizes, s.ob_size, s.ib_size);
+			gl.uniform4f(borders.outerInk, s.ob_r, s.ob_g, s.ob_b, s.ob_a);
+			gl.uniform4f(borders.innerInk, s.ib_r, s.ib_g, s.ib_b, s.ib_a);
+			gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+		}
 		gl.disable(gl.BLEND);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.bindTexture(gl.TEXTURE_2D, next.tex);
-		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
-		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
-		if (custom?.(1, s, next.tex, null, indices.length)) return s;
+		if (custom?.draw(1, s, next.tex, null, indices.length)) return s;
+		// Echo may address outside the image. Never inherit the wrap state
+		// from the last time this ping-pong target was sampled by warp.
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 		gl.useProgram(display.p);
+		gl.uniform1i(display.present, 1);
 		updateHue(s.time, s.shader);
 		gl.uniform4f(
 			display.echo,

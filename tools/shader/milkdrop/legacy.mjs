@@ -112,6 +112,7 @@ export function legacyProfile(
 	}
 	const library = textureLibrary(textureDirectory);
 	const settings = { ...base };
+	const limits = { b1n: 0, b2n: 0, b3n: 0, b1x: 1, b2x: 1, b3x: 1, b1ed: 0 };
 	const rows = { init: [], frame: [], pixel: [] };
 	const stages = { warp: [], comp: [] };
 
@@ -166,20 +167,18 @@ export function legacyProfile(
 			problem("invalid number");
 			continue;
 		}
+		if (Object.hasOwn(limits, key)) {
+			limits[key] = n;
+			continue;
+		}
 		if (
-			key === "b1ed" ||
 			(/^nechowrap_[xy]$/.test(key) && n === 0) ||
 			(/^nwrapmode_[xy]$/.test(key) && n === settings.wrap) ||
 			key === "frating" ||
 			(key === "bmotionvectorson" && n === 0)
 		)
 			continue;
-		if (
-			["bredbluestereo", "b1n", "b2n", "b3n", "b1ed"].includes(key) &&
-			n === 0
-		)
-			continue;
-		if (["b1x", "b2x", "b3x"].includes(key) && n === 1) continue;
+		if (key === "bredbluestereo" && n === 0) continue;
 		if (
 			[
 				"milkdrop_preset_version",
@@ -306,6 +305,18 @@ export function legacyProfile(
 			if (s.target !== "monitor") visit(s.expression, s.line);
 		}
 	}
+	// Each level stores a normalized subset of the preceding level.
+	const blur = [];
+	let low = 0,
+		high = 1;
+	for (let i = 1; i <= 3; i++) {
+		const min = Math.max(low, limits["b" + i + "n"]);
+		const max = Math.min(high, limits["b" + i + "x"]);
+		if (max - min < 0.0001) issues.push("invalid blur range " + i);
+		blur.push({ min, max, edge: i === 1 ? limits.b1ed : 0 });
+		low = min;
+		high = max;
+	}
 	if (issues.length) throw Error([...new Set(issues)].join("; "));
 	return {
 		format: "oscillux-milk/1",
@@ -315,9 +326,10 @@ export function legacyProfile(
 		layers: active,
 		zeroVariables: [...implicit],
 		textures: library.images,
+		blur,
 		translated: {
-			warp: translate(stages.warp, "warp", library),
-			comp: translate(stages.comp, "comp", library, toneMap),
+			warp: translate(stages.warp, "warp", library, false, blur),
+			comp: translate(stages.comp, "comp", library, toneMap, blur),
 		},
 		sha256,
 		settings,

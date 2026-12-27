@@ -51,3 +51,57 @@ export function motionLines(s, mesh, nx, ny, width, height, lines) {
 	}
 	return used / 2;
 }
+
+// Store top-origin texture coordinates. Only the pixel equations and the
+// rotation operate in aspect-correct space. The oscillator uses the full grid.
+export function warpMesh(machine, s, mesh, nx, ny, width, height) {
+	const ax = Math.min(1, width / height);
+	const ay = Math.min(1, height / width);
+	const t = s.time * s.warpspeed;
+	const scale = 1 / Math.max(0.01, s.warpscale);
+	const a = (11.68 + 4 * Math.cos(1.413 * t + 10)) * scale;
+	const b = (8.77 + 3 * Math.cos(1.113 * t + 7)) * scale;
+	const c = (10.54 + 3 * Math.cos(1.233 * t + 3)) * scale;
+	const d = (11.49 + 4 * Math.cos(0.933 * t + 5)) * scale;
+	for (let j = 0, i = 0; j <= ny; j++) {
+		const y = j / ny,
+			vy = 1 - 2 * y,
+			py = vy * ay;
+		for (let k = 0; k <= nx; k++) {
+			const x = k / nx,
+				vx = 2 * x - 1,
+				px = vx * ax;
+			const r = Math.hypot(px, py);
+			const v = machine.pixel(
+				0.5 + px / 2,
+				0.5 - py / 2,
+				r,
+				Math.atan2(py, px),
+			);
+			const power = Math.pow(
+				Math.min(10, Math.max(0.01, v.zoomexp)),
+				2 * r - 1,
+			);
+			const z = 0.5 / Math.pow(Math.min(100, Math.max(0.01, v.zoom)), power);
+			const amount = v.warp * 0.0035;
+			let u = (0.5 - v.cx + px * z) / (v.sx || 0.001);
+			let q = (0.5 - v.cy - py * z) / (v.sy || 0.001);
+			if (amount) {
+				u +=
+					amount *
+					(Math.sin(t * 0.333 + vx * a - vy * d) +
+						Math.cos(t * 0.753 - vx * b + vy * c));
+				q +=
+					amount *
+					(Math.cos(t * 0.375 - vx * c - vy * b) +
+						Math.sin(t * 0.825 + vx * a + vy * d));
+			}
+			const sn = Math.sin(v.rot),
+				cs = Math.cos(v.rot);
+			mesh[i++] = x;
+			mesh[i++] = y;
+			mesh[i++] = 0.5 + (v.cx - v.dx - 0.5 + cs * u - sn * q) / ax;
+			mesh[i++] = 0.5 + (v.cy - v.dy - 0.5 + sn * u + cs * q) / ay;
+		}
+	}
+}
