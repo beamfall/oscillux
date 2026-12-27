@@ -9,7 +9,20 @@ export function milkMachine(preset) {
 	if (preset.format !== "oscillux-milk/1")
 		throw Error("Unsupported MilkDrop program");
 	let state;
+	let buffer;
+	function address(value) {
+		const i = Math.trunc(value);
+		if (!Number.isFinite(i) || i < 0 || i >= 65536)
+			throw Error("gmegabuf index out of range");
+		return i;
+	}
 	const binary = {
+		"<": (a, b) => Number(a < b),
+		">": (a, b) => Number(a > b),
+		"<=": (a, b) => Number(a <= b),
+		">=": (a, b) => Number(a >= b),
+		"==": (a, b) => Number(Math.abs(a - b) < 1e-5),
+		"!=": (a, b) => Number(Math.abs(a - b) >= 1e-5),
 		"+": (a, b) => a + b,
 		"-": (a, b) => a - b,
 		"*": (a, b) => a * b,
@@ -31,7 +44,12 @@ export function milkMachine(preset) {
 		max: Math.max,
 	};
 	const unary = {
+		gmegabuf: (n) => (buffer ??= new Float64Array(65536))[address(n)],
 		int: Math.trunc,
+		floor: Math.floor,
+		ceil: Math.ceil,
+		log10: (a) => Math.log10(Math.max(1e-20, Math.abs(a))),
+		acos: (a) => Math.acos(Math.min(1, Math.max(-1, a))),
 		sqrt: (a) => Math.sqrt(Math.abs(a)),
 		sqr: (a) => a * a,
 		bnot: (a) => Number(Math.abs(a) < 1e-5),
@@ -59,10 +77,19 @@ export function milkMachine(preset) {
 	}
 	function run(program, env) {
 		for (const statement of program) {
+			if (statement.body) {
+				for (let i = 0; i < statement.count; i++) run(statement.body, env);
+				continue;
+			}
+			const index =
+				statement.index === undefined
+					? undefined
+					: address(evaluate(statement.index, env));
 			const value = evaluate(statement.expression, env);
 			if (!Number.isFinite(value))
 				throw Error("non-finite value on line " + statement.line);
-			env[statement.target] = value;
+			if (index === undefined) env[statement.target] = value;
+			else (buffer ??= new Float64Array(65536))[index] = value;
 		}
 		return env;
 	}
@@ -71,6 +98,8 @@ export function milkMachine(preset) {
 		state ??= Object.create(null);
 		Object.assign(state, preset.settings, inputs);
 		if (preset.legacy) {
+			state.meshx = 48;
+			state.meshy = 36;
 			state.fps = inputs.fps ?? 60;
 			state.frame = inputs.frame ?? Math.round(inputs.time * state.fps);
 			state.mid = inputs.mid ?? inputs.mid_att;
@@ -119,10 +148,16 @@ export function milkMachine(preset) {
 		local.y = y;
 		local.rad = rad;
 		local.ang = ang;
-		return run(preset.programs.pixel, local);
+		const saved = seed;
+		seed = pixelSeed;
+		run(preset.programs.pixel, local);
+		pixelSeed = seed;
+		seed = saved;
+		return local;
 	}
 	const instances = new Map();
-	let layerSeed = 71;
+	let layerSeed = 71,
+		pixelSeed = 73;
 	function layer(spec, instance) {
 		let table = instances.get(spec);
 		if (!table) {
@@ -156,6 +191,8 @@ export function milkMachine(preset) {
 		wave,
 		reset() {
 			instances.clear();
+			buffer = undefined;
+			pixelSeed = 73;
 			layerSeed = 71;
 			state = undefined;
 			seed = 66;

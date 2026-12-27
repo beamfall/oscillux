@@ -41,7 +41,7 @@ for (const key of "fVideoEchoAlpha nVideoEchoOrientation nWaveMode bAdditiveWave
 ))
 	defaults[key] = 0;
 
-export function compile(source) {
+export function compile(source, textureDirectory, zeroVariables = false) {
 	if (source.length > 262144) throw Error("preset exceeds 256 KiB");
 	const lines = source.toString().split(/\r\n?|\n/);
 	const sha256 = createHash("sha256").update(source).digest("hex");
@@ -56,10 +56,17 @@ export function compile(source) {
 	});
 	if (
 		mixed ||
+		lines.some(
+			(l) =>
+				/^\s*(warp|comp)_\d+\s*=/.test(l) &&
+				/\bsampler_(?!(?:[fp][cw]_)?(?:main|blur[123]|noise_(?:[lmh]q|lq_lite)|noisevol_[lh]q)\b)/.test(
+					l.split("//")[0],
+				),
+		) ||
 		!lines.some((l) => /^\s*warp_\d+\s*=/i.test(l)) ||
 		!lines.some((l) => /^\s*comp_\d+\s*=/i.test(l))
 	)
-		return legacyProfile(lines, sha256);
+		return legacyProfile(lines, sha256, textureDirectory, zeroVariables);
 	const disabled = new Set();
 	for (const l of lines) {
 		const m =
@@ -267,10 +274,19 @@ if (
 	process.argv[1] &&
 	resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-	const [file, out] = process.argv.slice(2);
+	const args = process.argv.slice(2);
+	const zeroVariables = args.at(-1) === "--zero-variables";
+	if (zeroVariables) args.pop();
+	const [file, out, textureDirectory] = args;
 	if (!file || !out)
-		throw Error("usage: node import.mjs INPUT.milk NEW_DIRECTORY");
-	const preset = compile(readFileSync(file));
+		throw Error(
+			"usage: node import.mjs INPUT.milk NEW_DIRECTORY [TEXTURE_DIRECTORY] [--zero-variables]",
+		);
+	const preset = compile(readFileSync(file), textureDirectory, zeroVariables);
+	if (preset.zeroVariables?.length)
+		console.warn(
+			"Zero-initialized variables: " + preset.zeroVariables.join(", "),
+		);
 	const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 	const title =
 		preset.sha256 ===

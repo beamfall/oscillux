@@ -4,6 +4,7 @@ import { equations } from "./equations.mjs";
 // Keys are case insensitive in older presets. Map player settings to the
 // equation names so each frame starts from the file's initial values.
 import { layers } from "./layers.mjs";
+import { textureLibrary } from "./textures.mjs";
 import { translate } from "./translate.mjs";
 const aliases = {
 	fgammaadj: "gamma",
@@ -75,7 +76,8 @@ Object.assign(base, {
 const controls = new Set(
 	"zoom rot cx cy dx dy sx sy warp zoomexp x y rad ang".split(" "),
 );
-export function legacyProfile(lines, sha256) {
+export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
+	const library = textureLibrary(textureDirectory);
 	const settings = { ...base };
 	const rows = { init: [], frame: [], pixel: [] };
 	const stages = { warp: [], comp: [] };
@@ -178,16 +180,33 @@ export function legacyProfile(lines, sha256) {
 	)
 		issues.push("unsupported wave mode");
 	const programs = {};
+	let loopBudget = 32768;
 	for (const [stage, group] of Object.entries(rows)) {
 		const joined = [];
 		for (const row of group.sort((a, b) => a.index - b.index)) {
 			const prev = joined.at(-1);
-			if (prev && /[,+*/%=(\-]$/.test(prev.value))
+			if (prev && /\w_$/.test(prev.value) && /^\w+\s*[-+*/%]/.test(row.value))
+				prev.value += row.value;
+			else if (
+				prev &&
+				(/[,+*/%=(\-]$/.test(prev.value) ||
+					(/^loop\s*\(/.test(prev.value) && !/;\s*\)\s*;?$/.test(prev.value)))
+			)
 				prev.value += " " + row.value;
 			else joined.push(row);
 		}
 		programs[stage] = joined.flatMap(({ value, line }) => {
 			try {
+				// Accept standalone literal loops only. No nesting or data-dependent work.
+				const loop = /^loop\s*\(\s*(\d+)\s*,(.*);\s*\)\s*;?$/.exec(value);
+				if (stage !== "pixel" && loop) {
+					const count = Number(loop[1]);
+					const body = equations(loop[2], line, false, true);
+					loopBudget -= count * body.length;
+					if (!body.length || count > 2048 || loopBudget < 0)
+						throw Error("line " + line + ": loop budget exceeded");
+					return [{ line, count, body }];
+				}
 				return equations(value, line, stage === "pixel", true);
 			} catch (err) {
 				issues.push(err.message);
@@ -195,6 +214,7 @@ export function legacyProfile(lines, sha256) {
 			}
 		});
 	}
+	const implicit = new Set();
 	const known = new Set([
 		...Object.keys(settings),
 		"bass",
@@ -208,10 +228,13 @@ export function legacyProfile(lines, sha256) {
 		"fps",
 		"aspectx",
 		"aspecty",
+		"meshx",
+		"meshy",
 	]);
 	for (const stage of ["init", "frame", "pixel"]) {
+		const statements = programs[stage].flatMap((s) => s.body ?? [s]);
 		if (stage === "pixel") for (const k of controls) known.add(k);
-		for (const s of programs[stage]) {
+		for (const s of statements) {
 			if (
 				s.target === "mv_a" ||
 				(stage === "pixel" &&
@@ -227,11 +250,14 @@ export function legacyProfile(lines, sha256) {
 				typeof node === "string" &&
 				!known.has(node) &&
 				!/^q([1-9]|[12]\d|3[0-2])$/.test(node)
-			)
-				issues.push("line " + line + ": unknown input " + node);
+			) {
+				if (zeroVariables) implicit.add(node);
+				else issues.push("line " + line + ": unknown input " + node);
+			}
 		}
-		for (const s of programs[stage]) {
+		for (const s of statements) {
 			// Monitor is the editor's optional debug display, not a required host input.
+			if (s.index !== undefined) visit(s.index, s.line);
 			if (s.target !== "monitor") visit(s.expression, s.line);
 		}
 	}
@@ -240,9 +266,11 @@ export function legacyProfile(lines, sha256) {
 		format: "oscillux-milk/1",
 		legacy: true,
 		layers: active,
+		zeroVariables: [...implicit],
+		textures: library.images,
 		translated: {
-			warp: translate(stages.warp, "warp"),
-			comp: translate(stages.comp, "comp"),
+			warp: translate(stages.warp, "warp", library),
+			comp: translate(stages.comp, "comp", library),
 		},
 		sha256,
 		settings,

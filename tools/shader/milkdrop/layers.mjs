@@ -113,7 +113,7 @@ export function layers(lines, issues) {
 			}
 			layer[stage] = joined.flatMap(({ value, line }) => {
 				try {
-					return equations(value, line);
+					return equations(value, line, false, true);
 				} catch (e) {
 					issues.push(e.message);
 					return [];

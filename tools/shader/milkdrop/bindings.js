@@ -10,7 +10,24 @@ function milkBindings(gl, program, w, h) {
  +texture(image,uv+vec2(d.x,-d.y))+texture(image,uv+vec2(-d.x,d.y)));
  }`);
 	const levels = [];
-	const textures = {};
+	const textures = Object.create(null);
+	for (const [name, image] of Object.entries(preset.textures ?? {})) {
+		const pixels = Uint8Array.from(atob(image.rgba), (c) => c.charCodeAt(0));
+		const tex = gl.createTexture();
+		gl.bindTexture(gl.TEXTURE_2D, tex);
+		gl.texImage2D(
+			gl.TEXTURE_2D,
+			0,
+			gl.RGBA,
+			image.width,
+			image.height,
+			0,
+			gl.RGBA,
+			gl.UNSIGNED_BYTE,
+			pixels,
+		);
+		textures[name] = tex;
+	}
 	let seed = 66;
 	function random() {
 		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -145,7 +162,7 @@ function milkBindings(gl, program, w, h) {
 			gl.activeTexture(gl.TEXTURE0 + i);
 			gl.bindSampler(i, sampler);
 			gl.bindTexture(
-				name.startsWith("noisevol") ? gl.TEXTURE_3D : gl.TEXTURE_2D,
+				/^noisevol_[lh]q$/.test(name) ? gl.TEXTURE_3D : gl.TEXTURE_2D,
 				name === "main" ? tex : textures[name],
 			);
 			gl.uniform1i(p[key], i);

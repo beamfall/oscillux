@@ -48,6 +48,17 @@ const constants = names
 const common = [
 	"cbuffer Params { float4 uData[16]; };",
 	constants,
+	...Array.from(
+		"abcdefgh",
+		(c, i) => "#define _q" + c + " (uData[" + (3 + i) + "])",
+	),
+	"#define M_PI_2 1.5707963267948966",
+	"#define M_PI 3.141592653589793",
+	"#define roam_cos cos(time*float4(.3,1.3,5,20))",
+	"#define roam_sin sin(time*float4(.3,1.3,5,20))",
+	"#define slow_roam_cos cos(time*float4(.005,.008,.013,.022))",
+	"#define slow_roam_sin sin(time*float4(.005,.008,.013,.022))",
+	"#define M_INV_PI_2 0.15915494309189535",
 	"#define texsize (uData[11])",
 	"#define aspect (uData[12])",
 	"#define rand_frame (uData[13])",
@@ -66,17 +77,27 @@ const common = [
 	),
 ].join("\n");
 
-export function translate(rows, stage) {
+export function translate(rows, stage, library) {
 	if (!rows.length) return null;
 	const code = rows
 		.sort((a, b) => a.number - b.number)
 		.map((r) => r.text)
 		.join("\n")
 		.replace(/\btex2d\b/gi, "tex2D")
-		.replace(/\btex3d\b/gi, "tex3D");
-	if (/#|\\|\b(?:for|while|do|discard|asm|register|RWTexture\w*)\b/.test(code))
+		.replace(/\btex3d\b/gi, "tex3D")
+		// HLSL's unary minus needs an explicit numeric cast on a comparison.
+		.replace(/-\s*\((lum\(\w+\)\s*[<>]\s*sin\([^()]*\))\)/g, "-float($1)");
+	// Permit only literal conditional directives.
+	const checked = code.replace(
+		/^[ \t]*#(?:if[ \t]+[01]|else|endif)[ \t]*$/gm,
+		"",
+	);
+	if (
+		/#|\\|\b(?:for|while|do|discard|asm|register|RWTexture\w*)\b/.test(checked)
+	)
 		throw Error(stage + ": unsupported shader directive or control flow");
 	const parts = code
+		.replace(/\bfloat4\s+texsize_\w+\s*;/g, "")
 		.replace(/\bsampler(?:2D|3D)?\s+sampler_\w+\s*;/g, "")
 		.split(/\bshader_body\b/);
 	if (
@@ -88,14 +109,29 @@ export function translate(rows, stage) {
 	const bindings = new Set(["main", "blur1", "blur2", "blur3"]);
 	for (const m of code.matchAll(/\bsampler_(\w+)/g)) bindings.add(m[1]);
 	const declarations = [];
+	const sized = new Set();
 	for (const name of bindings) {
 		const source = name.replace(/^[fp][cw]_/, "");
 		if (
 			!/^(main|blur[123]|noise_(lq|mq|hq|lq_lite)|noisevol_[lh]q)$/.test(source)
-		)
-			throw Error(stage + ": missing texture " + name);
+		) {
+			const image = library?.resolve(source);
+			if (!image) throw Error(stage + ": missing texture " + name);
+			const { width: w, height: h } = image;
+			for (const alias of [source, name]) {
+				if (sized.has(alias)) continue;
+				sized.add(alias);
+				declarations.push(
+					"static const float4 texsize_" +
+						alias +
+						"=float4(" +
+						[w, h, 1 / w, 1 / h].join(",") +
+						");",
+				);
+			}
+		}
 		declarations.push(
-			(source.startsWith("noisevol") ? "sampler3D" : "sampler2D") +
+			(/^noisevol_[lh]q$/.test(source) ? "sampler3D" : "sampler2D") +
 				" sampler_" +
 				name +
 				";",
@@ -125,12 +161,37 @@ export function translate(rows, stage) {
 	const source = [
 		...declarations,
 		common,
-		parts[0],
+		// MilkDrop globals are writable scratch values, not HLSL uniforms.
+		parts[0].replace(
+			/^(\s*)(float[1-4]?\s+\w+(?:\s*,\s*\w+)*\s*;)/gm,
+			"$1static $2",
+		),
 		"float4 main(float2 original:TEXCOORD0,float2 mapped:TEXCOORD1):SV_Target {",
 		"float2 uv_orig=original;float2 uv=" +
 			(stage === "warp" ? "mapped" : "original") +
 			";",
 		"float2 centered=(original-.5)*aspect.xy; float rad=length(centered)*2; float ang=atan2(centered.y,centered.x);",
+		// Shader writes to q registers are private to the current fragment.
+		...names
+			.filter(
+				(n) =>
+					/^q/.test(n) &&
+					new RegExp("\\b" + n + "\\s*[-+*/]?=(?!=)").test(parts[1]),
+			)
+			.map(
+				(n) =>
+					"float local_" +
+					n +
+					"=" +
+					n +
+					";\n#undef " +
+					n +
+					"\n#define " +
+					n +
+					" local_" +
+					n +
+					"\n",
+			),
 		"float3 ret=0;",
 		parts[1].trim().slice(1, -1),
 		"return float4(ret,1.0); }",

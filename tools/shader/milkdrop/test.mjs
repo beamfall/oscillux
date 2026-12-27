@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { compile } from "./import.mjs";
 import { milkMachine } from "./runtime.js";
 const raw = readFileSync(new URL("./corallo.milk", import.meta.url), "utf8");
@@ -171,4 +173,69 @@ test("external textures and unsupported control flow fail before compilation", (
 		() => compile(src.replace("ret=", "while(true)ret=")),
 		/control flow/,
 	);
+});
+
+test("external sampler embeds real pixels and honors size and filtering prefix", () => {
+	const dir = mkdtempSync(join(tmpdir(), "osc-texture-"));
+	try {
+		const path = join(dir, "Tile.png");
+		writeFileSync(
+			path,
+			Buffer.from(
+				"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+				"base64",
+			),
+		);
+		const src =
+			"[preset00]\nwarp_1=shader_body { ret=tex2D(sampler_pc_tile,uv*texsize_tile.zw).xyz; }\ncomp_1=shader_body {ret=GetPixel(uv);}";
+		const p = compile(src, dir);
+		assert.deepEqual(p.textures.tile, {
+			width: 1,
+			height: 1,
+			rgba: "AAAA/w==",
+		});
+		assert.match(p.translated.warp, /sampler_pc_tile/);
+		writeFileSync(join(dir, "tile.jpg"), "");
+		assert.throws(() => compile(src, dir), /ambiguous texture/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+test("bounded loops share memory with layers and reset cleanly", () => {
+	const src = `[preset00]
+shapecode_0_enabled=1
+shape_0_per_frame1=x=gmegabuf(2);
+per_frame_1=i=0;old=gmegabuf(2);
+per_frame_2=loop(3,
+per_frame_3=gmegabuf(i)=floor(2.4)+log10(100)+(i>=2);
+per_frame_4=i+=1;);
+per_pixel_1=dx=rand(10000)+meshx+meshy;`;
+	const m = milkMachine(compile(src));
+	const shape = compile(src).layers[0];
+	assert.equal(m.frame(input(0, 1)).old, 0);
+	assert.equal(m.layer(shape, 0).x, 5);
+	const x = m.pixel(0, 0, 0, 0).dx;
+	assert.ok(x >= 84);
+	assert.equal(m.frame(input(1, 1)).old, 5);
+	m.reset();
+	assert.equal(m.frame(input(0, 1)).old, 0);
+	assert.equal(m.pixel(0, 0, 0, 0).dx, x);
+	assert.throws(
+		() => compile(src.replace("loop(3", "loop(2049")),
+		/loop budget/,
+	);
+	assert.throws(
+		() =>
+			milkMachine(compile(src.replace("gmegabuf(i)", "gmegabuf(65536)"))).frame(
+				input(0, 1),
+			),
+		/out of range/,
+	);
+});
+test("implicit zero variables need explicit opt-in", () => {
+	const src = "[preset00]\nper_frame_1=q1=undeclared+2;";
+	assert.throws(() => compile(src), /unknown input/);
+	const p = compile(src, undefined, true);
+	assert.deepEqual(p.zeroVariables, ["undeclared"]);
+	assert.equal(milkMachine(p).frame(input(0, 1)).q1, 2);
 });
