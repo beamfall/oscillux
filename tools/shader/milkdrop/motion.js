@@ -52,6 +52,10 @@ export function motionLines(s, mesh, nx, ny, width, height, lines) {
 	return used / 2;
 }
 
+function stretch(value) {
+	return value < 0 ? Math.min(-0.001, value) : Math.max(0.001, value);
+}
+
 // Store top-origin texture coordinates. Only the pixel equations and the
 // rotation operate in aspect-correct space. The oscillator uses the full grid.
 export function warpMesh(machine, s, mesh, nx, ny, width, height) {
@@ -84,8 +88,8 @@ export function warpMesh(machine, s, mesh, nx, ny, width, height) {
 			);
 			const z = 0.5 / Math.pow(Math.min(100, Math.max(0.01, v.zoom)), power);
 			const amount = v.warp * 0.0035;
-			let u = (0.5 - v.cx + px * z) / (v.sx || 0.001);
-			let q = (0.5 - v.cy - py * z) / (v.sy || 0.001);
+			let u = (0.5 - v.cx + px * z) / stretch(v.sx);
+			let q = (0.5 - v.cy - py * z) / stretch(v.sy);
 			if (amount) {
 				u +=
 					amount *

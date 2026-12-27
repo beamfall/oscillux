@@ -53,6 +53,9 @@ export function compile(
 	// The original lightweight shader translator remains available for straight-line
 	// feedback programs. The mesh renderer owns mixed and multi-layer presets.
 	const mixed = lines.some((line) => {
+		const limit = /^\s*(b[123][nx]|b1ed)\s*=\s*([^/]+)/i.exec(line);
+		if (limit && Number(limit[2]) !== (/x$/i.test(limit[1]) ? 1 : 0))
+			return true;
 		const match =
 			/^\s*(shapecode_\d+_enabled|fwavealpha|mv_a|fshader|fvideoechoalpha|wavecode_\d+_bspectrum)\s*=\s*([^/]+)/i.exec(
 				line,

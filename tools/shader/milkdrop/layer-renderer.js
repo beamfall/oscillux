@@ -122,9 +122,9 @@ function makeLayers(gl, machine, program, w, h) {
 		}
 	}
 	const filtered = new Float32Array(1024);
-	function wave(spec, v, samples) {
+	function wave(spec, v, samples, scale) {
 		const count = Math.max(2, Math.min(512, Math.trunc(v.samples)));
-		filterWave(samples, filtered, count, v, preset.settings.wave_scale);
+		filterWave(samples, filtered, count, v, scale);
 		const { r, g, b, a } = v;
 		for (let i = 0; i < count; i++) {
 			const t = i / (count - 1);
@@ -160,7 +160,7 @@ function makeLayers(gl, machine, program, w, h) {
 		);
 	}
 	const samples = new Float32Array(1024);
-	return (sample, feedback) => {
+	return (sample, feedback, scale) => {
 		const saved = meshBuffer;
 		gl.bindVertexArray(vao);
 		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -179,6 +179,7 @@ function makeLayers(gl, machine, program, w, h) {
 					spec,
 					v,
 					v.bspectrum ? (spectrum ??= milkSpectrum(samples)) : samples,
+					scale,
 				);
 			}
 		}

@@ -554,3 +554,35 @@ test("custom waveform resamples centered stereo and holds the last sample", () =
 		assert.equal(output[i * 2 + 1], Math.fround(-0.016));
 	}
 });
+
+test("near-zero signed stretch keeps mesh coordinates finite", () => {
+	const mesh = new Float32Array(16);
+	const p = {
+		sx: -1e-40,
+		sy: 1e-40,
+		zoom: 1,
+		zoomexp: 1,
+		cx: 0.5,
+		cy: 0.5,
+		dx: 0,
+		dy: 0,
+		rot: 0,
+		warp: 0,
+	};
+	warpMesh(
+		{ pixel: () => p },
+		{ time: 0, warpspeed: 1, warpscale: 1 },
+		mesh,
+		1,
+		1,
+		800,
+		400,
+	);
+	assert.ok(mesh.every(Number.isFinite));
+	assert.ok(mesh[2] > 0.5 && mesh[3] < 0.5);
+});
+test("non-default blur forces the mesh renderer even with two shader stages", () => {
+	const p = compile(raw.replace("b1n=0.000000", "b1n=0.1"));
+	assert.equal(p.legacy, true);
+	assert.equal(p.blur[0].min, 0.1);
+});

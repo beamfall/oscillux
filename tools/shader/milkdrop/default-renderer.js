@@ -326,6 +326,7 @@ function createPreview(canvas) {
 					? coralloSample(frame * 735 + 223 + i, ch)
 					: (input?.pcm?.[2 * i + ch] ?? 0),
 			prev.tex,
+			s.wave_scale,
 		);
 		drawWave(s, input);
 
