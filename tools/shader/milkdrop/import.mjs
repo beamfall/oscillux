@@ -54,7 +54,11 @@ export function compile(source) {
 			);
 		return match && Number(match[2]) > 0;
 	});
-	if (mixed || !lines.some((l) => /^\s*(warp|comp)_\d+\s*=/i.test(l)))
+	if (
+		mixed ||
+		!lines.some((l) => /^\s*warp_\d+\s*=/i.test(l)) ||
+		!lines.some((l) => /^\s*comp_\d+\s*=/i.test(l))
+	)
 		return legacyProfile(lines, sha256);
 	const disabled = new Set();
 	for (const l of lines) {

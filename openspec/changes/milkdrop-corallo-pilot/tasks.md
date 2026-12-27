@@ -10,7 +10,7 @@
 
 ## Implementation
 
-- [ ] Add custom layers, spectrum and shader translation. Compare the same 99 files by pack.
+- [x] Add custom layers, spectrum and shader translation. Compare the same 99 files by pack.
 
 - [x] Extend version and expression support and the built-in renderer.
 - [x] Expose and verify optional shared visual accents.

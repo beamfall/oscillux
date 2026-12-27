@@ -116,7 +116,8 @@ function milkBindings(gl, program, w, h) {
 			s.time,
 			s.fps,
 			s.frame,
-			0,
+			// The preview spans a nominal 20 seconds, then holds the final progress.
+			Math.min(1, s.time / 20),
 			s.bass,
 			s.mid,
 			s.treb,
