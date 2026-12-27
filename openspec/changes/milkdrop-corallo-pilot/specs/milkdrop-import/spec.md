@@ -230,3 +230,8 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 #### Scenario: Sequential frame timing
 - **WHEN** the mesh preview plays consecutive frames at 60 Hz
 - **THEN** its clock advances by the reference single-precision step and returns to zero on replay
+
+#### Scenario: Imported image orientation
+- **WHEN** the offline preview uploads a decoded external image
+- **THEN** it reverses the row order to match the Metal image loader
+- **AND** the stored RGBA bytes, generated noise and feedback keep their original order

@@ -41,10 +41,11 @@
 - [ ] Verify custom wave sampling, bounds and reset on the matched previews.
 - [ ] Measure random stream isolation and waveform geometry on the same 99 presets.
 - [ ] Compare deterministic shader noise, blur targets and reset against the same 99 captures, with separate Cream results.
-- [ ] Compare successive feedback, mesh and register snapshots for Cream #68, #50, #76 and #85, then verify the frozen 99 and replay.
-- [ ] Trace custom layer order, instance scratch, colour packing and wave spacing against the feedback captures.
-- [ ] Verify stereo spectrum weighting and precision in the offline mesh preview.
-- [ ] Check independent frame and custom layer accumulators across reset.
-- [ ] Check the mesh clock against the reference timestamps and repeat the 99 reset checks.
+- [x] Compare successive feedback, mesh and register snapshots for Cream #68, #50, #76 and #85, then verify the frozen 99 and replay.
+- [x] Trace custom layer order, instance scratch, colour packing and wave spacing against the feedback captures.
+- [x] Verify stereo spectrum weighting and precision in the offline mesh preview.
+- [x] Check independent frame and custom layer accumulators across reset.
+- [x] Check the mesh clock against the reference timestamps and repeat the 99 reset checks.
 - [x] Measure subpixel warp error before and after rounding grid positions.
 - [x] Compare early dot coverage and accumulated error for the spectrum waves.
+- [ ] Verify external image orientation for Cream #68, #70 and #80 and check all 99 replays.
