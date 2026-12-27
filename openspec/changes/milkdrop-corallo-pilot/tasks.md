@@ -31,3 +31,5 @@
 - [ ] Verify external samplers and extended equations against the same 99 hashes.
 
 - [ ] Check motion geometry, dynamic controls, reset and the pinned corpus.
+
+- [ ] Validate bounded shader iteration and legacy hue output on the pinned corpus.

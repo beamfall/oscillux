@@ -93,3 +93,19 @@ The mesh renderer SHALL draw a bounded grid of alpha-blended motion vectors into
 - **THEN** the preview applies the change for that frame
 - **AND** zero opacity or empty grids produce no vector marks
 - **AND** replay after reset reproduces the same frame
+
+### Requirement: Legacy hue and bounded shader loops
+
+The offline preview SHALL support constant-trip shader loops and the legacy fShader amount.
+
+#### Scenario: Bounded shader flow
+
+- **WHEN** a supported for or while loop advances a counter to a constant limit
+- **THEN** the translator preserves the iterations within a fixed work budget
+- **AND** unsupported loops fail import
+
+#### Scenario: Legacy hue
+
+- **WHEN** the default composite has a positive fShader setting
+- **THEN** animated corner colours tint the output with the requested strength
+- **AND** zero strength leaves the image unchanged and reset reproduces the tint
