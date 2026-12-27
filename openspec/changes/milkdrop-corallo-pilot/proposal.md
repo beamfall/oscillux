@@ -13,6 +13,8 @@ Beamfall clients that host Oscillux as its acceptance target.
 
 ## What changes
 
+- Translate custom shader stages offline and render supported custom polygons, audio waves, spectrum and sampler inputs.
+
 - Extend version handling, scalar equations and default feedback/wave rendering. Measure the same 99 files at each revision.
 - Offer optional accent shaping at the common reaction sampler so all visuals can use it through existing uniforms.
 

@@ -50,3 +50,20 @@ levels, suppress repeated triggers according to tempo and release by elapsed tim
 - **WHEN** playback resets or becomes silent
 - **THEN** a reset clears history and silence cannot generate new accents
 - **AND** disabled mode preserves the existing reaction output
+
+### Requirement: Custom layers and shader translation
+
+The offline compiler SHALL support bounded custom polygons, waveform and spectrum
+programs, and translate supported warp and composite stages with explicit texture
+bindings. An unresolved external texture SHALL fail import.
+
+#### Scenario: Layer evaluation
+
+- **WHEN** a supported custom wave or shape is active
+- **THEN** initialization, frame and point or instance equations control the drawn layer
+- **AND** reset restores its starting state
+
+#### Scenario: Corpus comparison
+
+- **WHEN** the pinned 99 files run
+- **THEN** report import, render and reset results separately for each pack, including Cream of the Crop
