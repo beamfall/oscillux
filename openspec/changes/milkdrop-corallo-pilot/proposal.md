@@ -49,3 +49,7 @@ Extend OSC-0066 offline previews with motion vectors driven by the feedback mesh
 Add bounded shader iteration and the legacy fShader hue effect to OSC-0066 previews.
 
 Diagnose remaining OSC-0066 presets with bounded equation memory, shader compatibility and explicit recovery for malformed inputs.
+
+## Matched feedback experiment (OSC-0066)
+
+Use the pinned MilkDrop 2020 Metal captures to evaluate feedback geometry and pass ordering in the offline mesh preview. Keep analysis input, preset hashes, options and capture times fixed. Check additional collections separately without distributing their files.

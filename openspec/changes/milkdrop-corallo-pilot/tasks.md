@@ -35,3 +35,5 @@
 - [ ] Validate bounded shader iteration and legacy hue output on the pinned corpus.
 
 - [ ] Check all nine outstanding cases separately and rerun the 99 original hashes.
+
+- [ ] Verify mesh coordinates, reset and feedback against the frozen 99. Report additional collection coverage separately.

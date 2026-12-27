@@ -123,3 +123,14 @@ Preview generation SHALL bound equation execution and report lossy compatibility
 
 - **WHEN** malformed rows, precision conversion or runaway arithmetic require approximation
 - **THEN** the preview reports the assumption and preserves the original source for comparison
+
+### Requirement: Matched feedback geometry
+The offline mesh preview SHALL evaluate pixel controls in aspect-correct coordinates, apply zoom and stretch before animated displacement, rotate and translate before undoing aspect correction, and keep display effects out of feedback. Motion vectors SHALL use the prior mesh. Reset SHALL discard prior feedback history.
+
+#### Scenario: Non-square feedback
+- **WHEN** a landscape preview uses identity controls followed by a quarter turn
+- **THEN** identity preserves source positions and the turn preserves distances in pixels
+
+#### Scenario: Paired evaluation
+- **WHEN** comparing with the frozen OSC-0066 reference
+- **THEN** report individual improvements and regressions on identical inputs and exclude failed captures from matches
