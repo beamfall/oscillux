@@ -62,3 +62,4 @@
 - [x] Check signed vector intermediates, verify the layer arithmetic baseline, and confirm both complete sequences against the reference.
 - [ ] Compare default waveform and motion vector geometry with Metal, check #10, #73 and #76 across 120 frames each and replay all 99 presets.
 - [ ] Verify integer remainder grouping on fractional mesh coordinates and compare the resulting warp against the pinned renderer.
+- [ ] Independently verify the math cases and compare all mesh coordinates and frame registers on the stereo fixture.

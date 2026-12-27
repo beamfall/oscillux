@@ -325,3 +325,8 @@ The mesh preview SHALL preserve the reference coordinate precision and packed co
 #### Scenario: Remainder inside a scaled coordinate
 - **WHEN** an equation contains an unparenthesized product followed by a remainder
 - **THEN** the remainder binds before multiplication and explicit parentheses still override that order
+
+#### Scenario: Dynamic zoom or rotation lies near a rounding boundary
+- **WHEN** a legacy equation computes a zoom base or the mesh rotates a displaced coordinate
+- **THEN** curated single-precision cosine, sine and power inputs round as in the reference math library
+- **AND** identical numeric operands produce identical results independently of preset, position, audio or frame

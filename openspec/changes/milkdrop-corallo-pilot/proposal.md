@@ -67,3 +67,5 @@ Match the preview interpreter's random values and isolation to the pinned Metal 
 Preserve the pinned renderer's stroke coordinates and colors as they enter the feedback buffer. Small changes in edge coverage can spread across the display when a preset repeatedly samples earlier frames.
 
 Match integer remainder precedence in the reference equation parser so coordinate tests select the intended region of the warp mesh.
+
+Apply the existing single-precision rounding policy to the outer zoom power, rotation and cosine inputs. Generate cases from independent mathematical operands and Darwin library results. Keep normalized layer geometry separate from the default stereo waveform.
