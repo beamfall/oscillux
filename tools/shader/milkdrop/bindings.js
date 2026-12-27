@@ -1,4 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// Metal flips file images on load. Reverse only these rows so generated
+// noise and feedback never inherit a WebGL pixel-store flag.
+export function externalPixels({ width, height, rgba }) {
+	const bytes = atob(rgba);
+	const out = new Uint8Array(bytes.length);
+	const stride = width * 4;
+	for (let row = 0; row < height; row++) {
+		const from = (height - 1 - row) * stride;
+		for (let i = 0; i < stride; i++)
+			out[row * stride + i] = bytes.charCodeAt(from + i);
+	}
+	return out;
+}
+
 function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 	const { warp, comp } = preset.translated;
 	if (!warp && !comp) return null;
@@ -42,12 +56,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		textures[name] = tex;
 	}
 	for (const [name, image] of Object.entries(preset.textures ?? {}))
-		upload(
-			name,
-			image.width,
-			image.height,
-			Uint8Array.from(atob(image.rgba), (c) => c.charCodeAt(0)),
-		);
+		upload(name, image.width, image.height, externalPixels(image));
 	function target(width, height) {
 		const tex = gl.createTexture(),
 			fb = gl.createFramebuffer();

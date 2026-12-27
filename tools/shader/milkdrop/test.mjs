@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
+import { externalPixels } from "./bindings.js";
 import { strokeMesh } from "./strokes.js";
 import { translate } from "./translate.mjs";
 import { milkNoise, milkShaderRandom } from "./noise.js";
@@ -833,4 +834,13 @@ test("custom colours use low bytes after single-precision scaling", () => {
 	assert.equal(layerChannel(1), 1);
 	assert.equal(layerChannel(1.5), 126 / 255);
 	assert.equal(layerChannel(-1), 0);
+});
+
+test("external image upload reverses rows without changing pixel or channel order", () => {
+	const top = [1, 2, 3, 4, 5, 6, 7, 8],
+		bottom = [9, 10, 11, 12, 13, 14, 15, 16];
+	const rgba = Buffer.from([...top, ...bottom]).toString("base64");
+	const image = { width: 2, height: 2, rgba };
+	assert.deepEqual([...externalPixels(image)], [...bottom, ...top]);
+	assert.equal(image.rgba, rgba);
 });
