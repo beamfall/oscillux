@@ -331,6 +331,12 @@ test("counted shader loops expand with block scope and inclusive bounds", () => 
 	const forLoop = "for(int i=0;i<3;i++){float v=float(i);ret+=v;}";
 	const whileLoop = "float n=1; int end=3; while(n<=end){ret+=n;n++;}";
 	for (const src of [forLoop, whileLoop]) {
+		const paired = compile(
+			"[preset00]\nwarp_1=shader_body {ret=GetPixel(uv);}\ncomp_1=shader_body {" +
+				src +
+				"}",
+		);
+		assert.ok(paired.translated.comp);
 		const expanded = expandLoops(src, "comp");
 		assert.equal(expanded.match(/ret\+=/g).length, 3);
 		assert.doesNotMatch(expanded, /\b(?:for|while)\b/);
@@ -345,6 +351,8 @@ test("counted shader loops expand with block scope and inclusive bounds", () => 
 test("reject variable, mutated, nested and over-budget shader loops", () => {
 	for (const src of [
 		"while(true){ret++;}",
+		"for(int i=0;i<4;i++){(i)++;ret+=1;}",
+		"for(int i=0;i<4;i++){(i) += 1;ret+=1;}",
 		"int n=0; while(n<=n){n++;}",
 		"int n=0; while(n<time){n++;}",
 		"int n=0; while(n<3){if(time>0)n++;}",

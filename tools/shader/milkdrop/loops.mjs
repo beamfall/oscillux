@@ -62,11 +62,11 @@ export function expandLoops(source, stage) {
 				if (/^\d+$/.test(name)) continue;
 				if (
 					new RegExp(
-						"(?:\\+\\+|--)\\s*\\b" +
+						"(?:\\+\\+|--)[\\s(]*\\b" +
 							name +
 							"\\b|\\b" +
 							name +
-							"\\s*(?:\\+\\+|--|(?:[-+*/%&|^]|<<|>>)?=(?!=))",
+							"[\\s)]*(?:\\.x\\s*)?(?:\\+\\+|--|(?:[-+*/%&|^]|<<|>>)?=(?!=))",
 					).test(body)
 				)
 					fail();
