@@ -1,7 +1,21 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-# Tasks: Corallo pilot (OSC-0066)
+# Tasks: Corallo parity (OSC-0066)
 
-- [ ] Adapt the reef and audio ring in a native Visual shader.
-- [ ] Add catalog metadata, controls and a provenance notice.
-- [ ] Run focused shader checks and inspect a rendered preview.
-- [ ] Record fidelity and performance findings on OSC-0066.
+## Reference and contracts
+
+- [ ] Pin a reproducible source render with stereo audio, timeline, renderer and source hashes.
+- [ ] Define waveform window, fallback and cross-host conformance vectors.
+- [ ] Define executable pass graph, feedback and blur target semantics and budgets.
+- [ ] Document reusable MilkDrop techniques and visual-parity evaluation.
+
+## Implementation
+
+- [ ] Port Corallo's feedback state, blur response, waveform geometry and colour composite.
+- [ ] Implement the pass and waveform contracts in each Beamfall host that ships Corallo.
+- [ ] Register Corallo only after the parity capture and safety review pass.
+
+## Evidence
+
+- [ ] Compare source, Oscillux web and native captures at matching frames.
+- [ ] Check flash, reduced motion, GPU time and memory across target tiers.
+- [ ] Run focused checks, the required landing gate and independent review on the exact head.

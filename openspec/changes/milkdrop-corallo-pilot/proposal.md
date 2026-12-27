@@ -1,23 +1,34 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-# Corallo pilot: adapt a licensed MilkDrop preset
+# Corallo: faithful MilkDrop port and reusable visual techniques
 
 Ticket: OSC-0066
 
 ## Why
 
-Oscillux has no coral reef Visual. A single adaptation tests whether a MilkDrop preset can add
-valuable visual range within Oscillux's compiled shader, audio and safety contracts.
+MilkDrop presets combine persistent image state, multi-scale blur, waveform geometry and
+audio-timed injection to produce pictures that a single stateless shader cannot reproduce.
+The first single-pass Corallo sketch rendered, but owner visual review rejected its smooth
+cells and synthetic rings as a poor match. This change treats visual parity across the
+Beamfall clients that host Oscillux as its acceptance target.
 
 ## What changes
 
-- Add a catalog Visual based on M0Rf30's MIT-licensed `Corallo Vivo` preset, source commit
-  `3c2c5170f4238363594f4c6bf2f4f0050ecfbc2a`.
-- Translate the organic reef pattern and wandering audio-reactive ring to a native portable
-  shader. Use Oscillux's spectral inputs in place of MilkDrop's stereo waveform.
-- Keep the visual within the existing tier, motion, palette, flash and reduced-motion contracts.
-- Record the original author's copyright and MIT permission notice.
+- Establish a deterministic reference capture for M0Rf30's MIT-licensed Corallo Vivo preset,
+  source commit 3c2c5170f4238363594f4c6bf2f4f0050ecfbc2a, including synthetic stereo
+  audio, frame times, source and renderer version.
+- Extend Oscillux with portable, declarative multi-pass state and blur targets and a
+  time-aligned stereo waveform input. Preserve current visuals' fixed-input contract.
+- Port the preset's state update, waveform rings and colour composite into Oscillux shaders.
+  Preserve the author's notice and add no runtime .milk loader.
+- Capture web and native host output from the same fixture, review visual parity and check
+  safety, reduced motion, performance and memory.
+- Document the reusable authoring and rendering techniques for later curated ports.
 
-## Limits
+## Risks and constraints
 
-This pilot does not load `.milk` files, embed projectM, or add host wiring. Oscillux has no
-MilkDrop blur buffers or raw stereo waveform uniform, so exact preset fidelity is outside scope.
+- Replacing the source's blur state or waveform samples with procedural noise or spectrum
+  contours cannot meet the parity target.
+- Additional render targets cost GPU memory and bandwidth. Each client needs a bounded tier
+  budget and a defined fallback when decoded PCM is unavailable.
+- Feedback growth may create broad or red flashes. The frame limiter and visual-capture
+  checks remain mandatory.
