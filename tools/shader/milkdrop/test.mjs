@@ -1036,3 +1036,61 @@ test("blur reads preserve shader scale and bias for all three levels", () => {
 			assert.ok(shader.includes(uniform), uniform);
 	}
 });
+
+test("frame inverse sine matches signed Darwin endpoints without changing layers", () => {
+	const p = compile(
+		basic +
+			`per_frame_4=q3=asin(1);q4=asin(-1);q5=asin(2);q6=cos(q3/2);
+shapecode_0_enabled=1
+shape_0_per_frame1=t1=asin(1);
+`,
+	);
+	const m = milkMachine(p);
+	const s = m.frame(input(0, 1));
+	assert.equal(s.q3, 1.570796251296997);
+	assert.equal(s.q4, -s.q3);
+	assert.equal(s.q5, s.q3);
+	assert.equal(s.q6, 0.7071068286895752);
+	assert.equal(m.layer(p.layers[0], 0).t1, Math.PI / 2);
+});
+
+test("composite signed sums keep operand order and the full float range", () => {
+	const rows = [
+		{
+			number: 1,
+			text: `shader_body {
+ float3 left=GetBlur1(uv)-GetBlur1(uv+0.1);
+ float3 right=GetBlur1(uv)-GetBlur1(uv+0.2);
+ float3 offset=(-left + right + 2.0)*1.5;
+ ret=GetPixel(uv)*offset.x;
+ }`,
+		},
+	];
+	const comp = translate(rows, "comp");
+	assert.match(comp, /clamp\(\(+[-]/);
+	const bounds = comp.match(/-?3\.402823\d*e\+38/g);
+	assert.deepEqual(
+		bounds?.map(Number),
+		[-3.4028234663852886e38, 3.4028234663852886e38],
+	);
+	assert.ok(comp.indexOf("0.100000") < comp.indexOf("0.200000"));
+	assert.doesNotMatch(translate(rows, "warp"), /clamp\(/);
+});
+
+test("composite precision handling leaves grouped declarations intact", () => {
+	const src = translate(
+		[
+			{
+				number: 1,
+				text: `shader_body {
+ float3 left=GetPixel(uv);
+ float3 delta=-left+1, gain=left+2;
+ ret=delta*gain;
+ }`,
+			},
+		],
+		"comp",
+	);
+	assert.match(src, /sampler_main/);
+	assert.doesNotMatch(src, /clamp\(/);
+});

@@ -269,8 +269,8 @@ function createPreview(canvas) {
 			// The port derives fps from its float time step. Truncating
 			// fps * 5 gives 299, which can change pixel random ranges.
 			fps: Math.fround(1 / tick),
-			aspectx: Math.max(1, h / w),
-			aspecty: Math.max(1, w / h),
+			aspectx: Math.fround(1 / Math.fround(Math.min(1, w / h))),
+			aspecty: Math.fround(1 / Math.fround(Math.min(1, h / w))),
 			bass,
 			bass_att: input?.bass_att ?? bass,
 			mid_att: test ? 1 : (input?.mid_att ?? 0),

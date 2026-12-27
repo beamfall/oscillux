@@ -126,6 +126,19 @@ function compositeBands(glsl) {
 	);
 }
 
+// Rewriting -a + b as b - a reorders the texture differences inside
+// each operand. Preserve the signed sum in SPIR-V, then bound the local
+// to the full finite float range so a later product cannot absorb its
+// scale. The bound leaves ordinary negative and HDR values intact.
+function preserveSignedSums(body) {
+	// Only rewrite unqualified, single declarations. Leave comma-separated
+	// declarators and already qualified expressions to the HLSL compiler.
+	return body.replace(
+		/(?<=^|[;{}])(\s*)(float[234])\s+([a-zA-Z_]\w*)\s*=\s*((?:\(\s*)*-\s*[a-zA-Z_]\w*\s*\+[^;,{}]+);/g,
+		"$1precise $2 $3 = clamp($4,-3.40282346e38,3.40282346e38);",
+	);
+}
+
 export function translate(rows, stage, library, toneMap = false) {
 	if (!rows.length) return null;
 	const raw = activeLines(rows.sort((a, b) => a.number - b.number))
@@ -194,6 +207,7 @@ export function translate(rows, stage, library, toneMap = false) {
 				");",
 		);
 	}
+	const body = parts[1].trim().slice(1, -1);
 	const source = [
 		...declarations,
 		// The Metal reference projects volume textures onto the xy plane.
@@ -235,7 +249,7 @@ export function translate(rows, stage, library, toneMap = false) {
 					"\n",
 			),
 		"float3 ret=0;",
-		parts[1].trim().slice(1, -1),
+		stage === "comp" ? preserveSignedSums(body) : body,
 		toneMap ? "ret=max(ret,0.0); ret=ret/(1.0+ret);" : "",
 		"return float4(ret,1.0); }",
 	].join("\n");

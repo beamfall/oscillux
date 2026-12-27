@@ -65,6 +65,14 @@ export function milkMachine(preset) {
 	// equation registers are doubles. The trace compiler keeps JS precision.
 	const trig = (fn) =>
 		preset.legacy ? (x) => Math.fround(fn(Math.fround(x))) : fn;
+	// Darwin asinf rounds the positive endpoint to the float just below
+	// pi/2. Its cosine can move a noise lookup across a texel boundary.
+	const frameAsin = trig((x) => {
+		const clamped = Math.min(1, Math.max(-1, x));
+		if (preset.legacy && Math.abs(clamped) === 1)
+			return clamped * 1.570796251296997;
+		return Math.asin(clamped);
+	});
 	const unary = {
 		gmegabuf: (n) => (buffer ??= new Float64Array(65536))[address(n)],
 		int: Math.trunc,
@@ -76,7 +84,11 @@ export function milkMachine(preset) {
 		sqr: (a) => a * a,
 		bnot: (a) => Number(Math.abs(a) < 1e-5),
 		tan: trig(Math.tan),
-		asin: (a) => Math.asin(Math.min(1, Math.max(-1, a))),
+		// Layers and pixel programs have independent arithmetic contexts.
+		asin: (x) =>
+			context === preset
+				? frameAsin(x)
+				: Math.asin(Math.min(1, Math.max(-1, x))),
 		sign: Math.sign,
 		atan: trig(Math.atan),
 		log: (a) => Math.log(Math.max(1e-20, Math.abs(a))),
