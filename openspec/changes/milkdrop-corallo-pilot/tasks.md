@@ -55,3 +55,4 @@
 - [ ] Compare clip coordinates and early main and blur buffers, then replay the unchanged 99 presets.
 - [ ] Verify frame-rate rounding at the pixel equation boundary and check the 99 reset sequences.
 - [ ] Verify dot sampling in isolation, then check whole-frame effects across the corpus.
+- [ ] Verify radial powers independently of rendered images, then check display interpolation, frame uniforms and the 99 paired resets.

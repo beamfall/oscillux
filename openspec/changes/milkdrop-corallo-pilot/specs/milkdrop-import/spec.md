@@ -270,3 +270,13 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **WHEN** a dot or line is drawn without a texture
 - **THEN** its RGB passes through the same white texture sample as a plain polygon and its opacity is preserved
 - **AND** drawing the next textured shape or feedback pass still uses the intended input
+
+#### Scenario: Radial zoom rounds near a single-precision boundary
+- **WHEN** the 48 by 36 warp grid evaluates a radial power
+- **THEN** the same mathematical inputs use the same single-precision result across hosts, including the curated reference rounding cases
+- **AND** the renderer uses no preset identities, captured pixels, recorded mesh coordinates or per-frame overrides to choose the result
+
+#### Scenario: A shader composites previous feedback for presentation
+- **WHEN** a custom composite stage runs
+- **THEN** it interpolates coordinates on the separate cubic 32 by 32 display grid, writes normalized eight-bit color and presents it with the reference row order
+- **AND** frame-wide roaming sine and cosine values are supplied as uniforms
