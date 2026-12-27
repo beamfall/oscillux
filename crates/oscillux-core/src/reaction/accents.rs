@@ -47,7 +47,6 @@ impl Accent {
                 self.envelope = self.envelope.max(strength.min(1.0));
             }
         }
-        self.previous = input;
         self.envelope
     }
 }
@@ -100,7 +99,11 @@ impl Accents {
             } else {
                 0.0
             };
+            // The sampler can still be releasing a previous peak during silence.
+            // Remember that raw level so unmuting cannot create a rising edge.
+            let raw = values[slot].clamp(0.0, 1.0);
             values[slot] = self.peaks[i].update(input, now, dt, spacing, release);
+            self.peaks[i].previous = raw;
         }
     }
 }

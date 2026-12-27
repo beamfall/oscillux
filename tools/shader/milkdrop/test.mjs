@@ -90,6 +90,12 @@ per_pixel_1=zoom=zoom+rad;rot=rot+atan2(y,x);
 test("default profile handles continuations, lazy branches and isolated pixels", () => {
 	const result = compile(basic);
 	assert.equal(result.legacy, true);
+	assert.equal(result.settings.wave_a, 1);
+	assert.equal(compile(basic + "fWaveAlpha=0").settings.wave_a, 0);
+	assert.throws(
+		() => compile(raw.replace("y*5.0", "y%5.0")),
+		/pixel remainder/,
+	);
 	const m = milkMachine(result);
 	const state = m.frame(input(0, 2));
 	assert.equal(state.q1, 3);

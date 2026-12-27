@@ -294,6 +294,7 @@ JNIEXPORT jlong JNICALL JNI(reactionCreate)(JNIEnv *env, jclass type, jobject cf
 JNIEXPORT void JNICALL JNI(reactionDestroy)(JNIEnv *env, jclass type, jlong p) { (void)env; UNUSED(); oscillux_reaction_destroy((OscilluxReactionSampler *)(uintptr_t)p); }
 JNIEXPORT jint JNICALL JNI(reactionSetVisualAccents)(JNIEnv *env, jclass type, jlong p, jboolean enabled) {
     UNUSED();
+    (void)env;
     return oscillux_reaction_set_visual_accents((OscilluxReactionSampler *)(uintptr_t)p, enabled ? 1u : 0u);
 }
 JNIEXPORT jint JNICALL JNI(reactionReset)(JNIEnv *env, jclass type, jlong p) { (void)env; UNUSED(); return oscillux_reaction_reset((OscilluxReactionSampler *)(uintptr_t)p); }

@@ -64,6 +64,7 @@ Object.assign(base, {
 	decay: 0.98,
 	echo_zoom: 1,
 	wave_scale: 1,
+	wave_a: 1,
 	warpscale: 1,
 	warpspeed: 1,
 	zoomexp: 1,

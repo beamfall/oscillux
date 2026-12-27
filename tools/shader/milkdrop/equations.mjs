@@ -84,6 +84,8 @@ export function equations(text, line, pixel = false, legacy = false) {
 		}
 		while (priority.get(tokens[i]) > min) {
 			const op = tokens[i++];
+			if (pixel && !legacy && op === "%")
+				fail("unsupported custom pixel remainder");
 			node = [op, node, expr(priority.get(op), depth + 1)];
 		}
 		return node;

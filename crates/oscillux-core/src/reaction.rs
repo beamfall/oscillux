@@ -1020,6 +1020,25 @@ mod tests {
     }
 
     #[test]
+    fn resuming_sound_does_not_retrigger_a_held_peak() {
+        let mut s = sampler(ReactionConfig {
+            onset_release_ms: 1000.0,
+            ..plain()
+        });
+        s.set_visual_accents(true);
+        let mut loud = mapped(AMPLITUDE, 1.0);
+        loud.values[ONSET] = 1.0;
+        s.push(0.0, &loud, None).unwrap();
+        s.push(50.0, &Mapped::ZERO, None).unwrap();
+        loud.values[ONSET] = 0.0;
+        s.push(120.0, &loud, None).unwrap();
+        assert_eq!(s.sample(0.0).unwrap().mapped.values[ONSET], 1.0);
+        let quiet = s.sample(50.0).unwrap().mapped.values[ONSET];
+        let resumed = s.sample(120.0).unwrap().mapped.values[ONSET];
+        assert!(resumed < quiet);
+    }
+
+    #[test]
     fn visual_accents_preserve_clock_and_reset_state() {
         let mut original = sampler(plain());
         let mut shaped = sampler(plain());
