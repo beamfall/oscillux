@@ -280,3 +280,8 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **WHEN** a custom composite stage runs
 - **THEN** it interpolates coordinates on the separate cubic 32 by 32 display grid, writes normalized eight-bit color and presents it with the reference row order
 - **AND** frame-wide roaming sine and cosine values are supplied as uniforms
+
+#### Scenario: Composite arithmetic uses a frame-wide audio oscillation
+- **WHEN** a composite shader takes the sine of a direct audio band or volume input, including an attenuated input
+- **THEN** the shader evaluates that sine at the vertices and passes a flat single-precision value to the fragment calculation
+- **AND** spatial expressions and warp shaders retain their original evaluation stage
