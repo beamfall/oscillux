@@ -302,7 +302,7 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **AND** finite domain clamping and the original trace compiler's double precision are preserved
 
 #### Scenario: Composite arithmetic combines a negated vector with another term
-- **WHEN** a local vector initializer starts with a negated variable and adds another term
+- **WHEN** a single unqualified local float vector declaration has a comma-free initializer starting with a negated variable plus another term
 - **THEN** the translation preserves the source order and the finite single-precision result at the assignment boundary
 - **AND** subsequent products consume that rounded vector without clipping signed values to the display range
 
