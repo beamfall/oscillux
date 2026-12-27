@@ -212,3 +212,12 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 #### Scenario: Overlapping waves and shapes
 - **WHEN** a custom wave crosses an opaque shape
 - **THEN** the wave is visible over the shape in the history used by the next warp
+
+#### Scenario: Spectrum drives a point
+- **WHEN** a custom wave consumes a spectrum
+- **THEN** its channels use the reference two-sample smoothing, periodic window and frequency weighting independently
+- **AND** its point equations use single-precision trigonometric inputs and outputs
+
+#### Scenario: Vertical angle in the mesh
+- **WHEN** a legacy mesh equation takes the arctangent of a nonzero vertical displacement divided by zero horizontal displacement
+- **THEN** it receives the signed right angle while stored equation results remain finite
