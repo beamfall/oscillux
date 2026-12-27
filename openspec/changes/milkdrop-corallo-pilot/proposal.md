@@ -65,3 +65,5 @@ Match the preview interpreter's random values and isolation to the pinned Metal 
 ## Waveform and motion vector precision (OSC-0066)
 
 Preserve the pinned renderer's stroke coordinates and colors as they enter the feedback buffer. Small changes in edge coverage can spread across the display when a preset repeatedly samples earlier frames.
+
+Match integer remainder precedence in the reference equation parser so coordinate tests select the intended region of the warp mesh.

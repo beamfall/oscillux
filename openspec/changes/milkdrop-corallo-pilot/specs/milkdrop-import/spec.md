@@ -321,3 +321,7 @@ The mesh preview SHALL preserve the reference coordinate precision and packed co
 #### Scenario: Motion vectors sample a distorted mesh
 - **WHEN** a fractional vector grid samples the preceding warp
 - **THEN** each independent segment uses the reference bilinear displacement and packed color before the next warp
+
+#### Scenario: Remainder inside a scaled coordinate
+- **WHEN** an equation contains an unparenthesized product followed by a remainder
+- **THEN** the remainder binds before multiplication and explicit parentheses still override that order
