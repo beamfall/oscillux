@@ -50,3 +50,4 @@
 - [x] Compare early dot coverage and accumulated error for the spectrum waves.
 - [x] Verify external image orientation for Cream #68, #70 and #80 and check all 99 replays.
 - [ ] Compare the intermediate FFT and first divergent spectrum points with the pinned Metal port and verify all 99 feedback replays.
+- [ ] Check warp vertices against the recorded coordinates at frames 1, 2, 3, 10, 30 and 120. Compare the blur levels and rerun the unchanged corpus.

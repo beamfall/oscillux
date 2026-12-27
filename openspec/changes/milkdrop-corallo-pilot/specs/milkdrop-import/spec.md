@@ -244,3 +244,8 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 #### Scenario: A bright point falls inside a feedback border
 - **WHEN** the preview blends a border over a bright point
 - **THEN** it packs the border input channels to byte precision before blending into history
+
+#### Scenario: Feedback coordinates and blur sampling
+- **WHEN** the renderer warps and blurs the previous frame
+- **THEN** it preserves single-precision clip positions and the reference rounding boundaries through mesh rotation and translation
+- **AND** the separable blur samples a full-screen quad independently of the warp mesh
