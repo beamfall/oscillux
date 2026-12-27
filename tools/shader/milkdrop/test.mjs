@@ -302,3 +302,26 @@ test("motion geometry uses both warp triangles and preserves signed displacement
 		64 * 48 * 2,
 	);
 });
+
+test("projectM grid clips marks exactly on viewport edges at zero offset", () => {
+	// https://github.com/projectM-visualizer/projectm/blob/master/src/libprojectM/MilkdropPreset/MotionVectors.cpp
+	const mesh = [0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 1, 1];
+	const lines = new Float32Array(64 * 48 * 4);
+	function count(mv_x, mv_y) {
+		return (
+			motionLines(
+				{ mv_x, mv_y, mv_dx: 0, mv_dy: 0, mv_l: 0, mv_a: 1 },
+				mesh,
+				1,
+				1,
+				960,
+				540,
+				lines,
+			) / 2
+		);
+	}
+	assert.equal(count(1, 1), 0);
+	assert.equal(count(2, 2), 1);
+	assert.equal(count(64, 48), 63 * 47);
+	assert.equal(count(64, 1.25), 63);
+});
