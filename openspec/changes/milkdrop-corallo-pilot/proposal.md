@@ -57,3 +57,7 @@ Use the pinned MilkDrop 2020 Metal captures to evaluate feedback geometry and pa
 Support preset blur ranges seen in the additional original and En D collections. Limit changes to offline feedback, including the timing of filtered history.
 
 Correct the custom waveform inputs that feed later warp frames. Use the reference port's stereo amplitude convention and centered smoothing while keeping raw analysis bands fixed.
+
+## Equation and waveform fidelity (OSC-0066)
+
+Match the preview interpreter's random values and isolation to the pinned Metal engine. Trace residual divergence through the waveform and shape passes with the same reference images. Retain deterministic replay and the existing work limits.

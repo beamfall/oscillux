@@ -148,3 +148,14 @@ Custom waveform layers SHALL read centered stereo samples, apply bidirectional s
 #### Scenario: Constant stereo input
 - **WHEN** a custom wave uses a constant input on each channel
 - **THEN** smoothing retains each constant and default coordinates follow the respective scaled channels
+
+### Requirement: Isolated random streams and waveform feedback
+The offline mesh preview SHALL produce deterministic fractional random values with a minimum range of one. Frame, pixel, and separate layer contexts SHALL maintain independent sequences. Display geometry SHALL use the reference waveform sampling and orientation for supported modes.
+
+#### Scenario: Replay after drawing multiple instances
+- **WHEN** two shapes each draw multiple instances and use random values
+- **THEN** each shape advances its own sequence across its instances and reset restores both sequences
+
+#### Scenario: Stereo waveform
+- **WHEN** rendering a default waveform with a non-square viewport
+- **THEN** the preview applies the mode's stereo channel selection, sampling and aspect correction before feedback
