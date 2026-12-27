@@ -254,3 +254,9 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **WHEN** the offline renderer draws a custom polygon
 - **THEN** the fragment shader multiplies the interpolated RGB by a sampled texel, using white for untextured shapes and previous feedback for textured shapes
 - **AND** only the interpolated vertex opacity controls the blend
+
+#### Scenario: A polygon contributes to later blur passes
+- **WHEN** the preview renders a custom shape into feedback
+- **THEN** it computes single-precision clip coordinates and closes the fan with its first perimeter point
+- **AND** each blur pass reverses its vertical axis so the intermediate is inverted and the paired result returns to the original orientation
+- **AND** the horizontal pass applies the level range and the vertical pass applies the edge fade

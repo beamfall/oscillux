@@ -52,3 +52,4 @@
 - [x] Compare the intermediate FFT and first divergent spectrum points with the pinned Metal port and verify all 99 feedback replays.
 - [x] Check warp vertices against the recorded coordinates at frames 1, 2, 3, 10, 30 and 120. Compare the blur levels and rerun the unchanged corpus.
 - [ ] Compare polygon stages against Metal, verify textured and untextured shapes, and check 99 complete replays and resets.
+- [ ] Compare clip coordinates and early main and blur buffers, then replay the unchanged 99 presets.
