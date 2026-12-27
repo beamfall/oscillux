@@ -17,6 +17,32 @@ Tolerance: every float output within `1e-12` absolute (the model's `exp` and the
 `libm::exp` may differ in the last place), every integer output and every call result exact.
 Spectrum bins are compared after rounding to `f32`.
 
+## Optional visual accents
+
+Call `oscillux_reaction_set_visual_accents(sampler, 1)` once after creation or use
+`setVisualAccents(true)` in the Apple host, Android or WebAssembly wrapper.
+Select 0 to return to the standard response. The switch affects every visual
+that consumes this sampler's mapped values. It does not change the catalog,
+beat clock, spectrum or shader layout. Visuals must use a shaped field to show a difference.
+The vectors below specify the default, disabled mode.
+
+When enabled, after beat sampling, use the transient high-water time in ms. A reset,
+backward seek or gap over 500 ms clears history. On first sample copy the three bands.
+Then approach each input with exponential attack/release constants in milliseconds
+of 25/180 (bass), 35/140 (mid) and 12/80 (treble). Clamp inputs to [0,1]. Zero
+amplitude supplies zero input to all five envelopes.
+
+For onset and bass impact separately, use the previous mean and absolute deviation
+to compute contrast `((input - mean) / max(deviation, 0.08) - 0.8) / 1.5`.
+Strength is zero up to 0.06 and otherwise the greater of input and contrast.
+Update mean toward input over 800 ms and deviation toward the absolute difference
+from that updated mean over 2500 ms. Release peaks toward zero over 85 and 135 ms.
+A rising input with positive strength can raise the peak to the clamped strength.
+Allow 30 ms for the same attack, then suppress until 35% of the beat period
+(clamped to 55–180 ms, 100 ms without tempo). A suppressed sustained peak cannot
+trigger on timeout. All approaches use `target + (old - target) * exp(-dt / tau)`.
+The unit tests in `reaction/accents.rs` check cadence, silence and fast retriggers.
+
 ## Model
 
 All times are media-timeline milliseconds. Slots: AMPLITUDE 0, LEVEL 1, BASS 2, MID 3, TREBLE 4,

@@ -72,6 +72,11 @@ final class ReactionSampler {
 
     deinit { oscillux_reaction_destroy(handle) }
 
+    /// Applies to every visual sampling this playback stream.
+    func setVisualAccents(_ enabled: Bool) throws {
+        try checkOscillux(oscillux_reaction_set_visual_accents(handle, enabled ? 1 : 0), "visual accents")
+    }
+
     /// Queues a hop; a full queue (no samples for a long time) starts the sampler over.
     func push(_ m: Double, _ mapped: UnsafePointer<OscilluxMapped>, _ beat: UnsafePointer<OscilluxDspBeat>?) {
         if oscillux_reaction_push(handle, m, mapped, beat) != OSCILLUX_OK {

@@ -13,7 +13,7 @@ button { font:inherit; padding:.4em 1em; margin-right:1em }
 <button id="play">Play</button><button id="reset">Restart</button><output></output>
 <!-- program -->
 <script>
-const reef = createCorallo(document.querySelector('canvas'))
+const reef = createPreview(document.querySelector('canvas'))
 const play = document.querySelector('#play')
 let running = false, frame = 0, request
 function step() {

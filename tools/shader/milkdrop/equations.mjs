@@ -1,5 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 const arity = {
+	if: 3,
+	equal: 2,
+	below: 2,
+	int: 1,
+	sqrt: 1,
+	sqr: 1,
+	bnot: 1,
+	tan: 1,
+	asin: 1,
+	atan2: 2,
+	sign: 1,
+	atan: 1,
+	log: 1,
 	sin: 1,
 	cos: 1,
 	abs: 1,
@@ -15,12 +28,15 @@ const priority = new Map([
 	["-", 1],
 	["*", 2],
 	["/", 2],
+	["%", 2],
 ]);
 
 // Prefix trees contain only numbers, names, and the operators below.
-export function equations(text, line, pixel = false) {
+export function equations(text, line, pixel = false, legacy = false) {
 	const tokens =
-		text.match(/[a-z_]\w*|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|\S/gi) ?? [];
+		text
+			.toLowerCase()
+			.match(/[a-z_]\w*|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|\S/gi) ?? [];
 	let i = 0;
 	function fail(msg) {
 		throw Error("line " + line + ": " + msg);
@@ -42,7 +58,13 @@ export function equations(text, line, pixel = false) {
 		} else if (t === "-") node = ["neg", expr(3, depth + 1)];
 		else if (Number.isFinite(Number(t))) node = Number(t);
 		else if (tokens[i] === "(") {
-			if (!Object.hasOwn(arity, t) || (pixel && ["above", "rand"].includes(t)))
+			if (
+				!Object.hasOwn(arity, t) ||
+				(pixel &&
+					(t === "rand" ||
+						(!legacy &&
+							!["sin", "cos", "abs", "exp", "pow", "min", "max"].includes(t))))
+			)
 				fail("unsupported function " + t);
 			i++;
 			node = [t];
@@ -53,7 +75,11 @@ export function equations(text, line, pixel = false) {
 			take(")");
 		} else {
 			node = name(t);
-			if (pixel && !/^(x|y|dx|dy|time|q([1-9]|[12]\d|3[0-2]))$/.test(node))
+			if (
+				pixel &&
+				!legacy &&
+				!/^(x|y|dx|dy|time|q([1-9]|[12]\d|3[0-2]))$/.test(node)
+			)
 				fail("unsupported pixel input " + node);
 		}
 		while (priority.get(tokens[i]) > min) {
@@ -65,8 +91,12 @@ export function equations(text, line, pixel = false) {
 	if (tokens.length > 512) fail("equation too long");
 	const result = [];
 	while (i < tokens.length) {
+		if (tokens[i] === ";") {
+			i++;
+			continue;
+		}
 		const target = name(tokens[i++]);
-		if (pixel && !["dx", "dy"].includes(target))
+		if (pixel && !legacy && !["dx", "dy"].includes(target))
 			fail("unsupported pixel target " + target);
 		take("=");
 		result.push({ target, line, expression: expr() });

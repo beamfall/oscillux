@@ -293,6 +293,7 @@ public final class Oscillux {
     private static native long reactionCreate(ByteBuffer config);
     private static native void reactionDestroy(long handle);
     private static native int reactionReset(long handle);
+    private static native int reactionSetVisualAccents(long handle, boolean enabled);
     private static native int reactionPush(long handle, double mediaTimeMs, ByteBuffer mapped, ByteBuffer ext, int index);
     private static native int reactionSetBeatClock(long handle, ByteBuffer clock);
     private static native int reactionSample(long handle, double timeMs, ByteBuffer output);
@@ -303,6 +304,7 @@ public final class Oscillux {
         void destroy(long handle) { reactionDestroy(handle); }
         /** Forgets every hop, held peak, the beat clock and the beat state. */
         public int reset() { return reactionReset(live()); }
+        public int setVisualAccents(boolean enabled) { return reactionSetVisualAccents(live(), enabled); }
         /** Queues the mapped hop whose analysis window ends at {@code mediaTimeMs}, with the beat of element {@code index} of a pushExt {@code ext} array, or none when {@code ext} is null; refuses a full queue. */
         public int push(double mediaTimeMs, ByteBuffer mapped, ByteBuffer ext, int index) { return reactionPush(live(), mediaTimeMs, mapped, ext, index); }
         /** Drives the beat outputs from an OscilluxBeatClock; null returns them to the tracker. */

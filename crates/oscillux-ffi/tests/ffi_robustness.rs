@@ -561,6 +561,10 @@ fn reaction_refuses_null_bad_config_and_bad_input_without_changing_state() {
         );
         assert_eq!(oscillux_reaction_reset(null_mut()), OSCILLUX_ERR_NULL);
         assert_eq!(
+            oscillux_reaction_set_visual_accents(null_mut(), 1),
+            OSCILLUX_ERR_NULL
+        );
+        assert_eq!(
             oscillux_reaction_push(null_mut(), 0.0, &mapped, null()),
             OSCILLUX_ERR_NULL
         );
@@ -607,6 +611,18 @@ fn reaction_refuses_null_bad_config_and_bad_input_without_changing_state() {
 
         config.capacity = 2;
         assert_eq!(oscillux_reaction_create(&config, &mut sampler), OSCILLUX_OK);
+        assert_eq!(
+            oscillux_reaction_set_visual_accents(sampler, 2),
+            OSCILLUX_ERR_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            oscillux_reaction_set_visual_accents(sampler, 1),
+            OSCILLUX_OK
+        );
+        assert_eq!(
+            oscillux_reaction_set_visual_accents(sampler, 0),
+            OSCILLUX_OK
+        );
         for bad in NON_FINITE {
             let mut value = OscilluxMapped::ZERO;
             value.values[3] = bad;

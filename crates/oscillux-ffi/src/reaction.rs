@@ -136,6 +136,25 @@ pub unsafe extern "C" fn oscillux_reaction_reset(handle: *mut OscilluxReactionSa
     })
 }
 
+/// Enables (1) or disables (0) adaptive visual accents. Default off.
+///
+/// # Safety
+/// The handle must be null or valid and exclusively owned for the call.
+#[no_mangle]
+pub unsafe extern "C" fn oscillux_reaction_set_visual_accents(
+    handle: *mut OscilluxReactionSampler,
+    enabled: u32,
+) -> i32 {
+    guard(|| match handle.as_mut() {
+        None => OSCILLUX_ERR_NULL,
+        Some(_) if enabled > 1 => OSCILLUX_ERR_INVALID_ARGUMENT,
+        Some(handle) => {
+            handle.inner.set_visual_accents(enabled == 1);
+            OSCILLUX_OK
+        }
+    })
+}
+
 /// Queues one mapped hop whose analysis window ends at `media_time_ms`, with the tracker output
 /// beside it (`beat` may be null). Invalid input or a full queue changes nothing.
 ///

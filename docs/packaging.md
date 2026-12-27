@@ -369,6 +369,7 @@ exclusion has no reason.
 | `oscillux_reaction_reset` | `ReactionSampler.reset` | `Oscillux.ReactionSampler.reset` |
 | `oscillux_reaction_push` | `ReactionSampler.push`, `ReactionSampler.pushWithBeat` | `Oscillux.ReactionSampler.push` |
 | `oscillux_reaction_set_beat_clock` | `ReactionSampler.setBeatClock`, `ReactionSampler.clearBeatClock` | `Oscillux.ReactionSampler.setBeatClock` |
+| `oscillux_reaction_set_visual_accents` | `ReactionSampler.setVisualAccents` | `Oscillux.ReactionSampler.setVisualAccents` |
 | `oscillux_reaction_sample` | `ReactionSampler.sample` | `Oscillux.ReactionSampler.sample` |
 | `oscillux_reaction_queued` | `ReactionSampler.queued` | `Oscillux.ReactionSampler.queued` |
 | `oscillux_beatgrid_config_default` | `new BeatGridConfig` | `Oscillux.beatGridConfigDefault` |

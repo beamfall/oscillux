@@ -1322,6 +1322,10 @@ OSCILLUX_API int32_t oscillux_reaction_create(const OscilluxReactionConfig *conf
 OSCILLUX_API void oscillux_reaction_destroy(OscilluxReactionSampler *handle);
 /* Forgets every hop, held peak, the beat clock and the beat state; keeps the configuration. */
 OSCILLUX_API int32_t oscillux_reaction_reset(OscilluxReactionSampler *handle);
+/* Default 0. Set to 1 to smooth bass/mid/treble and adapt onset and bass impact
+ * on this sampler. Reset clears envelopes and retains the mode. Other values fail. */
+OSCILLUX_API int32_t oscillux_reaction_set_visual_accents(OscilluxReactionSampler *handle,
+                                                          uint32_t enabled);
 /* Queues one mapped hop whose analysis window ends at media_time_ms with the tracker output
  * beside it (the beat section of its OscilluxDspFrameExt), or null without one. Refuses a
  * non-finite time or value, a time earlier than the previous hop's, a beat with a non-finite or

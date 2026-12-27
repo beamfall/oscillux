@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { equations, pixelGLSL } from "./equations.mjs";
 import { shader } from "./shader.mjs";
 
+import { legacyProfile } from "./legacy.mjs";
 const defaults = {
 	MILKDROP_PRESET_VERSION: 201,
 	PSVERSION: 4,
@@ -42,12 +43,24 @@ for (const key of "fVideoEchoAlpha nVideoEchoOrientation nWaveMode bAdditiveWave
 
 export function compile(source) {
 	if (source.length > 262144) throw Error("preset exceeds 256 KiB");
+	const lines = source.toString().split(/\r\n?|\n/);
+	const sha256 = createHash("sha256").update(source).digest("hex");
+	if (!lines.some((l) => /^\s*(warp|comp)_\d+\s*=/i.test(l)))
+		return legacyProfile(lines, sha256);
+	const disabled = new Set();
+	for (const l of lines) {
+		const m =
+			/^\s*(wave|shape)code_(\d+)_enabled\s*=\s*0(?:\.0*)?\s*(?:\/\/.*)?$/i.exec(
+				l,
+			);
+		if (m) disabled.add(m[1].toLowerCase() + m[2]);
+	}
 	const groups = new Map(),
 		seen = new Set();
 	const settings = { zoom: 1, rot: 0, cx: 0.5, cy: 0.5, dx: 0, dy: 0 };
 	const waves = new Map();
 	let section = false;
-	for (const [i, raw] of source.toString().split(/\r?\n/).entries()) {
+	for (const [i, raw] of lines.entries()) {
 		const line = i + 1;
 		const text = raw.replace(/\/\/.*$/, "").trim();
 		if (!text) continue;
@@ -61,6 +74,14 @@ export function compile(source) {
 		const fail = () => {
 			throw Error("line " + line + ": unsupported or duplicate " + text);
 		};
+		const block = /^(wave|shape)(?:code)?_(\d+)_/i.exec(key);
+		if (
+			block &&
+			disabled.has(block[1].toLowerCase() + block[2]) &&
+			!key.endsWith("_enabled")
+		)
+			continue;
+		if (!value && /^(per_frame_|per_pixel_|wave_\d+_per_)/.test(key)) continue;
 		if (split < 1 || !value || seen.has(key)) fail();
 		seen.add(key);
 		const m =
@@ -78,6 +99,11 @@ export function compile(source) {
 		}
 		const n = Number(value);
 		if (!Number.isFinite(n)) fail();
+		if (block && disabled.has(block[1].toLowerCase() + block[2]) && n === 0)
+			continue;
+		if (/^PSVERSION(_WARP|_COMP)?$/.test(key) && [2, 3, 4].includes(n))
+			continue;
+		if (key === "MILKDROP_PRESET_VERSION" && [200, 201].includes(n)) continue;
 		const wave = /^wavecode_([0-3])_(\w+)$/.exec(key);
 		if (wave) {
 			const [, id, k] = wave;
@@ -214,7 +240,7 @@ export function compile(source) {
 	};
 	return {
 		format: "oscillux-milk/1",
-		sha256: createHash("sha256").update(source).digest("hex"),
+		sha256,
 		settings,
 		programs,
 		waves: channels,
@@ -251,7 +277,9 @@ if (
 					"function milkMachine",
 				) +
 				"\n" +
-				read("../corallo.js") +
+				read("sample.js") +
+				"\n" +
+				(preset.legacy ? read("default-renderer.js") : read("../corallo.js")) +
 				"\n</script>",
 		);
 	mkdirSync(out);

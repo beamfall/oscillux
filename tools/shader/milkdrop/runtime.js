@@ -14,12 +14,29 @@ export function milkMachine(preset) {
 		"-": (a, b) => a - b,
 		"*": (a, b) => a * b,
 		"/": (a, b) => (b === 0 ? 0 : a / b),
+		"%": (a, b) =>
+			Math.trunc(b) === 0 ? 0 : Math.abs(Math.trunc(a) % Math.trunc(b)),
+		below: (a, b) => Number(a < b),
+		equal: (a, b) => Number(Math.abs(a - b) < 1e-5),
+		atan2: (a, b) => (a === 0 && b === 0 ? 0 : Math.atan2(a, b)),
 		above: (a, b) => Number(a > b),
-		pow: Math.pow,
+		pow: (a, b) => {
+			const p = Math.pow(a, b);
+			return Number.isFinite(p) ? p : 0;
+		},
 		min: Math.min,
 		max: Math.max,
 	};
 	const unary = {
+		int: Math.trunc,
+		sqrt: (a) => Math.sqrt(Math.abs(a)),
+		sqr: (a) => a * a,
+		bnot: (a) => Number(Math.abs(a) < 1e-5),
+		tan: Math.tan,
+		asin: (a) => Math.asin(Math.min(1, Math.max(-1, a))),
+		sign: Math.sign,
+		atan: Math.atan,
+		log: (a) => Math.log(Math.max(1e-20, Math.abs(a))),
 		neg: (a) => -a,
 		sin: Math.sin,
 		cos: Math.cos,
@@ -29,8 +46,10 @@ export function milkMachine(preset) {
 	};
 	function evaluate(node, env) {
 		if (typeof node === "number") return node;
-		if (typeof node === "string") return env[node] ?? 0;
+		if (typeof node === "string") return env[node] ?? state[node] ?? 0;
 		const a = evaluate(node[1], env);
+		if (node[0] === "if")
+			return evaluate(Math.abs(a) >= 1e-5 ? node[2] : node[3], env);
 		return node.length === 2
 			? unary[node[0]](a)
 			: binary[node[0]](a, evaluate(node[2], env));
@@ -48,6 +67,12 @@ export function milkMachine(preset) {
 		const init = !state;
 		state ??= Object.create(null);
 		Object.assign(state, preset.settings, inputs);
+		if (preset.legacy) {
+			state.fps = inputs.fps ?? 60;
+			state.frame = inputs.frame ?? Math.round(inputs.time * state.fps);
+			state.mid = inputs.mid ?? inputs.mid_att;
+			state.treb = inputs.treb ?? inputs.treb_att;
+		}
 		if (init) run(preset.programs.init, state);
 		return run(preset.programs.frame, state);
 	}
@@ -69,7 +94,32 @@ export function milkMachine(preset) {
 		}
 		return env;
 	}
+	// Pixel-local writes never leak into the next mesh vertex or frame.
+	const local = Object.create(null);
+	const targets = [...new Set(preset.programs.pixel.map((s) => s.target))];
+	function pixel(x, y, rad, ang) {
+		for (const name of targets) local[name] = state[name] ?? 0;
+		for (const key of [
+			"zoom",
+			"rot",
+			"dx",
+			"dy",
+			"sx",
+			"sy",
+			"cx",
+			"cy",
+			"warp",
+			"zoomexp",
+		])
+			local[key] = state[key];
+		local.x = x;
+		local.y = y;
+		local.rad = rad;
+		local.ang = ang;
+		return run(preset.programs.pixel, local);
+	}
 	return {
+		pixel,
 		frame,
 		wave,
 		reset() {

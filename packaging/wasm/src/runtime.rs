@@ -1677,8 +1677,9 @@ impl Drop for Transition {
 use oscillux::reaction::{
     oscillux_reaction_config_default, oscillux_reaction_create, oscillux_reaction_destroy,
     oscillux_reaction_push, oscillux_reaction_queued, oscillux_reaction_reset,
-    oscillux_reaction_sample, oscillux_reaction_set_beat_clock, OscilluxBeatClock,
-    OscilluxReaction, OscilluxReactionConfig, OscilluxReactionSampler,
+    oscillux_reaction_sample, oscillux_reaction_set_beat_clock,
+    oscillux_reaction_set_visual_accents, OscilluxBeatClock, OscilluxReaction,
+    OscilluxReactionConfig, OscilluxReactionSampler,
 };
 
 /// Reaction sampler configuration (`OscilluxReactionConfig`); every time is in ms. The
@@ -1811,6 +1812,12 @@ impl ReactionSampler {
             handle,
             output: Box::new(OscilluxReaction::ZERO),
         })
+    }
+    /// Opt into smoothed bands and adaptive accents for this stream.
+    #[wasm_bindgen(js_name = setVisualAccents)]
+    pub fn set_visual_accents(&mut self, enabled: bool) -> i32 {
+        // SAFETY: the sampler exclusively owns its live handle.
+        unsafe { oscillux_reaction_set_visual_accents(self.handle, u32::from(enabled)) }
     }
     /// Byte offset of the `OscilluxReaction` output.
     #[wasm_bindgen(js_name = outputPtr)]

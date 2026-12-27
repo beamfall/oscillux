@@ -42,6 +42,8 @@
 //! arithmetic, floor and `libm::exp` are used, so every target computes the same bits.
 
 use alloc::vec;
+mod accents;
+use accents::Accents;
 use alloc::vec::Vec;
 
 use crate::dsp::{
@@ -459,6 +461,7 @@ struct Follower {
 /// Samples mapped hops at display frames' photon times.
 #[derive(Clone)]
 pub struct ReactionSampler {
+    accents: Option<Accents>,
     config: ReactionConfig,
     queue: Vec<Hop>,
     head: usize,
@@ -530,6 +533,7 @@ impl ReactionSampler {
     pub fn new(config: ReactionConfig) -> Result<Self, ReactionError> {
         config.validate()?;
         Ok(Self {
+            accents: None,
             queue: vec![Hop::ZERO; config.capacity as usize],
             config,
             head: 0,
@@ -560,8 +564,19 @@ impl ReactionSampler {
         self.len
     }
 
+    /// Smooth bands and adapt accents for all visuals using this sampler.
+    /// Default off. A mode change clears only presentation envelopes.
+    pub fn set_visual_accents(&mut self, enabled: bool) {
+        if self.accents.is_some() != enabled {
+            self.accents = enabled.then(Accents::default);
+        }
+    }
+
     /// Forgets every hop, peak, the beat clock and the beat state; keeps the configuration.
     pub fn reset(&mut self) {
+        if self.accents.is_some() {
+            self.accents = Some(Accents::default());
+        }
         self.head = 0;
         self.len = 0;
         self.transient_done = 0;
@@ -666,6 +681,9 @@ impl ReactionSampler {
         let mut out = Reaction::ZERO;
         self.sample_values(t, transient_t, &mut out.mapped);
         self.sample_beat(t, &mut out);
+        if let Some(accents) = &mut self.accents {
+            accents.apply(transient_t, &mut out);
+        }
         Ok(out)
     }
 
@@ -999,6 +1017,33 @@ mod tests {
             beats_per_bar: 4,
             reserved: 0,
         }
+    }
+
+    #[test]
+    fn visual_accents_preserve_clock_and_reset_state() {
+        let mut original = sampler(plain());
+        let mut shaped = sampler(plain());
+        shaped.set_visual_accents(true);
+        for s in [&mut original, &mut shaped] {
+            s.set_beat_clock(Some(&clock(180.0))).unwrap();
+            s.push(0.0, &Mapped::ZERO, None).unwrap();
+            let mut m = mapped(BASS, 1.0);
+            m.values[AMPLITUDE] = 1.0;
+            m.spectrum[7] = 0.7;
+            s.push(20.0, &m, None).unwrap();
+            s.sample(0.0).unwrap();
+        }
+        let a = original.sample(20.0).unwrap();
+        let mut b = shaped.sample(20.0).unwrap();
+        assert!(b.mapped.values[BASS] < a.mapped.values[BASS]);
+        b.mapped.values[BASS] = a.mapped.values[BASS];
+        assert_eq!(a, b);
+        shaped.set_visual_accents(false);
+        assert_eq!(shaped.sample(21.0), original.sample(21.0));
+        shaped.set_visual_accents(true);
+        shaped.sample(22.0).unwrap();
+        shaped.reset();
+        assert_eq!(shaped.sample(23.0).unwrap().mapped, Mapped::ZERO);
     }
 
     #[test]

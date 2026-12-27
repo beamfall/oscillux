@@ -75,3 +75,57 @@ test("unsupported inputs fail with source diagnostics", () => {
 		assert.throws(() => compile(raw.replace(key, change)), /line \d+:/);
 	assert.throws(() => compile(raw + "\nwarp_1=bad"), /duplicate/);
 });
+
+const basic = `[preset00]
+nWaveMode=2
+fDecay=0.96
+fGammaAdj=2
+wavecode_0_enabled=0
+wavecode_0_samples=256
+per_frame_1=q1=if(above(bass,1),int(3.7),
+per_frame_2=rand(10)); q2=equal(frame%16,0);
+per_frame_3=
+per_pixel_1=zoom=zoom+rad;rot=rot+atan2(y,x);
+`;
+test("default profile handles continuations, lazy branches and isolated pixels", () => {
+	const result = compile(basic);
+	assert.equal(result.legacy, true);
+	const m = milkMachine(result);
+	const state = m.frame(input(0, 2));
+	assert.equal(state.q1, 3);
+	assert.equal(state.q2, 1);
+	assert.equal(m.pixel(1, 0, 1, 0).zoom, 2);
+	assert.equal(m.pixel(0, 0, 0, 0).zoom, 1);
+	assert.equal(state.zoom, 1);
+	const next = m.frame(input(1 / 60, 0));
+	assert.equal(next.q2, 0);
+	assert.equal(next.q1, milkMachine(result).frame(input(0, 0)).q1);
+});
+test("older shader versions retain custom program checks", () => {
+	for (const version of [2, 3]) {
+		const edited = raw.replace(
+			/PSVERSION(_WARP|_COMP)?=4/g,
+			(s) => s.slice(0, -1) + version,
+		);
+		assert.deepEqual(compile(edited).glsl, preset.glsl);
+		assert.throws(
+			() => compile(edited.replace("GetBlur1", "UnknownBlur")),
+			/unsupported shader symbol/,
+		);
+	}
+});
+test("active content is never silently downgraded to a basic visual", () => {
+	assert.throws(
+		() => compile(basic.replace("enabled=0", "enabled=1")),
+		/active custom layer/,
+	);
+	assert.throws(
+		() => compile(basic + "shapecode_0_enabled=1\nmv_a=1"),
+		/active custom layer.*active motion vectors/,
+	);
+	assert.throws(() => compile(basic + "warp_1=bad"), /line|shader_body/);
+	assert.throws(
+		() => compile(basic + "per_pixel_2=zoom=unknown;"),
+		/unknown input/,
+	);
+});

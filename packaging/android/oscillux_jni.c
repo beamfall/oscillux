@@ -292,6 +292,10 @@ JNIEXPORT jint JNICALL JNI(reactionConfigDefault)(JNIEnv *env, jclass type, jint
 }
 JNIEXPORT jlong JNICALL JNI(reactionCreate)(JNIEnv *env, jclass type, jobject cfg) { UNUSED(); OscilluxReactionSampler *p = NULL; oscillux_reaction_create(BUF(OscilluxReactionConfig, cfg), &p); return (jlong)(uintptr_t)p; }
 JNIEXPORT void JNICALL JNI(reactionDestroy)(JNIEnv *env, jclass type, jlong p) { (void)env; UNUSED(); oscillux_reaction_destroy((OscilluxReactionSampler *)(uintptr_t)p); }
+JNIEXPORT jint JNICALL JNI(reactionSetVisualAccents)(JNIEnv *env, jclass type, jlong p, jboolean enabled) {
+    UNUSED();
+    return oscillux_reaction_set_visual_accents((OscilluxReactionSampler *)(uintptr_t)p, enabled ? 1u : 0u);
+}
 JNIEXPORT jint JNICALL JNI(reactionReset)(JNIEnv *env, jclass type, jlong p) { (void)env; UNUSED(); return oscillux_reaction_reset((OscilluxReactionSampler *)(uintptr_t)p); }
 /* Queues a mapped hop with the beat of element `index` of an OscilluxDspFrameExt array (a
  * pushExt output), or none when `exts` is null. */

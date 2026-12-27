@@ -117,6 +117,10 @@ class Chain {
   // Samples at host media time `time` into `values`.
   sample(time, values) {
     const s = this.sampler;
+    if (values.visualAccents !== (this.visualAccents ?? false)) {
+      if (s.setVisualAccents(values.visualAccents) !== 0) throw new Error('visual accents refused');
+      this.visualAccents = values.visualAccents;
+    }
     if (s.sample(time) !== 0) return;
     this.views();
     for (let i = 0; i < MAPPED.length; i++) values[MAPPED[i]] = this.out64[i];
@@ -345,7 +349,7 @@ export class Audio {
     this.values = {
       amplitude: 0, level: 0, bass: 0, mid: 0, treble: 0, onset: 0, bassImpact: 0, flux: 0, spectralCentroid: 0,
       beat: 0, downbeat: 0, beatPhase: 0, barPhase: 0, beatCount: 0, tempo: 0, confidence: 0, beatInBar: 0,
-      locked: false, spectrum: new Float32Array(64),
+      locked: false, visualAccents: false, spectrum: new Float32Array(64),
     };
     this.ctx = null;
     this.clock = null;
@@ -395,6 +399,10 @@ export class Audio {
   synthetic() { ++this.openGen; this.use(new Synthetic(this.m)); }
 
   get live() { return !(this.source instanceof Synthetic); }
+
+  // Stored on the stream so a new analysis chain after a seek or input change
+  // adopts the same response before its first displayed sample.
+  setVisualAccents(enabled) { this.values.visualAccents = Boolean(enabled); }
 
   setPaused(p) {
     this.paused = p;

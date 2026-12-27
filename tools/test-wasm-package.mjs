@@ -153,6 +153,7 @@ let clickTrain;
   assert.ok(reactionConfig.analysisLatencyMs > 0 && reactionConfig.onsetLatencyMs > 0 && reactionConfig.capacity === 256);
   reactionConfig.capacity = 4096;
   const clickMapper = new m.Mapper(m.MappingConfig.fromDsp(dspConfig)), reaction = new m.ReactionSampler(reactionConfig);
+  assert.equal(reaction.setVisualAccents(true), 0);
   assert.equal(reaction.pushWithBeat(0, clickMapper, clicks, 0), -2, 'no ext frames before pushExt');
   for (let start = 0; start < seconds * rate; start += chunk) {
     const input = new Float32Array(m.wasmMemory().buffer, clicks.inputPtr(), chunk);

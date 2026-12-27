@@ -27,9 +27,18 @@ bass impulses at frames 40 and 210 are independent of the waveform fixture.
 The compiler emits `preset.json` with format `oscillux-milk/1`, source SHA-256,
 ordered scalar expression trees, wave parameters, source shader rows and WebGL
 lowering. The preview interprets the scalar trees without evaluating source as
-JavaScript. The supported profile covers preset00 version 201, scalar assignments,
-dx/dy pixel displacement, thick additive stereo waves and straight-line warp and
-composite shader bodies. Unknown settings and functions fail import. The browser
+JavaScript. The custom shader profile accepts preset versions 200 and 201 and
+shader versions 2–4 for supported straight-line bodies. It handles dx/dy pixel
+displacement and thick additive stereo waves. Active unsupported layers fail import.
+
+Files without either shader body use the default preview pipeline, including files
+with only a preset00 header. Numbered lines may continue expressions. Scalar
+programs support lazy conditionals, comparisons, integer remainder and common
+math functions. The preview evaluates local transforms on a 48 by 36 mesh,
+draws approximate built-in waveform modes 0–7, applies feedback decay, borders,
+echo, gain and color filters. Enabled custom layers, visible motion vectors and
+nonzero fShader need separate rendering work. Compilation does not prove fidelity.
+The browser
 checks GLSL types at link and compile time. Use curated inputs only. There is no
 catalog registration, native backend or runtime file picker. Blur kernels, noise,
 warp coordinates, random sequence and smoothing are approximations.

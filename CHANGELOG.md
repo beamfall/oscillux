@@ -10,6 +10,12 @@ addition below kept ABI version 1: no existing signature, struct layout or statu
 
 ## [Unreleased]
 
+### Added
+
+- `oscillux_reaction_set_visual_accents` enables optional band smoothing and adaptive
+  transient accents on a reaction sampler. The same mapped fields serve the entire catalog.
+  The default is off. Existing structure layouts and beat clock outputs are unchanged.
+
 ## [0.2.31] - 2026-12-23
 
 ### Added

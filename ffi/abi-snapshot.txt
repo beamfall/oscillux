@@ -227,6 +227,7 @@ function int32_t oscillux_reaction_queued(const OscilluxReactionSampler *handle,
 function int32_t oscillux_reaction_reset(OscilluxReactionSampler *handle)
 function int32_t oscillux_reaction_sample(OscilluxReactionSampler *handle, double time_ms, OscilluxReaction *out)
 function int32_t oscillux_reaction_set_beat_clock(OscilluxReactionSampler *handle, const OscilluxBeatClock *clock)
+function int32_t oscillux_reaction_set_visual_accents(OscilluxReactionSampler *handle, uint32_t enabled)
 function const char *oscillux_status_string(int32_t status)
 function int32_t oscillux_sweet_fade_config_default(OscilluxSweetFadeConfig *out)
 function int32_t oscillux_sweet_fade_eval_gains(const OscilluxSweetFadePlan *plan, double progress, OscilluxSweetFadeGains *out_gains)

@@ -459,6 +459,7 @@ public final class AdapterSmoke {
             }
             require(Math.abs(tempo-120)<=0.04*120 && beats>=12);
             require(sampler.queued()==hops && sampler.push(Double.NaN, clickMapped, null, 0)<0 && sampler.push(1e9, clickMapped, clickExt, 128)<0);
+            require(sampler.setVisualAccents(true)==0);
             require(sampler.sample(0, reaction.asReadOnlyBuffer())<0 && sampler.sample(Double.POSITIVE_INFINITY, reaction)<0);
             boolean locked=false;
             for (int k=0; k<60*11; k++) {

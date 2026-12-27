@@ -513,6 +513,10 @@ unsafe fn frame(
         OSCILLUX_OK
     );
     assert_eq!(
+        oscillux_reaction_set_visual_accents(h.reaction, 1),
+        OSCILLUX_OK
+    );
+    assert_eq!(
         oscillux_reaction_sample(h.reaction, media + 20.0, reaction),
         OSCILLUX_OK
     );
