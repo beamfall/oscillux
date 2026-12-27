@@ -86,7 +86,10 @@ export function warpMesh(machine, s, mesh, nx, ny, width, height) {
 				f(2 * r - 1),
 			);
 			const zoom = Math.min(100, Math.max(0.01, v.zoom));
-			const z = f(0.5 / f(Math.pow(f(zoom), f(power))));
+			// Keep the reciprocal finite with room for stretch and aspect scaling.
+			// Otherwise even the center becomes NaN when zoom underflows.
+			const divisor = f(Math.pow(f(zoom), f(power)));
+			const z = f(0.5 / Math.max(1e-30, divisor));
 			const cx = f(v.cx),
 				cy = f(v.cy);
 			const amount = v.warp * 0.0035;

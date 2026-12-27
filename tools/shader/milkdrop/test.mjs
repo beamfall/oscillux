@@ -506,6 +506,15 @@ test("mesh evaluates aspect-correct pixel inputs and rotates in pixel units", ()
 		assert.equal(0.5 + mesh[i] / 2, mesh[i + 2]);
 		assert.equal(0.5 + mesh[i + 1] / 2, mesh[i + 3]);
 	}
+	// A radial exponent of 100 at the center can underflow the zoom divisor.
+	for (const zoomexp of [0.01, 10]) {
+		controls.zoom = 0.01;
+		controls.zoomexp = zoomexp;
+		draw();
+		assert.ok(mesh.every(Number.isFinite));
+		assert.deepEqual([...mesh.slice(18, 20)], [0.5, 0.5]);
+	}
+	controls.zoom = controls.zoomexp = 1;
 	controls.rot = Math.PI / 2;
 	draw();
 	assert.deepEqual([...mesh.slice(6, 8)], [0.75, 0.5]);
