@@ -19,13 +19,14 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 	const stages = [warp, comp].map((code) => (code ? program(code) : null));
 	// Pair adjacent taps using bilinear filtering. The two kernels each
 	// sum to 36.6 across both sides of the sample.
-	// Use the reference single-precision pair weights, tap offsets and
-	// reciprocal. Recomputing them from decimal sums changes rounding.
+	// Pass the single-precision kernel as uniforms as in the Metal port.
+	// Folding the weights into the shader changes rounding in later passes.
 	// Blur interpolates across one quad. Reusing the warp grid introduces
 	// small UV changes that grow through repeated feedback.
 	const down = program(
 		`uniform vec2 stepUV, origin, range;
- uniform float edge;
+ uniform float edge, normalization;
+ uniform vec4 weights, distances;
  vec3 pairAt(float distanceUV) {
    vec2 offset=distanceUV*stepUV;
    return texture(image,uv+origin-offset).rgb+texture(image,uv+origin+offset).rgb;
@@ -33,14 +34,14 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
  void main(){
    vec3 c;
    if(stepUV.x>0.){
-     c=7.8*pairAt(0.9743589162826538)+6.4*pairAt(2.90625)
-       +3.1*pairAt(4.77419376373291)+pairAt(6.6);
+     c=weights.x*pairAt(distances.x)+weights.y*pairAt(distances.y)
+       +weights.z*pairAt(distances.z)+weights.w*pairAt(distances.w);
    }else{
-     c=14.200000762939453*pairAt(0.9014084339141846)+4.1*pairAt(2.487804889678955);
+     c=weights.x*pairAt(distances.x)+weights.y*pairAt(distances.y);
    }
    vec2 border=min(uv,1.-uv);
    float mask=mix(1.,clamp(sqrt(min(border.x,border.y))*5.,0.,1.),edge);
-   color=vec4((c*0.027322402223944664*range.x+range.y)*mask,1.);
+   color=vec4((c*normalization*range.x+range.y)*mask,1.);
  }`,
 		`#version 300 es
  out vec2 uv;
@@ -166,6 +167,19 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		gl.uniform2f(down.origin, ox, oy);
 		gl.uniform2f(down.range, scale, bias);
 		gl.uniform1f(down.edge, edge);
+		if (dx) {
+			gl.uniform4f(down.weights, 7.8, 6.4, 3.1, 1);
+			gl.uniform4f(
+				down.distances,
+				0.9743589162826538,
+				2.90625,
+				4.77419376373291,
+				6.6,
+			);
+		} else {
+			gl.uniform4f(down.weights, 14.200000762939453, 4.1, 0, 0);
+			gl.uniform4f(down.distances, 0.9014084339141846, 2.487804889678955, 0, 0);
+		}
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 	}
 	// Warp samples the preceding blur. Composite samples the refreshed
@@ -174,6 +188,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		if (!levels.length) return;
 		gl.activeTexture(gl.TEXTURE0);
 		gl.useProgram(down.p);
+		gl.uniform1f(down.normalization, 0.027322402223944664);
 		gl.bindSampler(0, clampSampler);
 		let width = w,
 			height = h;
