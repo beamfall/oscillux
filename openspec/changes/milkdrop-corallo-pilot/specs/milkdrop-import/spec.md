@@ -235,3 +235,12 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **WHEN** the offline preview uploads a decoded external image
 - **THEN** it reverses the row order to match the Metal image loader
 - **AND** the stored RGBA bytes, generated noise and feedback keep their original order
+
+#### Scenario: A spectrum point falls near a byte or pixel boundary
+- **WHEN** the offline preview transforms 512 stereo samples for a custom spectrum wave
+- **THEN** it uses the reference 512-tap window and rounds both products of every complex multiplication to single precision before combining them
+- **AND** the spectrum gain and packed opacity preserve the reference rounding order
+
+#### Scenario: A bright point falls inside a feedback border
+- **WHEN** the preview blends a border over a bright point
+- **THEN** it packs the border input channels to byte precision before blending into history

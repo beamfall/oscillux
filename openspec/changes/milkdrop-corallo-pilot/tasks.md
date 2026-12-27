@@ -48,4 +48,5 @@
 - [x] Check the mesh clock against the reference timestamps and repeat the 99 reset checks.
 - [x] Measure subpixel warp error before and after rounding grid positions.
 - [x] Compare early dot coverage and accumulated error for the spectrum waves.
-- [ ] Verify external image orientation for Cream #68, #70 and #80 and check all 99 replays.
+- [x] Verify external image orientation for Cream #68, #70 and #80 and check all 99 replays.
+- [ ] Compare the intermediate FFT and first divergent spectrum points with the pinned Metal port and verify all 99 feedback replays.
