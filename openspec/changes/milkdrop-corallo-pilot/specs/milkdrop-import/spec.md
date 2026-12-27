@@ -249,3 +249,8 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 - **WHEN** the renderer warps and blurs the previous frame
 - **THEN** it preserves single-precision clip positions and the reference rounding boundaries through mesh rotation and translation
 - **AND** the separable blur samples a full-screen quad independently of the warp mesh
+
+#### Scenario: Custom polygon tint passes through the same sampling path
+- **WHEN** the offline renderer draws a custom polygon
+- **THEN** the fragment shader multiplies the interpolated RGB by a sampled texel, using white for untextured shapes and previous feedback for textured shapes
+- **AND** only the interpolated vertex opacity controls the blend
