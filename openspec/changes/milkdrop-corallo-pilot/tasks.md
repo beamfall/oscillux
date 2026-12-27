@@ -40,3 +40,4 @@
 - [ ] Check nested blur ranges, first-frame history and collection imports.
 - [ ] Verify custom wave sampling, bounds and reset on the matched previews.
 - [ ] Measure random stream isolation and waveform geometry on the same 99 presets.
+- [ ] Compare deterministic shader noise, blur targets and reset against the same 99 captures, with separate Cream results.

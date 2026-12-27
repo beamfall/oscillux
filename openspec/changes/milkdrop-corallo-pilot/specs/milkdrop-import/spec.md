@@ -159,3 +159,14 @@ The offline mesh preview SHALL produce deterministic fractional random values wi
 #### Scenario: Stereo waveform
 - **WHEN** rendering a default waveform with a non-square viewport
 - **THEN** the preview applies the mode's stereo channel selection, sampling and aspect correction before feedback
+
+### Requirement: Reproducible shader textures
+The offline preview SHALL generate deterministic quality-specific noise independent of sampler order and shader animation. Blur passes SHALL use the reference downsampling schedule and feedback precision where available. Temporal history SHALL reset on replay.
+
+#### Scenario: Reordered noise samplers
+- **WHEN** the same noise map is used in different stages or beside other maps
+- **THEN** its channels, spatial smoothing and repeat boundaries are identical
+
+#### Scenario: Feedback pyramid
+- **WHEN** the 960 by 540 preview requests all three blur levels
+- **THEN** the output levels measure 240 by 136, 112 by 68 and 48 by 36 and use the same normalized format as feedback
