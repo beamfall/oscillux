@@ -55,3 +55,5 @@ Diagnose remaining OSC-0066 presets with bounded equation memory, shader compati
 Use the pinned MilkDrop 2020 Metal captures to evaluate feedback geometry and pass ordering in the offline mesh preview. Keep analysis input, preset hashes, options and capture times fixed. Check additional collections separately without distributing their files.
 
 Support preset blur ranges seen in the additional original and En D collections. Limit changes to offline feedback, including the timing of filtered history.
+
+Correct the custom waveform inputs that feed later warp frames. Use the reference port's stereo amplitude convention and centered smoothing while keeping raw analysis bands fixed.

@@ -141,3 +141,10 @@ The mesh preview SHALL keep blur levels across frames, filter the previous feedb
 #### Scenario: Reset
 - **WHEN** a warp reads a blur level immediately after reset
 - **THEN** previous playback does not contribute to that sample
+
+### Requirement: Custom waveform feedback
+Custom waveform layers SHALL read centered stereo samples, apply bidirectional smoothing and scaling, and initialize point coordinates from the two channel values.
+
+#### Scenario: Constant stereo input
+- **WHEN** a custom wave uses a constant input on each channel
+- **THEN** smoothing retains each constant and default coordinates follow the respective scaled channels

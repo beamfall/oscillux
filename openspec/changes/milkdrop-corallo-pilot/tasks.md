@@ -38,3 +38,4 @@
 
 - [ ] Verify mesh coordinates, reset and feedback against the frozen 99. Report additional collection coverage separately.
 - [ ] Check nested blur ranges, first-frame history and collection imports.
+- [ ] Verify custom wave sampling, bounds and reset on the matched previews.
