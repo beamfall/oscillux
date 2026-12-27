@@ -41,3 +41,4 @@
 - [ ] Verify custom wave sampling, bounds and reset on the matched previews.
 - [ ] Measure random stream isolation and waveform geometry on the same 99 presets.
 - [ ] Compare deterministic shader noise, blur targets and reset against the same 99 captures, with separate Cream results.
+- [ ] Compare successive feedback, mesh and register snapshots for Cream #68, #50, #76 and #85, then verify the frozen 99 and replay.

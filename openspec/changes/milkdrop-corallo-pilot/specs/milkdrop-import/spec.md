@@ -186,3 +186,16 @@ The offline preview SHALL generate deterministic quality-specific noise independ
 #### Scenario: Mesh preview for straight-line shaders
 - **WHEN** the offline importer receives `--mesh` for a supported straight-line preset
 - **THEN** it uses the same mesh and feedback renderer as mixed programs without enabling recovery, changing the source hash or changing the default trace compiler
+
+### Requirement: Accumulated feedback and equation state
+
+The offline mesh renderer SHALL evaluate vertices in the Metal reference order, preserve private pixel scratch variables across vertices and reset them on restart. Each vertex SHALL receive fresh transform inputs. Frame equations SHALL begin with the q registers saved after initialization. Warp and blur SHALL use the reference mesh diagonal.
+
+#### Scenario: Sequential displacement
+- **WHEN** a pixel equation adds to a scratch variable and uses it for displacement
+- **THEN** the next vertex sees the updated scratch variable and its own original coordinates and transform inputs
+- **AND** replay from reset reproduces the original mesh and feedback
+
+#### Scenario: Frame registers
+- **WHEN** a frame equation modifies a q register
+- **THEN** its new value is available to that frame's shaders and the next frame begins from the initialized value
