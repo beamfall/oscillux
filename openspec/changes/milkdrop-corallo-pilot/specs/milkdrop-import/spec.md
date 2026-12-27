@@ -230,3 +230,7 @@ The offline mesh preview SHALL draw custom shapes before custom waves, pack thei
 #### Scenario: Sequential frame timing
 - **WHEN** the mesh preview plays consecutive frames at 60 Hz
 - **THEN** its clock advances by the reference single-precision step and returns to zero on replay
+
+#### Scenario: Warp precision
+- **WHEN** a mesh point is transformed for the next feedback frame
+- **THEN** the preview uses the reference single-precision grid and rounds displacement before undoing the aspect correction
