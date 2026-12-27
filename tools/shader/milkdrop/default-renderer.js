@@ -23,7 +23,12 @@ function createPreview(canvas) {
 	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
 	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
 	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-	gl.bufferData(gl.ARRAY_BUFFER, mesh.byteLength, gl.DYNAMIC_DRAW);
+	const lines = new Float32Array(64 * 48 * 4);
+	gl.bufferData(
+		gl.ARRAY_BUFFER,
+		Math.max(lines.byteLength, mesh.byteLength),
+		gl.DYNAMIC_DRAW,
+	);
 	gl.enableVertexAttribArray(0);
 	const vertex = `#version 300 es
  layout(location=0) in vec4 point;
@@ -311,6 +316,21 @@ function createPreview(canvas) {
 					: (input?.pcm?.[2 * i + ch] ?? 0),
 			prev.tex,
 		);
+		const count = motionLines(s, mesh, nx, ny, w, h, lines);
+		if (count) {
+			gl.useProgram(wave.p);
+			gl.uniform4f(
+				wave.ink,
+				clamp(s.mv_r),
+				clamp(s.mv_g),
+				clamp(s.mv_b),
+				clamp(s.mv_a),
+			);
+			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+			gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+			gl.bufferSubData(gl.ARRAY_BUFFER, 0, lines, 0, count * 2);
+			gl.drawArrays(gl.LINES, 0, count);
+		}
 		drawWave(s, input);
 		gl.disable(gl.BLEND);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);

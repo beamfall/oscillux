@@ -172,7 +172,7 @@ export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
 	}
 	if (!seen.has("[preset00]")) issues.push("missing preset header");
 	const active = layers(lines, issues);
-	if (settings.mv_a !== 0) issues.push("active motion vectors");
+
 	if (
 		!Number.isInteger(settings.wave_mode) ||
 		settings.wave_mode < 0 ||
@@ -236,10 +236,9 @@ export function legacyProfile(lines, sha256, textureDirectory, zeroVariables) {
 		if (stage === "pixel") for (const k of controls) known.add(k);
 		for (const s of statements) {
 			if (
-				s.target === "mv_a" ||
-				(stage === "pixel" &&
-					Object.hasOwn(settings, s.target) &&
-					!controls.has(s.target))
+				stage === "pixel" &&
+				Object.hasOwn(settings, s.target) &&
+				!controls.has(s.target)
 			)
 				issues.push("line " + s.line + ": unsupported target " + s.target);
 			known.add(s.target);

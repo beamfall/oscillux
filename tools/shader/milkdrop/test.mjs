@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { compile } from "./import.mjs";
+import { motionLines } from "./motion.js";
 import { milkMachine } from "./runtime.js";
 const raw = readFileSync(new URL("./corallo.milk", import.meta.url), "utf8");
 const preset = compile(raw);
@@ -71,7 +72,7 @@ test("unsupported inputs fail with source diagnostics", () => {
 		["monitor = kick", "decay = 0.8"],
 		["value1*0.40", "value1*rand(2)"],
 		["GetBlur1", "GetBlur4"],
-		["mv_a=0", "mv_a=1"],
+		["mv_a=0", "mv_a=invalid"],
 		["wavecode_0_samples=512", "wavecode_0_samples=1024"],
 	])
 		assert.throws(() => compile(raw.replace(key, change)), /line \d+:/);
@@ -128,8 +129,8 @@ test("active content is never silently downgraded to a basic visual", () => {
 		/active custom layer/,
 	);
 	assert.throws(
-		() => compile(basic + "shapecode_0_enabled=1\nmv_a=1"),
-		/active motion vectors/,
+		() => compile(basic + "per_pixel_2=mv_a=1;"),
+		/unsupported target mv_a/,
 	);
 	assert.throws(() => compile(basic + "warp_1=bad"), /line|shader_body/);
 	assert.throws(
@@ -259,5 +260,45 @@ comp_1=shader_body { ret=GetPixel(uv); }`);
 				"[preset00]\nshapecode_0_enabled=1\nshape_0_per_frame1=gmegabuf(2)=1;",
 			),
 		/layer buffer write/,
+	);
+});
+
+test("motion controls follow frame equations, including initially invisible presets", () => {
+	const p = compile(
+		"[preset00]\nnMotionVectorsX=3.2\nnMotionVectorsY=48\nmv_a=0\nper_frame_1=mv_a=above(bass,1);mv_r=time;mv_x=mv_x+1;\nwarp_1=shader_body {ret=GetPixel(uv);}\ncomp_1=shader_body {ret=GetPixel(uv);}",
+	);
+	const m = milkMachine(p);
+	assert.equal(m.frame(input(0, 1)).mv_a, 0);
+	const s = m.frame(input(0.25, 2));
+	assert.deepEqual([s.mv_a, s.mv_r, s.mv_x, s.mv_y], [1, 0.25, 4.2, 48]);
+	m.reset();
+	assert.equal(m.frame(input(0, 1)).mv_a, 0);
+});
+test("motion geometry uses both warp triangles and preserves signed displacement", () => {
+	// Only the upper-right corner moves. Bilinear interpolation would affect both halves.
+	const mesh = [0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0.75, 1];
+	const lines = new Float32Array(64 * 48 * 4);
+	const grid = {
+		mv_x: 1.25,
+		mv_y: 1.25,
+		mv_a: 1,
+		mv_l: 2,
+		mv_dx: 0.25,
+		mv_dy: -0.25,
+	};
+	const draw = (overrides) =>
+		motionLines({ ...grid, ...overrides }, mesh, 1, 1, 800, 600, lines);
+	assert.equal(draw({}), 2);
+	assert.deepEqual([...lines.slice(0, 4)], [0.75, 0.75, 0.5, 0.75]);
+	assert.equal(draw({ mv_l: -1 }), 2);
+	assert.equal(lines[2], 0.875);
+	assert.equal(draw({ mv_dx: -0.25, mv_dy: 0.25 }), 2);
+	assert.ok(lines[2] > 0.25 && lines[2] < 0.26);
+	assert.equal(draw({ mv_a: 0 }), 0);
+	assert.equal(draw({ mv_y: 0 }), 0);
+	assert.equal(draw({ mv_dx: 2 }), 0);
+	assert.equal(
+		draw({ mv_x: 10000, mv_y: 10000, mv_dx: -0.001, mv_dy: 0.001 }),
+		64 * 48 * 2,
 	);
 });

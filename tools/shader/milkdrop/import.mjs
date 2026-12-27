@@ -49,13 +49,16 @@ export function compile(source, textureDirectory, zeroVariables = false) {
 	// feedback programs. The mesh renderer owns mixed and multi-layer presets.
 	const mixed = lines.some((line) => {
 		const match =
-			/^\s*(shapecode_\d+_enabled|fwavealpha|fshader|fvideoechoalpha|wavecode_\d+_bspectrum)\s*=\s*([^/]+)/i.exec(
+			/^\s*(shapecode_\d+_enabled|fwavealpha|mv_a|fshader|fvideoechoalpha|wavecode_\d+_bspectrum)\s*=\s*([^/]+)/i.exec(
 				line,
 			);
 		return match && Number(match[2]) > 0;
 	});
 	if (
 		mixed ||
+		lines.some((l) =>
+			/^\s*per_frame_(?:init_)?\d+\s*=.*\bmv_a\b/i.test(l.split("//")[0]),
+		) ||
 		lines.some(
 			(l) =>
 				/^\s*(warp|comp)_\d+\s*=/.test(l) &&
@@ -307,7 +310,14 @@ if (
 				read("sample.js") +
 				"\n" +
 				(preset.legacy
-					? read("layer-renderer.js") + "\n" + read("bindings.js")
+					? read("motion.js").replace(
+							"export function motionLines",
+							"function motionLines",
+						) +
+						"\n" +
+						read("layer-renderer.js") +
+						"\n" +
+						read("bindings.js")
 					: "") +
 				"\n" +
 				"\n" +
