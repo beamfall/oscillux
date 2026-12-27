@@ -644,3 +644,13 @@ test("all default waves use bounded stereo lookahead and close the radial ring",
 		assert.ok(curve.subarray(0, size * 2).every(Number.isFinite));
 	}
 });
+
+test("Metal waveform smoothing uses four weighted taps including the endpoint", () => {
+	const block = new Float32Array(1024).fill(1);
+	const samples = new Float32Array(1024);
+	prepareWave(block, samples, 2, 1, 0.5);
+	assert.equal(samples[0], 0.9375);
+	// SampleBuffer::Smooth derives all four weights from (1 - smoothing).
+	prepareWave(block, samples, 2, 1, 1);
+	assert.ok(samples.every((value) => value === 0));
+});
