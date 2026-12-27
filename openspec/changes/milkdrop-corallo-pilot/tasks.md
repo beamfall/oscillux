@@ -10,6 +10,8 @@
 
 ## Implementation
 
+- [ ] Compile the Corallo fixture and verify imported audio response, waveform and shader programs.
+
 - [ ] Port Corallo's feedback state, blur response, waveform geometry and colour composite.
 - [ ] Implement the pass and waveform contracts in each Beamfall host that ships Corallo.
 - [ ] Register Corallo only after the parity capture and safety review pass.

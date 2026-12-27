@@ -13,6 +13,8 @@ Beamfall clients that host Oscillux as its acceptance target.
 
 ## What changes
 
+- Compile curated .milk files offline into versioned programs, including inspectable audio response equations.
+
 - Establish a deterministic reference capture for M0Rf30's MIT-licensed Corallo Vivo preset,
   source commit 3c2c5170f4238363594f4c6bf2f4f0050ecfbc2a, including synthetic stereo
   audio, frame times, source and renderer version.
