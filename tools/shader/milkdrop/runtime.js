@@ -77,6 +77,17 @@ export function milkMachine(preset) {
 		exp: Math.exp,
 		rand: (n) => Math.floor(random() * n),
 	};
+	function finite(value, message) {
+		if (preset.guardLayers && owner !== preset && Math.abs(value) > 1e30)
+			return Math.sign(value) * 1e30;
+		if (!Number.isFinite(value))
+			throw Error(
+				typeof message === "number"
+					? "non-finite value on line " + message
+					: message,
+			);
+		return value;
+	}
 	function evaluate(node, env) {
 		if (typeof node === "number") return node;
 		if (typeof node === "string") return env[node] ?? state[node] ?? 0;
@@ -88,8 +99,7 @@ export function milkMachine(preset) {
 		}
 		if (op === "set") {
 			const v = evaluate(node[2], env);
-			if (!Number.isFinite(v)) throw Error("non-finite assignment");
-			return (env[node[1]] = v);
+			return (env[node[1]] = finite(v, "non-finite assignment"));
 		}
 		if (op === "store") {
 			const index = Math.trunc(evaluate(node[2], env));
@@ -99,8 +109,7 @@ export function milkMachine(preset) {
 			const cell = address(index),
 				mem = memory(node[1]);
 			const next = node[3] ? binary[node[3]](mem[cell], v) : v;
-			if (!Number.isFinite(next)) throw Error("non-finite buffer value");
-			return (mem[cell] = next);
+			return (mem[cell] = finite(next, "non-finite buffer value"));
 		}
 		if (op === "while") {
 			let value;
@@ -139,18 +148,17 @@ export function milkMachine(preset) {
 	function run(program, env) {
 		for (const statement of program) {
 			if (statement.body) {
-				for (let i = 0; i < statement.count; i++) run(statement.body, env);
+				for (let i = 0; i < statement.count; i++) {
+					spend();
+					run(statement.body, env);
+				}
 				continue;
 			}
 			const index =
 				statement.index === undefined
 					? undefined
 					: address(evaluate(statement.index, env));
-			let value = evaluate(statement.expression, env);
-			if (preset.guardLayers && owner !== preset && Math.abs(value) > 1e30)
-				value = Math.sign(value) * 1e30;
-			if (!Number.isFinite(value))
-				throw Error("non-finite value on line " + statement.line);
+			const value = finite(evaluate(statement.expression, env), statement.line);
 			if (index === undefined) env[statement.target] = value;
 			else (buffer ??= new Float64Array(65536))[index] = value;
 		}
@@ -158,7 +166,7 @@ export function milkMachine(preset) {
 	}
 	function frame(inputs) {
 		owner = preset;
-		remaining = state ? 8192 : 32768;
+		remaining = 32768;
 		const init = !state;
 		state ??= Object.create(null);
 		Object.assign(state, preset.settings, inputs);
@@ -171,6 +179,7 @@ export function milkMachine(preset) {
 			state.treb = inputs.treb ?? inputs.treb_att;
 		}
 		if (init) run(preset.programs.init, state);
+		remaining = 8192;
 		return run(preset.programs.frame, state);
 	}
 	function wave(w, points, sample) {

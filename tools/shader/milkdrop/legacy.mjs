@@ -228,7 +228,7 @@ export function legacyProfile(
 		const joined = joinedRows(group.sort((a, b) => a.index - b.index));
 		programs[stage] = joined.flatMap(({ value, line }) => {
 			try {
-				// Accept standalone literal loops only. No nesting or data-dependent work.
+				// Keep the compact representation for simple literal loops. Both paths share a runtime budget.
 				const loop = /^loop\s*\(\s*(\d+)\s*,(.*);\s*\)\s*;?$/.exec(value);
 				if (
 					stage !== "pixel" &&

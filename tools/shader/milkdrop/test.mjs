@@ -446,3 +446,27 @@ test("malformed rows, shader precision and range recovery require opt-in", () =>
 		assert.equal(m.layer(p.layers[0], 0).t1, guardLayers ? 1e30 : 1e29 * 100);
 	}
 });
+
+test("literal and dynamic loops consume the same per-frame work allowance", () => {
+	const src =
+		"[preset00]\n" +
+		Array.from(
+			{ length: 4 },
+			(_, i) => "per_frame_" + i + "=loop(2048,q1+=1;);",
+		).join("\n");
+	const m = milkMachine(compile(src + "\nper_frame_5=n=1;loop(n,q1+=1;);"));
+	assert.throws(() => m.frame(input(0, 1)), /budget/);
+});
+test("layer range guard applies inside sequences and local memory", () => {
+	const p = compile(
+		basic +
+			"shapecode_0_enabled=1\nshape_0_per_frame1=x=1e29*100;megabuf(0)=-1e31;y=megabuf(0)/2;",
+		undefined,
+		false,
+		{ guardLayers: true },
+	);
+	const m = milkMachine(p);
+	m.frame(input(0, 1));
+	const { x, y } = m.layer(p.layers[0], 0);
+	assert.deepEqual([x, y], [1e30, -5e29]);
+});
