@@ -179,8 +179,7 @@ function createPreview(canvas) {
 		stereo = new Float32Array(1024),
 		curve = new Float32Array(1920),
 		points = new Float32Array(1024);
-	function drawWave(s, input, clip) {
-		const mode = Math.trunc(s.wave_mode);
+	function drawWave(s, input, mode, clip) {
 		if (mode < 0 || mode > 7)
 			throw Error("unsupported dynamic wave mode " + mode);
 		const vol = (s.bass + s.mid + s.treb) / 3;
@@ -295,12 +294,13 @@ function createPreview(canvas) {
 		// Use one stroke convention for both passes in the fixed stereo
 		// pipeline. Other waveform layouts and translated shaders still use
 		// normalized points for their feedback geometry.
+		const mode = Math.trunc(s.wave_mode);
 		const clip =
 			!preset.translated?.warp &&
 			!preset.translated?.comp &&
 			!s.wave_thick &&
 			!s.wave_dots &&
-			(s.wave_mode === 2 || s.wave_mode === 3);
+			(mode === 2 || mode === 3);
 		const count = hasMesh && motionLines(s, mesh, nx, ny, w, h, lines, clip);
 		if (count) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, prev.fb);
@@ -339,7 +339,7 @@ function createPreview(canvas) {
 			prev.tex,
 			s.wave_scale,
 		);
-		drawWave(s, input, clip);
+		drawWave(s, input, mode, clip);
 
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
 		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
