@@ -346,3 +346,8 @@ The offline mesh preview SHALL match the pinned compiler's global initialization
 #### Scenario: Mode 4 and a textured outline feed a composite
 - **WHEN** a thin scrolling waveform and a textured polygon outline contribute to a translated shader pair
 - **THEN** the preview preserves the reference single-precision sample positions, stroke joins and packed colors
+
+#### Scenario: Display angles and planar rotations
+- **WHEN** a composite reads the polar angle
+- **THEN** it receives a grid angle with separate values on each side of the positive horizontal axis and quadrant-specific center values
+- **AND** a simple row-vector rotation by a two-dimensional matrix retains the reference multiplication order

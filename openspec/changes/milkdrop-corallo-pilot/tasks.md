@@ -64,3 +64,5 @@
 - [x] Verify integer remainder grouping on fractional mesh coordinates and compare the resulting warp against the pinned renderer.
 - [x] Independently verify the math cases and compare all mesh coordinates and frame registers on the stereo fixture.
 - [ ] Compare grouped initializers, display radius and stroke geometry with the Metal reference. Verify all 99 resets and the 120-frame comparisons for #32, #10, #73 and #76.
+
+- [ ] Check the display angle seam and row-vector product order against the reference.

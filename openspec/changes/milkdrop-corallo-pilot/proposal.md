@@ -75,3 +75,5 @@ Limit clip-space strokes to the fixed thin stereo pipeline. Wider changes reduce
 ## Composite radius and shader initializers (OSC-0066)
 
 Match the pinned Metal compiler’s treatment of grouped scalar shader constants and its separate display mesh radius. Preserve the source waveform and textured outline geometry as they reach the next composite. Recheck the paired collection and four complete reference sequences.
+
+Preserve the order of row-vector rotations and interpolate display angles on the same grid as the radius, including the duplicated axes.
