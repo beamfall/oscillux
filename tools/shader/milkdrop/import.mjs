@@ -345,10 +345,7 @@ if (
 				"<script>\nconst preset = " +
 				JSON.stringify(preset).replaceAll("<", "\\u003c") +
 				";\n" +
-				read("runtime.js").replace(
-					"export function milkMachine",
-					"function milkMachine",
-				) +
+				read("runtime.js").replaceAll("export function ", "function ") +
 				"\n" +
 				read("sample.js") +
 				"\n" +
@@ -362,7 +359,9 @@ if (
 							"bindings.js",
 						]
 							.map((name) =>
-								read(name).replaceAll("export function ", "function "),
+								read(name)
+									.replace('import { legacyTrig } from "./runtime.js";', "")
+									.replaceAll("export function ", "function "),
 							)
 							.join("\n")
 					: "") +

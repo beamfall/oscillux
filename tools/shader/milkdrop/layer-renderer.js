@@ -72,26 +72,30 @@ export function layerChannel(value) {
 
 // Keep positions in clip space until rasterization. Rounding to normalized
 // coordinates first can move a fan edge and change its interpolated opacity.
-export function shapeVertices(v, w, h, vertex) {
+export function shapeVertices(v, w, h, vertex, fixed = false) {
 	const n = Math.max(3, Math.min(100, Math.trunc(v.sides)));
 	const f = Math.fround;
 	const x = f(v.x * 2 - 1),
 		y = f(1 - v.y * 2);
 	const aspect = f(h / w),
 		radius = f(v.rad);
+	// Keep the previous texture projection for translated shader pairs.
+	const z = Math.max(0.001, f(v.tex_zoom)),
+		scale = 0.5 / Math.max(0.001, v.tex_zoom);
 	vertex(0, x, y, 0.5, 0.5, v.r, v.g, v.b, v.a);
 	for (let i = 0; i <= n; i++) {
 		// Reuse the starting angle for the closing vertex.
 		const angle = (f((i % n) / n) + 0.125) * Math.PI * 2;
 		const a = f(angle + f(v.ang)),
-			t = f(angle + f(v.tex_ang)),
-			z = 0.5 / Math.max(0.001, v.tex_zoom);
+			t = f(angle + f(v.tex_ang));
 		vertex(
 			i + 1,
 			x + f(radius * f(Math.cos(a))) * aspect,
 			y + radius * f(Math.sin(a)),
-			0.5 + (Math.cos(t) * z * h) / w,
-			0.5 + Math.sin(t) * z,
+			fixed
+				? 0.5 + f((0.5 * f(Math.cos(t))) / z) * aspect
+				: 0.5 + (Math.cos(t) * scale * h) / w,
+			fixed ? 0.5 + f((0.5 * f(Math.sin(t))) / z) : 0.5 + Math.sin(t) * scale,
 			v.r2,
 			v.g2,
 			v.b2,
@@ -156,7 +160,13 @@ function makeLayers(gl, machine, program, w, h, stroke, white) {
 		const clip = Boolean(
 			v.textured && preset.translated?.warp && preset.translated?.comp,
 		);
-		const n = shapeVertices(v, w, h, vertex);
+		const n = shapeVertices(
+			v,
+			w,
+			h,
+			vertex,
+			!preset.translated?.warp && !preset.translated?.comp,
+		);
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, (n + 2) * 8);
 		gl.blendFunc(gl.SRC_ALPHA, v.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
 		gl.bindTexture(gl.TEXTURE_2D, v.textured ? feedback : white);
@@ -202,8 +212,8 @@ function makeLayers(gl, machine, program, w, h, stroke, white) {
 			// Custom wave coordinates are measured in units of the longer axis.
 			vertex(
 				i,
-				0.5 + (v.x - 0.5) * Math.max(1, h / w),
-				0.5 + (v.y - 0.5) * Math.max(1, w / h),
+				Math.fround(v.x * 2 - 1) * Math.fround(Math.max(1, h / w)),
+				Math.fround(1 - v.y * 2) * Math.fround(Math.max(1, w / h)),
 				0,
 				0,
 				v.r,
@@ -219,13 +229,16 @@ function makeLayers(gl, machine, program, w, h, stroke, white) {
 				v.badditive,
 				false,
 				(w >= 1024 ? 2 : 1) + (v.bdrawthick ? 1 : 0),
+				true,
 			);
 		else
 			outline(
 				curve,
-				smoothWave(data, count, curve, 8),
+				smoothWave(data, count, curve, 8, true),
 				v.badditive,
 				v.bdrawthick,
+				0,
+				true,
 			);
 	}
 	const samples = new Float32Array(1024);

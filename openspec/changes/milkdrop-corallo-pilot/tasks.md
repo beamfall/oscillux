@@ -66,6 +66,6 @@
 - [x] Compare grouped initializers, display radius and stroke geometry with the Metal reference. Verify all 99 resets and the 120-frame comparisons for #32, #10, #73 and #76.
 
 - [x] Check the display angle seam and row-vector product order against the reference.
-- [ ] Compare custom stroke geometry and the warp oscillator against the numerical reference.
-- [ ] Verify fixed display passes, recheck the five reference sequences and audit all 99 presets.
-- [ ] Verify recovered shape overrides, circular and rotating strokes, and center shading.
+- [x] Compare custom stroke geometry and the warp oscillator against the numerical reference.
+- [x] Verify fixed display passes, recheck the five reference sequences and audit all 99 presets.
+- [x] Verify recovered shape overrides, circular and rotating strokes, and center shading.

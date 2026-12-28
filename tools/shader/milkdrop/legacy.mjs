@@ -88,26 +88,29 @@ export function legacyProfile(
 	const warnings = [];
 	if (toneMap) warnings.push("Reinhard tone mapping on final composite");
 	if (recover) {
-		const keys = new Set();
+		const last = new Map();
 		let skipped = 0;
-		lines = lines.map((text, i) => {
+		const recovered = lines.slice();
+		// Keep the final assignment as PresetReader does. Blank superseded
+		// rows in the copy to preserve the original diagnostic line numbers.
+		lines.forEach((text, i) => {
 			const key = text.split("=")[0].trim().toLowerCase();
 			if (!text.includes("=") && /^(per_frame_\d+|wavecode_\d+_)$/.test(key)) {
 				warnings.push("Skipped incomplete row " + (i + 1));
-				return "";
+				recovered[i] = "";
+				return;
 			}
-			if (!/^(?:shapecode_\d+_\w+|shape_\d+_per_frame\d+)$/.test(key))
-				return text;
-			if (keys.has(key)) {
+			if (!/^(?:shapecode_\d+_\w+|shape_\d+_per_frame\d+)$/.test(key)) return;
+			if (last.has(key)) {
+				recovered[last.get(key)] = "";
 				skipped++;
-				return "";
 			}
-			keys.add(key);
-			return text;
+			last.set(key, i);
 		});
+		lines = recovered;
 		if (skipped)
 			warnings.push(
-				"Kept first definitions for " + skipped + " repeated shape rows",
+				"Kept final definitions for " + skipped + " repeated shape rows",
 			);
 	}
 	const library = textureLibrary(textureDirectory);

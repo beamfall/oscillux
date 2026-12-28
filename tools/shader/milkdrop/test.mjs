@@ -450,7 +450,19 @@ test("malformed rows, shader precision and range recovery require opt-in", () =>
 		basic + "per_frame_8\nshapecode_0_enabled=1\nshapecode_0_enabled=0";
 	assert.throws(() => compile(src), /malformed/);
 	const recovered = compile(src, undefined, false, { recover: true });
-	assert.equal(recovered.layers.length, 1);
+	assert.equal(recovered.layers.length, 0);
+	assert.match(recovered.warnings.join(" "), /final definitions for 1/);
+	const active = compile(
+		basic +
+			"shapecode_0_enabled=0\nshapecode_0_enabled=1\nshape_0_per_frame1=x=0.1;\nshape_0_per_frame1=x=0.7;",
+		undefined,
+		false,
+		{ recover: true },
+	);
+	assert.deepEqual(
+		active.layers[0].frame.map((row) => row.expression),
+		[0.7],
+	);
 	assert.equal(recovered.warnings.length, 2);
 	const shader = basic + "comp_1=shader_body {double3 x=GetPixel(uv);ret=x;}";
 	assert.throws(() => compile(shader), /double precision/);
@@ -1240,4 +1252,33 @@ test("outer zoom rounding applies only to the matching pair of operands", () => 
 	assert.equal(zoomPower(base, 1.0107800960540771), 0.9985151290893555);
 	assert.equal(zoomPower(base, 1), base);
 	assert.equal(zoomPower(2, 3), 8);
+});
+
+test("custom point powers round before driving large periodic phases", () => {
+	const preset = compile(
+		"[preset00]\n" +
+			"wavecode_0_enabled=1\nwave_0_per_point1=x=pow(6.28318530718,21);y=sin(sample*x);\n",
+	);
+	const m = milkMachine(preset);
+	m.frame({ time: 0, bass: 1, mid: 1, treb: 1 });
+	const wave = preset.layers[0],
+		v = m.layer(wave, 0);
+	v.sample = 0.5;
+	m.point(wave, v);
+	assert.equal(v.x, Math.fround(Math.pow(Math.fround(6.28318530718), 21)));
+	assert.ok(Math.abs(v.y - Math.sin(Math.fround(v.x * 0.5))) < 1e-6);
+});
+
+test("fixed circular and rotating strokes use clip space", () => {
+	const pcm = new Float32Array(1024),
+		stereo = new Float32Array(1024),
+		pts = new Float32Array(1024);
+	const state = { time: 0, wave_x: 0.5, wave_y: 0.5, wave_mystery: 0 };
+	const count = prepareWave(pcm, stereo, 0, 1, 0, true);
+	wavePoints(state, 0, stereo, count, 0, 800, 400, pts, true);
+	assert.equal(pts[0], 0.25);
+	assert.deepEqual(pts.slice(0, 2), pts.slice(count * 2 - 2, count * 2));
+	stereo[1] = 0.5;
+	wavePoints(state, 5, stereo, 480, 0, 800, 400, pts, true);
+	assert.equal(pts[1], -0.25);
 });

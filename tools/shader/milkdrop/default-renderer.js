@@ -109,38 +109,113 @@ function createPreview(canvas) {
  void main(){
    vec2 d=abs(uv-.5);
    float weight=max(0.,1.-40.*(d.x*aspect+d.y));
-   color=vec4(0.,0.,0.,weight*3./32.);
+   color=vec4(0.,0.,0.,weight*23./255.);
  }`);
 	const borders = program(`uniform vec4 outerInk,innerInk;
- uniform vec2 sizes;
+ uniform vec2 sizes,viewport;
  void main(){
- vec2 edge=min(uv,1.-uv);
- float d=min(edge.x,edge.y)*2.;
- if(d>sizes.x+sizes.y)discard;
- color=d<sizes.x?outerInk:innerInk;
+ // Include left/top edge pixels and exclude right/bottom edge pixels.
+ vec2 outer=viewport*(sizes.x*.5);
+ vec2 inner=viewport*((sizes.x+sizes.y)*.5);
+ if(all(greaterThanEqual(gl_FragCoord.xy,inner)) && all(lessThan(gl_FragCoord.xy,viewport-inner)))discard;
+ bool border=any(lessThan(gl_FragCoord.xy,outer)) || any(greaterThanEqual(gl_FragCoord.xy,viewport-outer));
+ color=border?outerInk:innerInk;
+ color.rgb*=texture(image,vec2(0.)).rgb;
  }`);
-	const display = program(`uniform vec4 echo, filters;
- uniform float gain;
+	// Each pass is a single strip. Vertex color quantization precedes
+	// interpolation, and the display target rounds between additive draws.
+	const display = program(
+		`in vec3 tint;
+ void main(){color=vec4(texture(image,sampleUV).rgb*tint,1.);}`,
+		`#version 300 es
+ uniform vec4 bounds;
  uniform vec3 shades[4];
+ out vec3 tint;
+ out vec2 sampleUV;
  void main(){
- vec3 c=mix(texture(image,uv).rgb,texture(image,(uv-.5)*echo.zw/echo.x+.5).rgb,echo.y);
- vec3 tint=mix(mix(shades[3],shades[2],uv.x),mix(shades[1],shades[0],uv.x),uv.y);
- c=clamp(c*tint*gain,0.,1.);
- if(filters.x>.5)c=sqrt(c);
- if(filters.y>.5)c*=c;
- if(filters.z>.5)c=4.*c*(1.-c);
- if(filters.w>.5)c=1.-c;
- color=vec4(c,1.);
- }`);
+   int i=gl_VertexID;
+   vec2 p=vec2(i&1,1-(i>>1));
+   gl_Position=vec4(p*2.-1.,0.,1.);
+   sampleUV=vec2(p.x==0.?bounds.x:bounds.z,p.y==0.?bounds.y:bounds.w);
+   tint=shades[i];
+ }`,
+	);
+	const colors = new Float32Array(12);
+	function present(s, tex) {
+		// Match the reference raster direction before flipping for the canvas.
+		gl.bindFramebuffer(gl.FRAMEBUFFER, screen.fb);
+		const f = Math.fround,
+			echo = clamp(f(s.echo_alpha)),
+			gain = clamp(f(s.gamma), 0, 8);
+		const doubled = echo > 0.001;
+		const levels = doubled
+			? Math.trunc(f(gain - f(0.0001)))
+			: Math.trunc(f(gain - f(0.001)));
+		const tint = updateHue(s.time, s.shader);
+		gl.useProgram(display.p);
+		gl.bindTexture(gl.TEXTURE_2D, tex);
+		for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+			gl.texParameteri(gl.TEXTURE_2D, axis, gl.REPEAT);
+		for (let layer = 0; layer <= (doubled ? 1 : 0); layer++) {
+			const zoom = layer ? Math.max(0.01, f(s.echo_zoom)) : 1;
+			const lo = f(0.5 - f(0.5 / zoom)),
+				hi = f(0.5 + f(0.5 / zoom));
+			const flipX = layer && s.echo_orient & 1,
+				flipY = layer && s.echo_orient & 2;
+			gl.uniform4f(
+				display.bounds,
+				flipX ? f(1 - lo) : lo,
+				flipY ? f(1 - lo) : lo,
+				flipX ? f(1 - hi) : hi,
+				flipY ? f(1 - hi) : hi,
+			);
+			const weight = doubled ? (layer ? echo : f(1 - echo)) : 1;
+			for (let pass = 0; pass <= levels; pass++) {
+				const gamma =
+					pass === levels && (!doubled || pass > 0) ? f(gain - levels) : 1;
+				for (let i = 0; i < 12; i++)
+					colors[i] = layerChannel(f(gamma * weight) * tint[i]);
+				gl.uniform3fv(display["shades[0]"], colors);
+				gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+				if (!layer && !pass) {
+					gl.enable(gl.BLEND);
+					gl.blendFunc(gl.ONE, gl.ONE);
+				}
+			}
+		}
+		if (s.brighten || s.darken || s.solarize || s.invert) {
+			gl.bindTexture(gl.TEXTURE_2D, white);
+			gl.uniform3fv(display["shades[0]"], colors.fill(1));
+			function filter(src, dst) {
+				gl.blendFuncSeparate(src, dst, gl.ONE, gl.ZERO);
+				gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+			}
+			if (s.brighten) {
+				filter(gl.ONE_MINUS_DST_COLOR, gl.ZERO);
+				filter(gl.ZERO, gl.DST_COLOR);
+				filter(gl.ONE_MINUS_DST_COLOR, gl.ZERO);
+			}
+			if (s.darken) filter(gl.ZERO, gl.DST_COLOR);
+			if (s.solarize) {
+				filter(gl.ZERO, gl.ONE_MINUS_DST_COLOR);
+				filter(gl.DST_COLOR, gl.ONE);
+			}
+			if (s.invert) filter(gl.ONE_MINUS_DST_COLOR, gl.ZERO);
+		}
+		gl.disable(gl.BLEND);
+		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+		gl.blitFramebuffer(0, 0, w, h, 0, h, w, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+	}
 	// Normalized feedback preserves faint trails across repeated decay
 	// without changing the saturation behavior of additive drawing.
 	const feedbackFormat =
 		gl.getExtension("EXT_texture_norm16")?.RGBA16_EXT ?? gl.RGBA8;
-	function target() {
+	function target(format = feedbackFormat) {
 		const fb = gl.createFramebuffer(),
 			tex = gl.createTexture();
 		gl.bindTexture(gl.TEXTURE_2D, tex);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, feedbackFormat, w, h);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
 		gl.framebufferTexture2D(
@@ -154,7 +229,8 @@ function createPreview(canvas) {
 			throw Error("feedback unavailable");
 		return { fb, tex };
 	}
-	const buffers = [target(), target()];
+	const buffers = [target(), target()],
+		screen = preset.translated?.comp ? null : target(gl.RGBA8);
 	let hasMesh = false;
 	let nextFrame, elapsed;
 	const tick = Math.fround(1 / 60);
@@ -339,12 +415,18 @@ function createPreview(canvas) {
 			prev.tex,
 			s.wave_scale,
 		);
+		const fixedCurve =
+			(mode === 0 || mode === 5) &&
+			!preset.translated?.warp &&
+			!preset.translated?.comp &&
+			!s.wave_dots &&
+			!s.wave_thick;
 		const scrolling =
 			mode === 4 &&
 			Boolean(preset.translated?.warp && preset.translated?.comp) &&
 			!s.wave_dots &&
 			!s.wave_thick;
-		drawWave(s, input, mode, clip || scrolling);
+		drawWave(s, input, mode, clip || scrolling || fixedCurve);
 
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
 		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
@@ -357,6 +439,8 @@ function createPreview(canvas) {
 		if (s.ob_size + s.ib_size > 0) {
 			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 			gl.useProgram(borders.p);
+			gl.bindTexture(gl.TEXTURE_2D, white);
+			gl.uniform2f(borders.viewport, w, h);
 			gl.uniform2f(borders.sizes, s.ob_size, s.ib_size);
 			gl.uniform4f(
 				borders.outerInk,
@@ -379,28 +463,7 @@ function createPreview(canvas) {
 		// Metal binds the previous image to custom composite shaders until
 		// the end-of-frame swap. Fixed display reads the newly drawn image.
 		if (custom?.draw(1, s, prev.tex, null, indices.length)) return s;
-		gl.bindTexture(gl.TEXTURE_2D, next.tex);
-		// Echo may address outside the image. Never inherit the wrap state
-		// from the last time this ping-pong target was sampled by warp.
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-		gl.useProgram(display.p);
-		gl.uniform1i(display.present, 1);
-		gl.uniform3fv(display["shades[0]"], updateHue(s.time, s.shader));
-		gl.uniform4f(
-			display.echo,
-			Math.max(0.01, s.echo_zoom),
-			clamp(s.echo_alpha),
-			s.echo_orient & 1 ? -1 : 1,
-			s.echo_orient & 2 ? -1 : 1,
-		);
-		gl.uniform4f(display.filters, s.brighten, s.darken, s.solarize, s.invert);
-		// Video echo draws its base image once before any extra gamma passes.
-		gl.uniform1f(
-			display.gain,
-			s.echo_alpha > 0.001 ? Math.max(1, s.gamma) : s.gamma,
-		);
-		gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+		present(s, next.tex);
 		return s;
 	}
 	reset();

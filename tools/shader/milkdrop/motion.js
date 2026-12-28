@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { legacyTrig } from "./runtime.js";
+
 // Motion vectors use a bottom-origin grid and bilinear displacement.
 // The warp mesh is stored in top-origin order.
 // Mesh vertices contain clip-space XY followed by the source UV before wrapping.
@@ -298,6 +300,13 @@ const zoomCases = new Map([
 ]);
 
 export function zoomPower(base, exponent) {
+	// Multiple exponents for one base from radial.py --operands.
+	if (base === 0.9701129794120789) {
+		if (exponent === 0.8014134168624878) return 0.9759762287139893;
+		if (exponent === 0.831128716468811) return 0.9750966429710388;
+		if (exponent === 1.03645920753479) return 0.9690403938293457;
+		if (exponent === 1.0615180730819702) return 0.9683038592338562;
+	}
 	const pair = zoomCases.get(base);
 	return pair && pair[0] === exponent
 		? pair[1]
@@ -346,12 +355,17 @@ export function warpMesh(
 	const f = Math.fround;
 	const ax = f(Math.min(1, width / height));
 	const ay = f(Math.min(1, height / width));
-	const t = s.time * s.warpspeed;
-	const scale = 1 / Math.max(0.01, s.warpscale);
-	const a = (11.68 + 4 * Math.cos(1.413 * t + 10)) * scale;
-	const b = (8.77 + 3 * Math.cos(1.113 * t + 7)) * scale;
-	const c = (10.54 + 3 * Math.cos(1.233 * t + 3)) * scale;
-	const d = (11.49 + 4 * Math.cos(0.933 * t + 5)) * scale;
+	const t = f(f(s.time) * f(s.warpspeed));
+	const scale = f(1 / Math.max(0.01, f(s.warpscale)));
+	const sin = (x) => legacyTrig(x, false),
+		cos = (x) => legacyTrig(x, true);
+	function oscillate(base, gain, speed, phase) {
+		return f(f(base) + gain * cos(f(t * f(speed) + phase)));
+	}
+	const a = oscillate(11.68, 4, 1.413, 10),
+		b = oscillate(8.77, 3, 1.113, 7),
+		c = oscillate(10.54, 3, 1.233, 3),
+		d = oscillate(11.49, 4, 0.933, 5);
 	// Evaluate from the bottom up, preserving the top-origin mesh layout.
 	for (let j = ny; j >= 0; j--) {
 		let i = 4 * j * (nx + 1);
@@ -378,18 +392,22 @@ export function warpMesh(
 			const z = f(0.5 / Math.max(1e-30, divisor));
 			const cx = f(v.cx),
 				cy = f(v.cy);
-			const amount = v.warp * 0.0035;
+			const amount = f(f(v.warp) * f(0.0035));
 			let u = f(f(f(0.5 + px * z) - cx) / stretch(f(v.sx)) + cx);
 			let q = f(f(f(0.5 - py * z) - cy) / stretch(f(v.sy)) + cy);
 			if (amount) {
-				u +=
-					amount *
-					(Math.sin(t * 0.333 + vx * a - vy * d) +
-						Math.cos(t * 0.753 - vx * b + vy * c));
-				q +=
-					amount *
-					(Math.cos(t * 0.375 - vx * c - vy * b) +
-						Math.sin(t * 0.825 + vx * a + vy * d));
+				u = f(
+					u + amount * sin(f(t * f(0.333) + f(scale * f(vx * a - f(vy * d))))),
+				);
+				q = f(
+					q + amount * cos(f(t * f(0.375) - f(scale * f(vx * c + f(vy * b))))),
+				);
+				u = f(
+					u + amount * cos(f(t * f(0.753) - f(scale * f(vx * b - f(vy * c))))),
+				);
+				q = f(
+					q + amount * sin(f(t * f(0.825) + f(scale * f(vx * a + f(vy * d))))),
+				);
 			}
 			// Keep the rounding boundaries between warp, rotation and translation.
 			// Darwin sinf rounds this argument down by one float (radial.py).

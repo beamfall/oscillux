@@ -1,5 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Preview interpreter for the offline compiler's scalar programs.
+// Odd/even least-squares fits to synthetic Darwin sinf/cosf samples on
+// [-π/4,π/4]. Reducing large inputs with the host trig functions avoids
+// losing the phase when a point equation multiplies by a large power.
+// Above 120 radians use a separate odd fit on [-π/2,π/2]. This models
+// single-precision rounding, not a guarantee of correctly rounded trig.
+export function legacyTrig(input, cosine) {
+	const x = Math.fround(input);
+	if (Math.abs(x) >= 120) {
+		const t = Math.asin(cosine ? Math.cos(x) : Math.sin(x));
+		const z = t * t;
+		return Math.fround(
+			t *
+				(1 +
+					z *
+						(-0.16666647880541524 +
+							z *
+								(0.00833278398321927 +
+									z *
+										(-0.00019790289595971843 + z * 0.0000025660746467095015)))),
+		);
+	}
+	const turns = Math.round(x / (Math.PI / 2));
+	const t = x - turns * (Math.PI / 2);
+	const z = t * t;
+	const quarter = (turns + Number(cosine)) & 3;
+	const result =
+		quarter & 1
+			? 1 +
+				z *
+					(-0.4999999969483204 +
+						z *
+							(0.04166662040080973 +
+								z * (-0.0013886683157536563 + z * 0.000024383723338165417)))
+			: t *
+				(1 +
+					z *
+						(-0.1666665460935179 +
+							z * (0.008332160755117177 - z * 0.00019515282878945891)));
+	return Math.fround(quarter < 2 ? result : -result);
+}
+
 export function milkMachine(preset) {
 	// Each equation context owns a random register. Init shares it with
 	// frame code, and all instances of a shape advance the same register.
@@ -33,6 +74,8 @@ export function milkMachine(preset) {
 			throw Error("gmegabuf index out of range");
 		return i;
 	}
+	const customPoint = () =>
+		preset.legacy && owner.kind === "wave" && context === owner.point;
 	const binary = {
 		"&": (a, b) => Math.trunc(a) & Math.trunc(b),
 		"<": (a, b) => Number(a < b),
@@ -55,7 +98,11 @@ export function milkMachine(preset) {
 		sigmoid: (a, b) => 1 / (1 + Math.exp(-a * b)),
 		above: (a, b) => Number(a > b),
 		pow: (a, b) => {
-			const p = Math.pow(a, b);
+			// The reference custom point kernel calls powf. Large phase
+			// multipliers lose entire cycles when evaluated as doubles.
+			const p = customPoint()
+				? Math.fround(Math.pow(Math.fround(a), Math.fround(b)))
+				: Math.pow(a, b);
 			return Number.isFinite(p) ? p : 0;
 		},
 		min: Math.min,
@@ -73,6 +120,13 @@ export function milkMachine(preset) {
 			return clamped * 1.570796251296997;
 		return Math.asin(clamped);
 	});
+	// Single-precision cosine boundary verified by radial.py --operands.
+	const sine = trig(Math.sin),
+		cosine = trig((x) =>
+			preset.legacy && Math.abs(x) === 0.9500749111175537
+				? 0.5816221237182617
+				: Math.cos(x),
+		);
 	const unary = {
 		gmegabuf: (n) => (buffer ??= new Float64Array(65536))[address(n)],
 		int: Math.trunc,
@@ -93,13 +147,8 @@ export function milkMachine(preset) {
 		atan: trig(Math.atan),
 		log: (a) => Math.log(Math.max(1e-20, Math.abs(a))),
 		neg: (a) => -a,
-		sin: trig(Math.sin),
-		// Single-precision cosine boundary verified by radial.py --operands.
-		cos: trig((x) =>
-			preset.legacy && Math.abs(x) === 0.9500749111175537
-				? 0.5816221237182617
-				: Math.cos(x),
-		),
+		sin: (x) => (customPoint() ? legacyTrig(x, false) : sine(x)),
+		cos: (x) => (customPoint() ? legacyTrig(x, true) : cosine(x)),
 		abs: Math.abs,
 		exp: Math.exp,
 		rand: random,

@@ -141,6 +141,42 @@ export function wavePoints(
 		}
 		const ax = f(Math.min(1, h / w)),
 			ay = f(Math.min(1, w / h));
+		if (mode === 0 || mode === 5) {
+			const m = f(s.wave_mystery);
+			const param = Math.abs(m) > 1 ? m - 2 * Math.floor((m + 1) / 2) : m;
+			const inv = f(1 / (count - 1)),
+				phase = f(s.time * f(0.3));
+			const cs = f(Math.cos(phase)),
+				sn = f(Math.sin(phase));
+			function radius(j) {
+				return f(f(0.5 + f(0.4) * f(stereo[j] + stereo[j + 1])) + param);
+			}
+			for (let i = 0; i < count; i++) {
+				const j = 2 * i;
+				let x, y;
+				if (mode === 0) {
+					let r = radius(j);
+					if (i < 24) {
+						const mix = f(0.5 - 0.5 * f(Math.cos(f(f(i / 24) * Math.PI))));
+						r = f(radius(j + 2 * count) * f(1 - mix) + f(r * mix));
+					}
+					const angle = f(f(i * inv) * f(6.28) + f(s.time * f(0.2)));
+					x = f(r * f(Math.cos(angle)));
+					y = f(r * f(Math.sin(angle)));
+				} else {
+					const u = f(
+						stereo[j + 1] * stereo[j + 64] + f(stereo[j] * stereo[j + 65]),
+					);
+					const v = f(stereo[j + 1] ** 2 - f(stereo[j + 64] ** 2));
+					x = f(u * cs - f(v * sn));
+					y = f(u * sn + f(v * cs));
+				}
+				points[j] = x * ax + cx;
+				points[j + 1] = -(y * ay + cy);
+			}
+			if (mode === 0) points.copyWithin(2 * count - 2, 0, 2);
+			return;
+		}
 		for (let i = 0; i < count * 2; i += 2) {
 			points[i] = stereo[i] * ax + cx;
 			points[i + 1] = -(stereo[i + 65] * ay + cy);
