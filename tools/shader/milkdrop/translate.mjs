@@ -110,6 +110,16 @@ function activeLines(rows) {
 	return lines;
 }
 
+// SPIR-V lowers HLSL mul(vector, matrix) to a column product. Restore
+// the row product for direct 2D assignments so Metal contracts the same
+// multiply and add. Never reorder a chain of products or repeat an operand.
+function rowProducts(glsl) {
+	return glsl.replace(
+		/^(\s*highp vec2 \w+ = )(mat2\(vec2\(cos\(([^()]+)\), sin\(\3\)\), vec2\(-sin\(\3\), cos\(\3\)\)\)) \* ([a-zA-Z_]\w*);/gm,
+		"$1$4 * transpose($2);",
+	);
+}
+
 // Work on the compiler's flattened uniforms so local variables and
 // writes to q registers cannot be mistaken for frame inputs. Moving
 // these constant sines out of the fragment preserves Metal's grouping
@@ -136,6 +146,22 @@ function preserveSignedSums(body) {
 	return body.replace(
 		/(?<=^|[;{}])(\s*)(float[234])\s+([a-zA-Z_]\w*)\s*=\s*((?:\(\s*)*-\s*[a-zA-Z_]\w*\s*\+[^;,{}]+);/g,
 		"$1precise $2 $3 = clamp($4,-3.40282346e38,3.40282346e38);",
+	);
+}
+
+// The pinned Metal compiler defers the first register initializer in a
+// grouped declaration. The remaining scalars read zero from unbound uniforms.
+// Restrict this to simple globals, never a function argument or a local.
+function groupedConstants(source) {
+	let depth = 0;
+	return source.replace(
+		/[{}]|\bstatic\s+const\s+float\s+\w+\s*=\s*q(?:[1-9]|[12]\d|3[0-2])\s*(?:,\s*\w+\s*=\s*[^,;(){}]+)+;/g,
+		(text) => {
+			if (text === "{") depth++;
+			if (text === "}") depth--;
+			if (depth || text.length === 1) return text;
+			return text.replace(/(,\s*\w+\s*=)[^,;]+/g, "$1 0");
+		},
 	);
 }
 
@@ -216,17 +242,17 @@ export function translate(rows, stage, library, toneMap = false) {
 		"#define pow(x,y) pow(abs(x),(y))",
 		common(),
 		// MilkDrop globals are writable scratch values, not HLSL uniforms.
-		parts[0]
+		groupedConstants(parts[0])
 			.replace(/;[ \t]+(?=float[1-4]?\s+\w+\s*[,;])/g, ";\n")
 			.replace(/^(\s*)(float[1-4]?\s+\w+(?:\s*,\s*\w+)*\s*;)/gm, "$1static $2"),
-		"float4 main(float2 original:TEXCOORD0,float2 mapped:TEXCOORD1,float vertexRadius:TEXCOORD2):SV_Target {",
+		"float4 main(float2 original:TEXCOORD0,float2 mapped:TEXCOORD1,float vertexRadius:TEXCOORD2,float vertexAngle:TEXCOORD3):SV_Target {",
 		"float2 uv_orig=original;float2 uv=" +
 			(stage === "warp" ? "mapped" : "original") +
 			";",
-		"float2 centered=(original-.5)*aspect.xy; float rad=" +
-			(stage === "warp" ? "vertexRadius" : "length(centered)*2") +
-			"; float ang=atan2(centered.y,centered.x);",
-		stage === "comp" ? "rad/=length(aspect.xy); if(ang<0) ang+=M_PI_2;" : "",
+		"float rad=vertexRadius;",
+		stage === "comp"
+			? "float ang=vertexAngle;"
+			: "float2 centered=(original-.5)*aspect.xy; float ang=atan2(centered.y,centered.x);",
 		// Shader writes to q registers are private to the current fragment.
 		...names
 			.filter(
@@ -292,6 +318,10 @@ export function translate(rows, stage, library, toneMap = false) {
 				"in",
 				"2",
 				"meshRadius",
+				"--rename-interface-variable",
+				"in",
+				"3",
+				"meshAngle",
 			],
 			dir,
 		);
@@ -299,7 +329,7 @@ export function translate(rows, stage, library, toneMap = false) {
 			"precision mediump float",
 			"precision highp float",
 		);
-		return stage === "comp" ? compositeBands(highp) : highp;
+		return stage === "comp" ? compositeBands(rowProducts(highp)) : highp;
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

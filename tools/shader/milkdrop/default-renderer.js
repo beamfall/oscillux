@@ -339,7 +339,12 @@ function createPreview(canvas) {
 			prev.tex,
 			s.wave_scale,
 		);
-		drawWave(s, input, mode, clip);
+		const scrolling =
+			mode === 4 &&
+			Boolean(preset.translated?.warp && preset.translated?.comp) &&
+			!s.wave_dots &&
+			!s.wave_thick;
+		drawWave(s, input, mode, clip || scrolling);
 
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
 		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);

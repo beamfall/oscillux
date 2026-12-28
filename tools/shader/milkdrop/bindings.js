@@ -39,7 +39,33 @@ export function compositeMesh() {
 	return { vertices, indices: new Uint16Array(indices) };
 }
 
-function compositeGeometry(gl) {
+// The display grid uses unit radius at the corners. Warp radii are
+// unnormalized and belong to a separate, evenly spaced mesh.
+export function compositePolar(vertices, w, h) {
+	const f = Math.fround,
+		ax = f(Math.min(1, w / h)),
+		ay = f(Math.min(1, h / w));
+	const length = (x, y) => f(Math.sqrt(f(x * x + f(y * y))));
+	const corner = length(ax, ay);
+	const polar = new Float32Array(vertices.length / 2);
+	for (let k = 0; k < polar.length / 2; k++) {
+		const x = f(vertices[k * 4] * ax),
+			y = f(vertices[k * 4 + 1] * ay);
+		polar[2 * k] = length(x, y) / corner;
+		// Each quadrant owns its center vertex. The upper half of the
+		// positive x axis ends at 2π and the lower half starts at zero.
+		const upper = k < 16 * 32,
+			left = k % 32 < 16;
+		let angle = Math.atan2(y, x);
+		if (!x && !y) angle = Math.PI * (left ? 0.75 : 0.25);
+		if (upper && !y) angle = 2 * Math.PI - angle;
+		else if (angle < 0) angle += 2 * Math.PI;
+		polar[2 * k + 1] = angle;
+	}
+	return polar;
+}
+
+function compositeGeometry(gl, w, h) {
 	const { vertices, indices } = compositeMesh();
 	const buffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
 	const vao = gl.createVertexArray();
@@ -48,6 +74,14 @@ function compositeGeometry(gl) {
 	gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
 	gl.enableVertexAttribArray(0);
 	gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(
+		gl.ARRAY_BUFFER,
+		compositePolar(vertices, w, h),
+		gl.STATIC_DRAW,
+	);
+	gl.enableVertexAttribArray(1);
+	gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
 	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
 	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
 	gl.bindVertexArray(null);
@@ -80,12 +114,16 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 					comp,
 					`#version 300 es
  layout(location=0) in vec4 point;
+ layout(location=1) in vec2 polar;
+ out float meshRadius, meshAngle;
  out vec2 uv, sampleUV;
  uniform highp vec4 Params[25];
  flat out highp vec4 oscBandSin1, oscBandSin2;
  void main(){
    oscBandSin1=sin(Params[1]);
    oscBandSin2=sin(Params[2]);
+   meshRadius=polar.x;
+   meshAngle=polar.y;
    uv=point.zw;
    sampleUV=uv;
    gl_Position=vec4(point.xy,0.,1.);
@@ -171,7 +209,7 @@ function milkBindings(gl, program, w, h, feedbackFormat, random, updateHue) {
 		return { fb, tex, width, height };
 	}
 	const display = comp
-		? { ...compositeGeometry(gl), ...target(w, h, gl.RGBA8) }
+		? { ...compositeGeometry(gl, w, h), ...target(w, h, gl.RGBA8) }
 		: null;
 	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 	const maps = stages.map((p) => {

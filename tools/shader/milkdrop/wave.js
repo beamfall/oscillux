@@ -17,13 +17,17 @@ export function prepareWave(pcm, stereo, mode, scale, smoothing, clip = false) {
 		let a = f(pcm[ch] * scale),
 			b = a,
 			c = a;
+		let position = 0;
+		const step = f(512 / samples);
 		for (let i = 0; i < samples; i++) {
-			const p = (i * 512) / samples,
+			const p = clip ? position : (i * 512) / samples,
 				j = Math.floor(p);
 			const l = pcm[2 * j + ch];
-			const v = f(
-				scale * f(l + (p - j) * (pcm[2 * Math.min(511, j + 1) + ch] - l)),
-			);
+			const r = pcm[2 * Math.min(511, j + 1) + ch],
+				t = p - j;
+			const sample = clip ? f(f(l * f(1 - t)) + f(r * t)) : l + t * (r - l);
+			const v = f(scale * sample);
+			position = f(position + step);
 			stereo[2 * i + ch] = f(f(f(v * k0) + f(a * k1)) + f(b * k2)) + f(c * k3);
 			c = b;
 			b = a;
@@ -114,6 +118,27 @@ export function wavePoints(
 		const f = Math.fround,
 			cx = f(2 * f(s.wave_x) - 1),
 			cy = f(2 * f(s.wave_y) - 1);
+		if (mode === 4) {
+			// The scrolling wave predicts its next position from two rounded
+			// vertices. Even the reciprocal is rounded before multiplying by i.
+			const inv = f(1 / (count - 1));
+			const m = f(s.wave_mystery);
+			const param = Math.abs(m) > 1 ? m - 2 * Math.floor((m + 1) / 2) : m;
+			const weight = f(f(0.45) + 0.5 * f(0.5 * param + 0.5));
+			const rest = f(1 - weight);
+			for (let i = 0; i < count; i++) {
+				const j = i * 2;
+				const x = f(f(2 * f(i * inv) - 1) + cx);
+				points[j] = x + stereo[j + 51] * f(0.44);
+				points[j + 1] = -(stereo[j] * f(0.47) + cy);
+				if (i < 2) continue;
+				for (let k = j; k < j + 2; k++) {
+					const predicted = f(2 * points[k - 2] - points[k - 4]);
+					points[k] = points[k] * rest + f(weight * predicted);
+				}
+			}
+			return;
+		}
 		const ax = f(Math.min(1, h / w)),
 			ay = f(Math.min(1, w / h));
 		for (let i = 0; i < count * 2; i += 2) {

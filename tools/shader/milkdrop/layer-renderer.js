@@ -117,6 +117,10 @@ function makeLayers(gl, machine, program, w, h, stroke, white) {
  out vec4 tint;
  void main(){gl_Position=vec4(point.xy,0.,1.);sampleUV=point.zw;tint=rgba;gl_PointSize=2.;}`,
 	);
+	// The reference polygon sampler repeats even when the warp clamps.
+	// Keep that override local to the textured draw.
+	const repeat = gl.createSampler();
+	gl.samplerParameteri(repeat, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 	const meshBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
 	const vao = gl.createVertexArray(),
 		buffer = gl.createBuffer();
@@ -141,25 +145,30 @@ function makeLayers(gl, machine, program, w, h, stroke, white) {
 		data[j + 6] = layerChannel(b);
 		data[j + 7] = layerChannel(a);
 	}
-	function outline(points, count, additive, thick, dots = 0) {
+	function outline(points, count, additive, thick, dots = 0, clip = false) {
 		gl.blendFunc(gl.SRC_ALPHA, additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
-		stroke(points, count, null, thick, dots);
+		stroke(points, count, null, thick, dots, false, clip);
 		gl.bindVertexArray(vao);
 		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 		gl.useProgram(layer.p);
 	}
 	function polygon(v, feedback) {
+		const clip = Boolean(
+			v.textured && preset.translated?.warp && preset.translated?.comp,
+		);
 		const n = shapeVertices(v, w, h, vertex);
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, (n + 2) * 8);
 		gl.blendFunc(gl.SRC_ALPHA, v.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
 		gl.bindTexture(gl.TEXTURE_2D, v.textured ? feedback : white);
+		if (clip) gl.bindSampler(0, repeat);
 		gl.drawArrays(gl.TRIANGLE_FAN, 0, n + 2);
+		if (clip) gl.bindSampler(0, null);
 		if (v.border_a > 0) {
 			for (let i = 0; i <= n; i++)
 				vertex(
 					i,
-					0.5 + data[(i + 1) * 8] / 2,
-					0.5 - data[(i + 1) * 8 + 1] / 2,
+					clip ? data[(i + 1) * 8] : 0.5 + data[(i + 1) * 8] / 2,
+					clip ? data[(i + 1) * 8 + 1] : 0.5 - data[(i + 1) * 8 + 1] / 2,
 					0,
 					0,
 					v.border_r,
@@ -167,7 +176,7 @@ function makeLayers(gl, machine, program, w, h, stroke, white) {
 					v.border_b,
 					v.border_a,
 				);
-			outline(data, n + 1, v.additive, v.thickoutline);
+			outline(data, n + 1, v.additive, v.thickoutline, 0, clip);
 		}
 	}
 	const curve = new Float32Array(1023 * 8);

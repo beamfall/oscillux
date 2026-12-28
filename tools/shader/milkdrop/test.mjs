@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
-import { compositeMesh, externalPixels, updateRoam } from "./bindings.js";
+import {
+	compositeMesh,
+	compositePolar,
+	externalPixels,
+	updateRoam,
+} from "./bindings.js";
 import { strokeMesh } from "./strokes.js";
 import { translate } from "./translate.mjs";
 import { milkNoise, milkShaderRandom } from "./noise.js";
@@ -1024,7 +1029,77 @@ test("warp shader interpolates the same radius as the pixel grid", () => {
 	assert.equal(warpRadii(48, 36, 960, 540)[21 * 49], 1.0043848752975464);
 	const src = [{ number: 1, text: "shader_body {ret=float3(rad,uv.x,uv.y);}" }];
 	assert.match(translate(src, "warp"), /in highp float meshRadius;/);
-	assert.doesNotMatch(translate(src, "comp"), /meshRadius/);
+	assert.match(translate(src, "comp"), /in highp float meshRadius;/);
+});
+
+test("display polar coordinates separate the seam and four center vertices", () => {
+	const { vertices } = compositeMesh(),
+		data = compositePolar(vertices, 800, 400);
+	const at = (i, j) => data.slice((32 * j + i) * 2, (32 * j + i) * 2 + 2);
+	assert.equal(at(0, 0)[0], 1);
+	assert.equal(at(31, 15)[0], Math.fround(1 / Math.fround(Math.sqrt(1.25))));
+	assert.equal(at(31, 15)[1], Math.fround(2 * Math.PI));
+	assert.equal(at(31, 16)[1], 0);
+	for (const [i, j, k] of [
+		[15, 15, 5],
+		[16, 15, 7],
+		[15, 16, 3],
+		[16, 16, 1],
+	])
+		assert.deepEqual([...at(i, j)], [0, Math.fround((k * Math.PI) / 4)]);
+});
+
+test("only grouped global register initializers leave trailing scalars unbound", () => {
+	const decl = "static const float a=q1,b=q2,c=0.9;";
+	const sample = "ret=float3(a,b,c);";
+	const comp = (text) => translate([{ number: 1, text }], "comp");
+	assert.match(
+		comp(`${decl}shader_body {${sample}}`),
+		/vec4\(Params\[3\]\.x, 0\.0, 0\.0, 1\.0\)/,
+	);
+	assert.match(comp(`shader_body {${decl}${sample}}`), /Params\[3\]\.y/);
+	assert.match(
+		comp(`static const float a=1,b=q2,c=0.9;shader_body {${sample}}`),
+		/Params\[3\]\.y/,
+	);
+});
+
+test("composite rotation retains a row product and the display grid angle", () => {
+	const text =
+		"shader_body {float2 u=mul(uv,float2x2(cos(q7),sin(q7),-sin(q7),cos(q7)));ret=float3(u.x,u.x*u.x,ang);}";
+	const comp = translate([{ number: 1, text }], "comp");
+	assert.match(comp, /uv \* transpose\(mat2\(/);
+	assert.match(comp, /in highp float meshAngle;/);
+	assert.doesNotMatch(
+		translate([{ number: 1, text }], "warp"),
+		/meshAngle|transpose/,
+	);
+});
+
+test("scrolling strokes accumulate the fractional sample step through the lookahead", () => {
+	const pcm = Float32Array.from({ length: 1024 }, (_, i) =>
+		i % 2 ? i / 1024 : -i / 1024,
+	);
+	const stereo = new Float32Array(1010),
+		points = new Float32Array(960);
+	const count = prepareWave(pcm, stereo, 4, 1, 0, true);
+	assert.equal(stereo[1009], 0.998991847038269);
+	wavePoints(
+		{ wave_x: 0.5, wave_y: 0.5, wave_mystery: 0 },
+		4,
+		stereo,
+		count,
+		0,
+		960,
+		540,
+		points,
+		true,
+	);
+	assert.equal(points[0], -0.9777881503105164);
+	assert.deepEqual(
+		[...points.slice(-2)],
+		[1.439556360244751, 0.44579997658729553],
+	);
 });
 
 test("blur reads preserve shader scale and bias for all three levels", () => {
