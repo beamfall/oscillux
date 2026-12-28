@@ -330,3 +330,19 @@ The mesh preview SHALL preserve the reference coordinate precision and packed co
 - **WHEN** a legacy equation computes a zoom base or the mesh rotates a displaced coordinate
 - **THEN** curated single-precision cosine, sine and power inputs round as in the reference math library
 - **AND** identical numeric operands produce identical results independently of preset, position, audio or frame
+
+### Requirement: Reference composite and feedback inputs
+The offline mesh preview SHALL match the pinned compiler's global initialization and display interpolation for supported presets.
+
+#### Scenario: A grouped scalar constant has a dynamic initializer
+- **WHEN** a top-level static const float declaration begins with a q register assignment and continues with simple scalar declarators
+- **THEN** only the first initializer runs and the rest have the zero values of the unbound reference uniforms
+- **AND** unrelated local declarations and function arguments retain their meaning
+
+#### Scenario: A composite reads the radius
+- **WHEN** the composite shader uses rad
+- **THEN** it receives the interpolated corner-normalized aspect-correct radius from the cubic display grid
+
+#### Scenario: Mode 4 and a textured outline feed a composite
+- **WHEN** a thin scrolling waveform and a textured polygon outline contribute to a translated shader pair
+- **THEN** the preview preserves the reference single-precision sample positions, stroke joins and packed colors

@@ -71,3 +71,7 @@ Match integer remainder precedence in the reference equation parser so coordinat
 Apply the existing single-precision rounding policy to the outer zoom power, rotation and cosine inputs. Generate cases from independent mathematical operands and Darwin library results. Keep normalized layer geometry separate from the default stereo waveform.
 
 Limit clip-space strokes to the fixed thin stereo pipeline. Wider changes reduced similarity on other waveform and custom shader paths in the 99-preset comparison.
+
+## Composite radius and shader initializers (OSC-0066)
+
+Match the pinned Metal compiler’s treatment of grouped scalar shader constants and its separate display mesh radius. Preserve the source waveform and textured outline geometry as they reach the next composite. Recheck the paired collection and four complete reference sequences.
