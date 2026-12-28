@@ -69,3 +69,5 @@ Preserve the pinned renderer's stroke coordinates and colors as they enter the f
 Match integer remainder precedence in the reference equation parser so coordinate tests select the intended region of the warp mesh.
 
 Apply the existing single-precision rounding policy to the outer zoom power, rotation and cosine inputs. Generate cases from independent mathematical operands and Darwin library results. Keep normalized layer geometry separate from the default stereo waveform.
+
+Limit clip-space strokes to the fixed thin stereo pipeline. Wider changes reduced similarity on other waveform and custom shader paths in the 99-preset comparison.
