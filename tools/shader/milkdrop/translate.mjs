@@ -173,7 +173,7 @@ function scalarDifferences(glsl) {
 	);
 	const scalar = (term) => scalars.has(term) || /\.[xyzwrgba]$/.test(term);
 	return glsl.replace(
-		/\blength\(abs\((\w+(?:\.\w+)?)\) - abs\((\w+(?:\.\w+)?)\)\)/g,
+		/\blength\(abs\((\w+(?:\[\d+\])?(?:\.\w+)?)\) - abs\((\w+(?:\[\d+\])?(?:\.\w+)?)\)\)/g,
 		(match, x, y) =>
 			scalar(x) && scalar(y) ? `(abs(${x}) - abs(${y}))` : match,
 	);

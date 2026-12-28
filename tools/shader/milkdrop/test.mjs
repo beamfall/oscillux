@@ -1290,6 +1290,14 @@ test("scalar warp lengths preserve direction while vector lengths stay unsigned"
 	assert.doesNotMatch(scalar, /\blength\(/);
 	assert.match(scalar, /abs\(\w+\.x\) - abs\(\w+\.y\)/);
 	assert.match(
+		warp("ret=length(abs(uv.x)-abs(aspect.x));"),
+		/= \(abs\(sampleUV\.x\) - abs\(Params\[12\]\.x\)\)/,
+	);
+	assert.match(
+		warp("ret=length(abs(aspect.xy)-abs(uv));"),
+		/length\(abs\(Params\[12\]\.xy\) - abs\(sampleUV\)\)/,
+	);
+	assert.match(
 		warp("ret=length(abs(uv)-abs(uv_orig));"),
 		/length\(abs\(sampleUV\) - abs\(uv\)\)/,
 	);
