@@ -372,3 +372,17 @@ The mesh preview SHALL preserve single-precision boundaries in legacy waveform p
 #### Scenario: Fixed circular and rotating strokes
 - **WHEN** the fixed renderer draws thin mode 0 or 5 lines
 - **THEN** the preview uses single-precision resampling and clip-space joins, closes the circular stroke and applies byte-quantized center shading when requested
+
+### Requirement: Translated feedback precision
+The offline mesh preview SHALL preserve single-precision stretch, texture projection and polar-angle boundaries in translated shader pairs. Compatibility functions SHALL depend on numeric inputs and program semantics alone.
+
+#### Scenario: A scalar difference drives a warp
+- **WHEN** a warp passes a difference of absolute scalar vector components to length
+- **THEN** the generated expression preserves the sign of the difference as in the pinned renderer
+- **AND** length on a vector retains vector magnitude semantics
+
+#### Scenario: Polar composite and textured feedback
+- **WHEN** a translated pair samples a texture using the angle or draws a textured polygon
+- **THEN** the preview rounds angles before quadrant correction and projects the polygon with single-precision trigonometry
+- **AND** power and two-argument angle operations in legacy equations retain the reference single-precision argument and result boundaries
+- **AND** tone mapping remains opt-in

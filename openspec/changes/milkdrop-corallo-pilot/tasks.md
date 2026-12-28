@@ -69,3 +69,5 @@
 - [x] Compare custom stroke geometry and the warp oscillator against the numerical reference.
 - [x] Verify fixed display passes, recheck the five reference sequences and audit all 99 presets.
 - [x] Verify recovered shape overrides, circular and rotating strokes, and center shading.
+- [ ] Verify translated scalar lengths, power and angle rounding, and textured polygon feedback against the pinned Metal renderer.
+- [ ] Compare 120 frames of #44 and #60 with the original composite and recheck all 99 presets.
