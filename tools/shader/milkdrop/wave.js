@@ -1,21 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Default waveform geometry for the offline mesh preview. A 512-pair input
 // block is resampled to the number of points plus each mode's lookahead.
-export function prepareWave(pcm, stereo, mode, scale, smoothing) {
+export function prepareWave(pcm, stereo, mode, scale, smoothing, clip = false) {
 	const count = mode <= 1 || mode >= 6 ? 240 : 480;
 	const samples =
 		count + (mode === 0 ? 24 : mode === 4 ? 25 : mode >= 6 ? 0 : 32);
-	const k = Math.min(1, Math.max(0, smoothing));
+	const f = clip ? Math.fround : (value) => value;
+	// Metal scales the samples before applying four independently rounded taps.
+	const k = f(Math.min(1, Math.max(0, smoothing)));
+	const k0 = f(1 - k),
+		k1 = f(k0 * k),
+		k2 = f(k1 * k),
+		k3 = f(k2 * k);
+	scale = f(scale);
 	for (let ch = 0; ch < 2; ch++) {
-		let a = pcm[ch],
+		let a = f(pcm[ch] * scale),
 			b = a,
 			c = a;
 		for (let i = 0; i < samples; i++) {
 			const p = (i * 512) / samples,
 				j = Math.floor(p);
 			const l = pcm[2 * j + ch];
-			const v = l + (p - j) * (pcm[2 * Math.min(511, j + 1) + ch] - l);
-			stereo[2 * i + ch] = scale * (1 - k) * (v + k * (a + k * (b + k * c)));
+			const v = f(
+				scale * f(l + (p - j) * (pcm[2 * Math.min(511, j + 1) + ch] - l)),
+			);
+			stereo[2 * i + ch] = f(f(f(v * k0) + f(a * k1)) + f(b * k2)) + f(c * k3);
 			c = b;
 			b = a;
 			a = v;
@@ -26,7 +35,13 @@ export function prepareWave(pcm, stereo, mode, scale, smoothing) {
 
 // Insert one interpolated point between neighbors. The endpoint samples
 // repeat so the curve does not need data from the previous frame.
-export function smoothWave(points, count, out, stride = 2) {
+function waveMidpoint(a, b, c, d) {
+	const f = Math.fround;
+	const rim = f(-0.15),
+		center = f(1.15);
+	return f(f(f(rim * a + f(center * b)) + center * c) + rim * d) * 0.5;
+}
+export function smoothWave(points, count, out, stride = 2, clip = false) {
 	for (let i = 0; i < count; i++) {
 		const base = i * stride;
 		for (let ch = 0; ch < stride; ch++) {
@@ -38,7 +53,10 @@ export function smoothWave(points, count, out, stride = 2) {
 				after = points[i + 2 < count ? j + 2 * stride : j + stride];
 			out[2 * base + stride + ch] =
 				ch < 2
-					? 0.575 * (points[j] + points[j + stride]) - 0.075 * (before + after)
+					? clip
+						? waveMidpoint(before, points[j], points[j + stride], after)
+						: 0.575 * (points[j] + points[j + stride]) -
+							0.075 * (before + after)
 					: points[j];
 		}
 	}
@@ -78,8 +96,32 @@ function lineWave(s, mode, stereo, count, channel, points) {
 	}
 }
 
-export function wavePoints(s, mode, stereo, count, channel, w, h, points) {
+export function wavePoints(
+	s,
+	mode,
+	stereo,
+	count,
+	channel,
+	w,
+	h,
+	points,
+	clip = false,
+) {
 	if (mode >= 6) return lineWave(s, mode, stereo, count, channel, points);
+	// Keep stereo displacement in clip space: converting back from [0,1]
+	// before computing a join can change its normal.
+	if (clip) {
+		const f = Math.fround,
+			cx = f(2 * f(s.wave_x) - 1),
+			cy = f(2 * f(s.wave_y) - 1);
+		const ax = f(Math.min(1, h / w)),
+			ay = f(Math.min(1, w / h));
+		for (let i = 0; i < count * 2; i += 2) {
+			points[i] = stereo[i] * ax + cx;
+			points[i + 1] = -(stereo[i + 65] * ay + cy);
+		}
+		return;
+	}
 	const m = s.wave_mystery;
 	const param = Math.abs(m) > 1 ? m - 2 * Math.floor((m + 1) / 2) : m;
 	const ax = Math.min(1, h / w) * 0.5,

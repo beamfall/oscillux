@@ -11,7 +11,13 @@ import { join } from "node:path";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { compile } from "./import.mjs";
 import { expandLoops } from "./loops.mjs";
-import { motionLines, radialPower, warpMesh, warpRadii } from "./motion.js";
+import {
+	motionLines,
+	zoomPower,
+	radialPower,
+	warpMesh,
+	warpRadii,
+} from "./motion.js";
 import {
 	filterWave,
 	milkSpectrum,
@@ -1093,4 +1099,70 @@ test("composite precision handling leaves grouped declarations intact", () => {
 	);
 	assert.match(src, /sampler_main/);
 	assert.doesNotMatch(src, /clamp\(/);
+});
+
+test("integer remainder binds before scaling a fractional coordinate", () => {
+	const machine = milkMachine(
+		compile(
+			basic.replace(
+				"zoom=zoom+rad;rot=rot+atan2(y,x);",
+				"dx=2*x%2;dy=(2*x)%2;",
+			),
+		),
+	);
+	machine.frame(input(0, 1));
+	const { dx, dy } = machine.pixel(0.75, 0.5, 0, 0);
+	assert.equal(dx, 0);
+	assert.equal(dy, 1);
+});
+
+test("stereo placement and joins stay in clip space through expansion", () => {
+	const stereo = new Float32Array(1024);
+	stereo[0] = -0.125;
+	stereo[65] = 0.25;
+	stereo[2] = 0.125;
+	stereo[67] = -0.125;
+	const points = new Float32Array(4);
+	wavePoints(
+		{ wave_x: 0.25, wave_y: 0.5 },
+		2,
+		stereo,
+		2,
+		0,
+		800,
+		400,
+		points,
+		true,
+	);
+	assert.deepEqual([...points], [-0.5625, -0.25, -0.4375, 0.125]);
+	const curve = new Float32Array(6);
+	assert.equal(smoothWave(points, 2, curve, 2, true), 3);
+	// Each weighted term is accumulated in float precision before halving.
+	assert.equal(curve[2], -0.4999999701976776);
+	const out = new Float32Array(72);
+	strokeMesh(curve, 3, [1, 1, 1, 1], false, false, 800, 400, out, true);
+	assert.equal(out[0], Math.fround(-0.5625 - (1.5 * 3) / Math.sqrt(10) / 800));
+	assert.equal(out[1], Math.fround(-0.25 + 1.5 / Math.sqrt(10) / 400));
+});
+
+test("fractional motion grid uses the preceding mesh and rejects invisible vectors", () => {
+	const state = { mv_x: 3.2, mv_y: 48, mv_l: 3.5, mv_a: 1, mv_dx: 0, mv_dy: 0 };
+	const mesh = new Float32Array([
+		0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 1, 1,
+	]);
+	const lines = new Float32Array(600);
+	assert.equal(motionLines(state, mesh, 1, 1, 960, 540, lines, true), 282);
+	assert.equal(lines[0], Math.fround(0.25 / Math.fround(2.45)));
+	assert.equal(lines[1], Math.fround(0.25 / 47.25));
+	assert.equal(
+		motionLines({ ...state, mv_a: 0.0009 }, mesh, 1, 1, 960, 540, lines, true),
+		0,
+	);
+});
+
+test("outer zoom rounding applies only to the matching pair of operands", () => {
+	const base = Math.fround(0.998531);
+	assert.equal(zoomPower(base, 1.0107800960540771), 0.9985151290893555);
+	assert.equal(zoomPower(base, 1), base);
+	assert.equal(zoomPower(2, 3), 8);
 });

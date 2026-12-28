@@ -40,7 +40,7 @@ const priority = new Map([
 	["-", 1],
 	["*", 2],
 	["/", 2],
-	["%", 2],
+	["%", 3],
 ]);
 
 // Prefix trees contain only numbers, names, and the operators below.

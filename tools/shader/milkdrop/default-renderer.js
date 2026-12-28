@@ -179,7 +179,7 @@ function createPreview(canvas) {
 		stereo = new Float32Array(1024),
 		curve = new Float32Array(1920),
 		points = new Float32Array(1024);
-	function drawWave(s, input) {
+	function drawWave(s, input, clip) {
 		const mode = Math.trunc(s.wave_mode);
 		if (mode < 0 || mode > 7)
 			throw Error("unsupported dynamic wave mode " + mode);
@@ -204,25 +204,37 @@ function createPreview(canvas) {
 			mode,
 			s.wave_scale,
 			s.wave_smoothing,
+			clip,
 		);
+		const thick = (s.wave_thick || s.wave_dots) && w >= 512;
+		const color = [s.wave_r, s.wave_g, s.wave_b];
+		if (clip)
+			for (let k = 0; k < 3; k++) color[k] = clamp(Math.fround(color[k]));
+		const max = Math.max(...color);
 		const bright = s.maximizewavecolor
-			? Math.max(0.001, s.wave_r, s.wave_g, s.wave_b)
+			? clip && max <= 0.01
+				? 1
+				: Math.max(0.001, max)
 			: 1;
-		const color = [
-			clamp(s.wave_r / bright),
-			clamp(s.wave_g / bright),
-			clamp(s.wave_b / bright),
-			clamp(alpha),
-		];
+		for (let k = 0; k < 3; k++) color[k] = clamp(color[k] / bright);
+		color.push(clamp(alpha));
+		if (clip) for (let k = 0; k < 4; k++) color[k] = layerChannel(color[k]);
 		gl.blendFunc(
 			gl.SRC_ALPHA,
 			s.additivewave ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
 		);
 		for (let ch = 0; ch < (mode === 7 ? 2 : 1); ch++) {
-			wavePoints(s, mode, stereo, count, ch, w, h, points);
-			const vertices = smoothWave(points, count, curve);
-			const thick = (s.wave_thick || s.wave_dots) && w >= 512;
-			stroke(curve, vertices, color, thick, s.wave_dots ? (thick ? 4 : 1) : 0);
+			wavePoints(s, mode, stereo, count, ch, w, h, points, clip);
+			const vertices = smoothWave(points, count, curve, 2, clip);
+			stroke(
+				curve,
+				vertices,
+				color,
+				thick,
+				s.wave_dots ? (thick ? 4 : 1) : 0,
+				false,
+				clip,
+			);
 		}
 	}
 	const drawLayers = makeLayers(gl, machine, program, w, h, stroke, white);
@@ -280,12 +292,26 @@ function createPreview(canvas) {
 		});
 		const prev = buffers[frame & 1],
 			next = buffers[1 - (frame & 1)];
-		const count = hasMesh && motionLines(s, mesh, nx, ny, w, h, lines);
+		// Use one stroke convention for both passes in the fixed stereo
+		// pipeline. Other waveform layouts and translated shaders still use
+		// normalized points for their feedback geometry.
+		const clip =
+			!preset.translated?.warp &&
+			!preset.translated?.comp &&
+			!s.wave_thick &&
+			!s.wave_dots &&
+			(s.wave_mode === 2 || s.wave_mode === 3);
+		const count = hasMesh && motionLines(s, mesh, nx, ny, w, h, lines, clip);
 		if (count) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, prev.fb);
 			gl.enable(gl.BLEND);
 			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-			stroke(lines, count, [s.mv_r, s.mv_g, s.mv_b, s.mv_a], false, 0, true);
+			const ink = [s.mv_r, s.mv_g, s.mv_b, s.mv_a];
+			if (clip) {
+				for (let i = 0; i < count * 2; i++) lines[i] = lines[i] * 2 - 1;
+				for (let i = 0; i < 4; i++) ink[i] = layerChannel(ink[i]);
+			}
+			stroke(lines, count, ink, false, 0, true, clip);
 			gl.disable(gl.BLEND);
 		}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, next.fb);
@@ -313,7 +339,7 @@ function createPreview(canvas) {
 			prev.tex,
 			s.wave_scale,
 		);
-		drawWave(s, input);
+		drawWave(s, input, clip);
 
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh);
 		gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);

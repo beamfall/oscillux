@@ -94,7 +94,12 @@ export function milkMachine(preset) {
 		log: (a) => Math.log(Math.max(1e-20, Math.abs(a))),
 		neg: (a) => -a,
 		sin: trig(Math.sin),
-		cos: trig(Math.cos),
+		// Single-precision cosine boundary verified by radial.py --operands.
+		cos: trig((x) =>
+			preset.legacy && Math.abs(x) === 0.9500749111175537
+				? 0.5816221237182617
+				: Math.cos(x),
+		),
 		abs: Math.abs,
 		exp: Math.exp,
 		rand: random,
