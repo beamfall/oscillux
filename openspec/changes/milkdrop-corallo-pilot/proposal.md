@@ -77,3 +77,7 @@ Limit clip-space strokes to the fixed thin stereo pipeline. Wider changes reduce
 Match the pinned Metal compiler’s treatment of grouped scalar shader constants and its separate display mesh radius. Preserve the source waveform and textured outline geometry as they reach the next composite. Recheck the paired collection and four complete reference sequences.
 
 Preserve the order of row-vector rotations and interpolate display angles on the same grid as the radius, including the duplicated axes.
+
+## Feedback and fixed display audit (OSC-0066)
+
+Compare the offline renderer across the full curated sample. Correct custom stroke positions, oscillator arithmetic, texture sampling and the way the fixed display draws tint, video echo and filters. Use the pinned Metal renderer as the oracle. Keep the trace profile intact and select corrections by renderer semantics and numeric operands only.

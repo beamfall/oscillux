@@ -351,3 +351,16 @@ The offline mesh preview SHALL match the pinned compiler's global initialization
 - **WHEN** a composite reads the polar angle
 - **THEN** it receives a grid angle with separate values on each side of the positive horizontal axis and quadrant-specific center values
 - **AND** a simple row-vector rotation by a two-dimensional matrix retains the reference multiplication order
+
+### Requirement: Reference custom stroke and fixed display evaluation
+The mesh preview SHALL preserve single-precision boundaries in legacy waveform powers, smoothed custom stroke positions and the warp oscillator. It SHALL use the reference draw order and byte precision for the fixed display.
+
+#### Scenario: A waveform evaluates a large oscillating phase
+- **WHEN** custom point equations raise a scalar to a power and use the result in a trigonometric expression
+- **THEN** the power receives single-precision arguments and yields a single-precision result, while ordinary equation arithmetic retains double registers
+- **AND** custom lines are transformed into clip space before smoothing and expansion
+
+#### Scenario: A fixed display applies video echo, gamma and filters
+- **WHEN** a preset uses the fixed display with one or more of these effects
+- **THEN** the preview interpolates packed corner colors and accumulates the bounded display passes in order, including any reflected echo
+- **AND** the filters operate on the preceding display result without altering feedback
