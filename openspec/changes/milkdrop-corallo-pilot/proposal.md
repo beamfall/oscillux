@@ -81,3 +81,5 @@ Preserve the order of row-vector rotations and interpolate display angles on the
 ## Feedback and fixed display audit (OSC-0066)
 
 Compare the offline renderer across the full curated sample. Correct custom stroke positions, oscillator arithmetic, texture sampling and the way the fixed display draws tint, video echo and filters. Use the pinned Metal renderer as the oracle. Keep the trace profile intact and select corrections by renderer semantics and numeric operands only.
+
+The audit also found duplicate shape rows in recovered presets and mismatches in the fixed circular and rotating waveforms. Follow the reference reader's last assignment rule during recovery, preserve the warning, and use the same packed color and center shading conventions as other fixed strokes.

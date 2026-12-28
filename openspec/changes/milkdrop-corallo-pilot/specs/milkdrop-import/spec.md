@@ -364,3 +364,11 @@ The mesh preview SHALL preserve single-precision boundaries in legacy waveform p
 - **WHEN** a preset uses the fixed display with one or more of these effects
 - **THEN** the preview interpolates packed corner colors and accumulates the bounded display passes in order, including any reflected echo
 - **AND** the filters operate on the preceding display result without altering feedback
+
+#### Scenario: Duplicate shape rows during diagnostic recovery
+- **WHEN** recovery is requested and the same shape field or numbered frame equation appears more than once
+- **THEN** the final assignment wins and the warning reports how many earlier rows were discarded
+
+#### Scenario: Fixed circular and rotating strokes
+- **WHEN** the fixed renderer draws thin mode 0 or 5 lines
+- **THEN** the preview uses single-precision resampling and clip-space joins, closes the circular stroke and applies byte-quantized center shading when requested

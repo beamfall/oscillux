@@ -68,3 +68,4 @@
 - [x] Check the display angle seam and row-vector product order against the reference.
 - [ ] Compare custom stroke geometry and the warp oscillator against the numerical reference.
 - [ ] Verify fixed display passes, recheck the five reference sequences and audit all 99 presets.
+- [ ] Verify recovered shape overrides, circular and rotating strokes, and center shading.
