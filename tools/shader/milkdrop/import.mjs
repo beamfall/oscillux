@@ -360,7 +360,10 @@ if (
 						]
 							.map((name) =>
 								read(name)
-									.replace('import { legacyTrig } from "./runtime.js";', "")
+									.replace(
+										/^import \{ [\w, ]+ \} from "\.\/runtime\.js";$/m,
+										"",
+									)
 									.replaceAll("export function ", "function "),
 							)
 							.join("\n")

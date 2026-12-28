@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { angleOf } from "./runtime.js";
+
 // Metal flips file images on load. Reverse only these rows so generated
 // noise and feedback never inherit a WebGL pixel-store flag.
 export function externalPixels({ width, height, rgba }) {
@@ -56,7 +58,7 @@ export function compositePolar(vertices, w, h) {
 		// positive x axis ends at 2π and the lower half starts at zero.
 		const upper = k < 16 * 32,
 			left = k % 32 < 16;
-		let angle = Math.atan2(y, x);
+		let angle = angleOf(y, x);
 		if (!x && !y) angle = Math.PI * (left ? 0.75 : 0.25);
 		if (upper && !y) angle = 2 * Math.PI - angle;
 		else if (angle < 0) angle += 2 * Math.PI;

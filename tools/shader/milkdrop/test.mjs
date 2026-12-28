@@ -29,7 +29,7 @@ import {
 	layerChannel,
 	shapeVertices,
 } from "./layer-renderer.js";
-import { milkMachine } from "./runtime.js";
+import { angleOf, milkMachine } from "./runtime.js";
 const raw = readFileSync(new URL("./corallo.milk", import.meta.url), "utf8");
 const preset = compile(raw);
 const input = (time, bass) => ({
@@ -1281,4 +1281,49 @@ test("fixed circular and rotating strokes use clip space", () => {
 	stereo[1] = 0.5;
 	wavePoints(state, 5, stereo, 480, 0, 800, 400, pts, true);
 	assert.equal(pts[1], -0.25);
+});
+
+test("scalar warp lengths preserve direction while vector lengths stay unsigned", () => {
+	const warp = (body) =>
+		translate([{ number: 1, text: `shader_body { ${body} }` }], "warp");
+	const scalar = warp("float2 a=uv-.5; ret=length(abs(a.x)-abs(a.y));");
+	assert.doesNotMatch(scalar, /\blength\(/);
+	assert.match(scalar, /abs\(\w+\.x\) - abs\(\w+\.y\)/);
+	assert.match(
+		warp("ret=length(abs(uv)-abs(uv_orig));"),
+		/length\(abs\(sampleUV\) - abs\(uv\)\)/,
+	);
+});
+
+test("the texture power offset is grouped before accumulation", () => {
+	const shader = (power) =>
+		translate(
+			[
+				{
+					number: 1,
+					text: `shader_body { ret=GetBlur1(uv);ret+=pow(GetPixel(uv),${power});ret-=1; }`,
+				},
+			],
+			"comp",
+		);
+	assert.match(shader("ret"), /\+ clamp\(pow\(.+\) - vec3\(1\.0\),/);
+	assert.doesNotMatch(shader("ret.yzx"), /clamp\(pow\(/);
+});
+
+test("legacy angle and exponent rounding preserve quadrants and signs", () => {
+	assert.equal(angleOf(0, -1), 3.141592502593994);
+	assert.equal(angleOf(-0, -1), -3.141592502593994);
+	assert.equal(
+		angleOf(-1.1373631298435454, -0.4158432316560306),
+		-1.9213186502456665,
+	);
+	const m = milkMachine(
+		compile(
+			"[preset00]\nper_frame_1=q1=pow(-0.6435012221336365,3);q2=pow(0.99,0.5);q3=pow(2,3);\n",
+		),
+	);
+	const state = m.frame({ time: 0, bass: 1, mid: 1, treb: 1 });
+	assert.equal(state.q1, -0.2664698660373688);
+	assert.equal(state.q2, Math.fround(Math.sqrt(Math.fround(0.99))));
+	assert.equal(state.q3, 8);
 });

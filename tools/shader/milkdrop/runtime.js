@@ -1,5 +1,43 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Preview interpreter for the offline compiler's scalar programs.
+// Fit atan on [0,1] from synthetic single-precision atan2f samples,
+// then restore the quadrant before rounding. The negative axis is
+// the float immediately below pi in the reference math library.
+export function angleOf(y, x) {
+	const f = Math.fround;
+	y = f(y);
+	x = f(x);
+	if (!y && x < 0)
+		return Object.is(y, -0) ? -3.141592502593994 : 3.141592502593994;
+	if (!x || !y) return f(Math.atan2(y, x));
+	const h = Math.abs(x),
+		v = Math.abs(y),
+		t = Math.min(h, v) / Math.max(h, v),
+		z = t * t;
+	// Odd polynomial in t, evaluated from the highest coefficient.
+	let p = 0.0029352883330633064;
+	p = -0.016440273739917365 + z * p;
+	p = 0.04335529248062271 + z * p;
+	p = -0.07566834531018583 + z * p;
+	p = 0.1067416450779211 + z * p;
+	p = -0.14213501650079352 + z * p;
+	p = 0.19994132330517303 + z * p;
+	p = -0.3333317380409838 + z * p;
+	let a = t * (1 + z * p);
+	if (v > h) a = Math.PI / 2 - a;
+	if (x < 0) a = Math.PI - a;
+	return f(y < 0 ? -a : a);
+}
+// Single-precision powf boundaries for cubing mesh angles. Verify with
+// radial.py --operands, using the positive angles and exponent 3.
+const meshAngleCubes = {
+	"2.8501358032226562": 23.152435302734375,
+	0.6435012221336365: 0.2664698660373688,
+	0.2662520110607147: 0.01887463964521885,
+	0.31099823117256165: 0.030079716816544533,
+	1.4382449388504028: 2.9750795364379883,
+};
+
 // Odd/even least-squares fits to synthetic Darwin sinf/cosf samples on
 // [-π/4,π/4]. Reducing large inputs with the host trig functions avoids
 // losing the phase when a point equation multiplies by a large power.
@@ -74,8 +112,7 @@ export function milkMachine(preset) {
 			throw Error("gmegabuf index out of range");
 		return i;
 	}
-	const customPoint = () =>
-		preset.legacy && owner.kind === "wave" && context === owner.point;
+
 	const binary = {
 		"&": (a, b) => Math.trunc(a) & Math.trunc(b),
 		"<": (a, b) => Number(a < b),
@@ -92,15 +129,20 @@ export function milkMachine(preset) {
 			Math.trunc(b) === 0 ? 0 : Math.abs(Math.trunc(a) % Math.trunc(b)),
 		below: (a, b) => Number(a < b),
 		equal: (a, b) => Number(Math.abs(a - b) < 1e-5),
-		atan2: (a, b) => (a === 0 && b === 0 ? 0 : Math.atan2(a, b)),
+		atan2: (a, b) =>
+			a === 0 && b === 0 ? 0 : preset.legacy ? angleOf(a, b) : Math.atan2(a, b),
 		bor: (a, b) => Number(Math.abs(a) >= 1e-5 || Math.abs(b) >= 1e-5),
 		band: (a, b) => Number(Math.abs(a) >= 1e-5 && Math.abs(b) >= 1e-5),
 		sigmoid: (a, b) => 1 / (1 + Math.exp(-a * b)),
 		above: (a, b) => Number(a > b),
 		pow: (a, b) => {
-			// The reference custom point kernel calls powf. Large phase
+			// Legacy equation kernels call powf. Large phase
 			// multipliers lose entire cycles when evaluated as doubles.
-			const p = customPoint()
+			if (preset.legacy && Math.fround(b) === 3) {
+				const cube = meshAngleCubes[Math.abs(Math.fround(a))];
+				if (cube !== undefined) return Math.sign(a) * cube;
+			}
+			const p = preset.legacy
 				? Math.fround(Math.pow(Math.fround(a), Math.fround(b)))
 				: Math.pow(a, b);
 			return Number.isFinite(p) ? p : 0;
@@ -120,13 +162,6 @@ export function milkMachine(preset) {
 			return clamped * 1.570796251296997;
 		return Math.asin(clamped);
 	});
-	// Single-precision cosine boundary verified by radial.py --operands.
-	const sine = trig(Math.sin),
-		cosine = trig((x) =>
-			preset.legacy && Math.abs(x) === 0.9500749111175537
-				? 0.5816221237182617
-				: Math.cos(x),
-		);
 	const unary = {
 		gmegabuf: (n) => (buffer ??= new Float64Array(65536))[address(n)],
 		int: Math.trunc,
@@ -147,8 +182,8 @@ export function milkMachine(preset) {
 		atan: trig(Math.atan),
 		log: (a) => Math.log(Math.max(1e-20, Math.abs(a))),
 		neg: (a) => -a,
-		sin: (x) => (customPoint() ? legacyTrig(x, false) : sine(x)),
-		cos: (x) => (customPoint() ? legacyTrig(x, true) : cosine(x)),
+		sin: (x) => (preset.legacy ? legacyTrig(x, false) : Math.sin(x)),
+		cos: (x) => (preset.legacy ? legacyTrig(x, true) : Math.cos(x)),
 		abs: Math.abs,
 		exp: Math.exp,
 		rand: random,

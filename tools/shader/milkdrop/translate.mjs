@@ -165,6 +165,30 @@ function groupedConstants(source) {
 	);
 }
 
+// Metal passes scalar length through for this warp idiom. Inspect the
+// lowered scalar temporaries so vector differences retain their magnitude.
+function scalarDifferences(glsl) {
+	const scalars = new Set(
+		Array.from(glsl.matchAll(/\bfloat\s+(\w+)\s*=/g), (m) => m[1]),
+	);
+	const scalar = (term) => scalars.has(term) || /\.[xyzwrgba]$/.test(term);
+	return glsl.replace(
+		/\blength\(abs\((\w+(?:\.\w+)?)\) - abs\((\w+(?:\.\w+)?)\)\)/g,
+		(match, x, y) =>
+			scalar(x) && scalar(y) ? `(abs(${x}) - abs(${y}))` : match,
+	);
+}
+
+// For a color used as both the exponent and accumulator, Metal subtracts
+// the unit offset from the texture power first. Bound the intermediate to
+// the full float range to keep the driver from reassociating the sum.
+function powerOffset(glsl) {
+	return glsl.replace(
+		/\((\w+) \+ (pow\(abs\(texture\(sampler_main, uv\)\.xyz\), \1\))\) - vec3\(1\.0\)/g,
+		"($1 + clamp($2 - vec3(1.0), vec3(-3.40282346e38), vec3(3.40282346e38)))",
+	);
+}
+
 export function translate(rows, stage, library, toneMap = false) {
 	if (!rows.length) return null;
 	const raw = activeLines(rows.sort((a, b) => a.number - b.number))
@@ -329,7 +353,9 @@ export function translate(rows, stage, library, toneMap = false) {
 			"precision mediump float",
 			"precision highp float",
 		);
-		return stage === "comp" ? compositeBands(rowProducts(highp)) : highp;
+		return stage === "comp"
+			? compositeBands(rowProducts(powerOffset(highp)))
+			: scalarDifferences(highp);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

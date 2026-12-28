@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { legacyTrig } from "./runtime.js";
+import { angleOf, legacyTrig } from "./runtime.js";
 
 // Motion vectors use a bottom-origin grid and bilinear displacement.
 // The warp mesh is stored in top-origin order.
@@ -379,7 +379,7 @@ export function warpMesh(
 				f(0.5 + px / 2),
 				f(0.5 - py / 2),
 				r,
-				f(Math.atan2(py, px)),
+				angleOf(py, px),
 			);
 			const power = radialPower(
 				f(Math.min(10, Math.max(0.01, v.zoomexp))),
@@ -393,8 +393,8 @@ export function warpMesh(
 			const cx = f(v.cx),
 				cy = f(v.cy);
 			const amount = f(f(v.warp) * f(0.0035));
-			let u = f(f(f(0.5 + px * z) - cx) / stretch(f(v.sx)) + cx);
-			let q = f(f(f(0.5 - py * z) - cy) / stretch(f(v.sy)) + cy);
+			let u = f(f(f(f(0.5 + px * z) - cx) / stretch(f(v.sx))) + cx);
+			let q = f(f(f(f(0.5 - py * z) - cy) / stretch(f(v.sy))) + cy);
 			if (amount) {
 				u = f(
 					u + amount * sin(f(t * f(0.333) + f(scale * f(vx * a - f(vy * d))))),
@@ -410,13 +410,9 @@ export function warpMesh(
 				);
 			}
 			// Keep the rounding boundaries between warp, rotation and translation.
-			// Darwin sinf rounds this argument down by one float (radial.py).
 			const rotation = f(v.rot);
-			const sn =
-					rotation === 3.848402738571167
-						? -0.6494113802909851
-						: f(Math.sin(rotation)),
-				cs = f(Math.cos(rotation));
+			const sn = sin(rotation),
+				cs = cos(rotation);
 			const du = f(f(u) - cx),
 				dv = f(f(q) - cy);
 			const rx = f(cs * du - f(sn * dv));
