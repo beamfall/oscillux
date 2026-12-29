@@ -84,7 +84,8 @@ class GateSlotTests(unittest.TestCase):
         self.expected_all = self.cheap + self.body
 
         core = self.makefile_var("CORE_REPO")
-        self.core_repo = Path(core) if core else None
+        # Make resolves sibling paths at ROOT, but the holder runs in another repo.
+        self.core_repo = (ROOT / core).resolve() if core else None
         self.slot_script = (
             self.core_repo / "script" / "gate-slot.py"
             if self.core_repo is not None
@@ -216,6 +217,9 @@ class GateSlotTests(unittest.TestCase):
         self.processes.append(holder)
 
         def is_held() -> bool:
+            if holder.poll() is not None:
+                _, stderr = holder.communicate()
+                self.fail(f"fixture holder exited {holder.returncode}: {stderr.strip()}")
             status = subprocess.run(
                 [sys.executable, str(slot_script), "--status"],
                 env=self.env,
@@ -227,6 +231,12 @@ class GateSlotTests(unittest.TestCase):
 
         self.wait_for(is_held, "fixture holder to acquire the slot")
         return holder, release
+
+    def test_holder_exits_before_acquiring_slot(self) -> None:
+        script = self.directory / "exiting-holder.py"
+        script.write_text("raise SystemExit('fixture startup failed')\n", encoding="utf-8")
+        with self.assertRaisesRegex(AssertionError, "fixture holder exited 1: fixture startup failed"):
+            self.start_holder(script, self.directory)
 
     def test_gate_structure_and_order(self) -> None:
         db = subprocess.run(
