@@ -968,6 +968,8 @@ function start(bundle, audio) {
       if (lGen !== lyricsGen) return;
       if (!looksLikeZip(b)) { cdg.load(b, name); $('err').textContent = ''; return; }
       const aGen = ++audioGen;
+      // Supersede pending capture now, even if extraction fails before openFile.
+      audio.beginOpen();
       const k = await openKaraokeZip(b);
       if (aGen !== audioGen || lGen !== lyricsGen) return;
       const ok = await audio.openFile(new File([k.audio.bytes], k.audio.name));

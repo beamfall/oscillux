@@ -42,6 +42,7 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '-
 let failed = false;
 const report = {};
 try {
+  report.mic = await cancelledMicCheck();
   report.timing = await frameTimingCheck();
   report.steady = await lossCheck('steady', false);
   report.switching = await lossCheck('switching', true);
@@ -335,6 +336,46 @@ async function formatCheck(name, masked) {
     await page.close();
   }
   return out;
+}
+
+// A recognized archive supersedes a pending capture before its song is decoded.
+// Simulate a worklet that is still loading when extraction fails.
+async function cancelledMicCheck() {
+  const page = await hostPage(BASE, { wait: false });
+  try {
+    await page.waitForFunction(() => typeof document.getElementById('mic').onclick === 'function',
+      null, { polling: 50, timeout: 120000 });
+    const result = await page.evaluate(async () => {
+      let stops = 0;
+      const loading = Promise.withResolvers(), module = Promise.withResolvers();
+      window.AudioContext = class {
+        async resume() {}
+        audioWorklet = { addModule() { loading.resolve(); return module.promise; } };
+      };
+      Object.defineProperty(navigator, 'mediaDevices', { value: {
+        async getUserMedia() { return { getTracks: () => [{ stop() { stops++; } }] }; },
+      } });
+      const pending = document.getElementById('mic').onclick();
+      await Promise.race([loading.promise, new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('microphone never reached worklet setup')), 5000))]);
+      const archive = new File([new Uint8Array([80, 75, 3, 4])], 'broken.zip');
+      document.getElementById('cdg').onchange({ target: { files: [archive] } });
+      const err = document.getElementById('err');
+      for (let i = 0; i < 100 && !err.textContent.includes(archive.name); i++)
+        await new Promise(resolve => setTimeout(resolve, 10));
+      const before = stops;
+      module.resolve();
+      await pending;
+      return { before, after: stops, failedOpen: err.textContent.includes(archive.name) };
+    });
+    if (!result.failedOpen || result.before !== 1 || result.after !== 1)
+      fail(`cancelled microphone: ${JSON.stringify(result)}`);
+    if (page.errors.length) fail(page.errors.join(' | '));
+    console.log(`microphone cancellation: ${JSON.stringify(result)}`);
+    return result;
+  } finally {
+    await page.close();
+  }
 }
 
 async function frameTimingCheck() {

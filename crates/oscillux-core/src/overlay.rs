@@ -488,12 +488,18 @@ fn fill_mask(
     if columns == 0 || rows == 0 || total != Some(mask.len()) {
         return Err(OverlayError::Capacity);
     }
+    // The shader dilates even a point or line. Expand the rectangle before
+    // the legacy zero-area check, keeping normalized masks unchanged.
+    let dy = dilation;
+    let dx = if dy > 0.0 { dy / aspect } else { 0.0 };
     for row in 0..rows {
         for column in 0..columns {
             mask[(row * columns + column) as usize] = regions.iter().any(|r| {
-                // Validate the declared feather before adding the shader footprint.
                 let expanded = OverlayRegion {
-                    feather: r.feather + dilation,
+                    x: r.x - dx,
+                    y: r.y - dy,
+                    width: r.width + 2.0 * dx,
+                    height: r.height + 2.0 * dy,
                     ..*r
                 };
                 r.mode & MODE_DAMP_FLASH != 0
@@ -601,6 +607,31 @@ mod tests {
             };
             config.flash_mask(&[inset], 2, 2, &mut mask).unwrap();
             assert_eq!(mask, [true, false, false, false]);
+        }
+    }
+
+    #[test]
+    fn viewport_dilation_also_covers_zero_size_shapes() {
+        let config = OverlayConfig {
+            viewport_width: 100.,
+            viewport_height: 100.,
+            ..OverlayConfig::DEFAULT
+        };
+        for (width, height) in [(0., 1.), (1., 0.), (0., 0.)] {
+            let line = OverlayRegion {
+                x: 0.5,
+                y: 0.5,
+                width,
+                height,
+                strength: 1.0,
+                mode: MODE_DAMP_FLASH,
+                ..OverlayRegion::default()
+            };
+            let mut mask = [false; 4];
+            flash_mask(&[line], 2, 2, &mut mask).unwrap();
+            assert_eq!(mask, [false; 4]);
+            config.flash_mask(&[line], 2, 2, &mut mask).unwrap();
+            assert_eq!(mask, [true; 4]);
         }
     }
 
