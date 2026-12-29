@@ -119,6 +119,11 @@ tour and saturation boost are host-only:
 - `tools/shader/render.mjs` keeps the older closed-form signal, `audioAt` in
   `synthetic-audio.mjs` (about 124 BPM), with `barPhase` and `downbeat` at 0. Captures from the
   hosts therefore differ from `render.mjs` goldens in their audio uniforms.
+- Both reference hosts keep the decoded file in memory and accept up to 512 MiB
+  of decoded Float32 PCM. The app checks the file's frame count before allocation.
+  The web host checks the decoded buffer returned by the browser and interleaves
+  only 4,096 frames at a time. If analysis falls more than 500 ms behind playback,
+  it resumes with 250 ms of warm-up at the heard position, including across loops.
 - Under `-audio` the beat comes from the offline beat grid
   (`apple/Sources/BeatGrid.swift`, `oscillux_beatgrid_*`, `conformance/beatgrid/README.md`)
   instead of the v4 tracker. The grid analyses the whole file once, after the DSP pass, so it
@@ -127,7 +132,9 @@ tour and saturation boost are host-only:
   the beat and downbeat pulses, the beat count and the status line's tempo and beat in the bar
   follow the grid; its meter is 3 or 4, chosen from the audio. Before the first and after the
   last grid beat the clock extrapolates at the first and last interval. A file the grid
-  refuses, or one with fewer than two grid beats, keeps the v4 tracker beat.
+  refuses, one with fewer than two grid beats, or one whose analysis PCM exceeds
+  256 MiB keeps the v4 tracker beat. Above that limit the app interleaves
+  multichannel audio in chunks. Mono analysis reads the playback buffer directly.
 - The uniforms are `VisualUniforms` in std140 layout (448 bytes), with offsets from
   `conformance/packing/visual-uniforms.schema.json`. The web host writes each visual's
   `sensitivity`, params, `accent`, `motion`, `trailDecay` and, in `manifest` colour mode,

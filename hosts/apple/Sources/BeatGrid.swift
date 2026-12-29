@@ -20,7 +20,7 @@ final class BeatGrid {
     private let handle: OpaquePointer
 
     /// Analyses interleaved float PCM, `channels` samples per frame, at `sampleRate` Hz.
-    init(interleaved samples: [Float], channels: Int, sampleRate: Double) throws {
+    init(interleaved samples: UnsafeBufferPointer<Float>, channels: Int, sampleRate: Double) throws {
         var cfg = OscilluxBeatGridConfig()
         cfg.struct_size = UInt32(MemoryLayout<OscilluxBeatGridConfig>.size)
         guard oscillux_beatgrid_config_default(&cfg) == OSCILLUX_OK else { throw BeatGridError("config default failed") }
@@ -31,9 +31,7 @@ final class BeatGrid {
             throw BeatGridError("beat grid refused \(field.map { String(cString: $0) } ?? "channels") at \(sampleRate) Hz")
         }
         var grid: OpaquePointer?
-        let status = samples.withUnsafeBufferPointer { s in
-            oscillux_beatgrid_create(&cfg, s.baseAddress, s.count / channels, &grid)
-        }
+        let status = oscillux_beatgrid_create(&cfg, samples.baseAddress, samples.count / channels, &grid)
         guard status == OSCILLUX_OK, let grid else { throw BeatGridError("beat grid failed: status \(status)") }
         handle = grid
         var info = OscilluxBeatGridInfo()

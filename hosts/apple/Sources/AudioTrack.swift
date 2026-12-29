@@ -6,7 +6,7 @@
 // values and tracker output. The analysis first hears the 30 s of the loop
 // before the file's start (its end, repeated if shorter), so every loop starts
 // with the tracker and level envelopes warm. The offline beat grid
-// (BeatGrid.swift), which hears the whole file, replaces the tracker's beat as
+// (BeatGrid.swift), when available, replaces the tracker's beat as
 // the sampler's host beat clock. Each frame pushes the rows due by its photon
 // time into the reaction sampler (Reaction.swift), sets the grid clock and
 // samples it, so the per-frame path only pushes, queries the grid and samples.
@@ -45,21 +45,26 @@ final class AudioTrack {
     /// thread, it reads the whole file.
     init(url: URL, name: String? = nil) throws {
         self.name = name ?? url.lastPathComponent
-        #if os(iOS)
-        // played out loud, on the speaker with the ring switch on silent too
-        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try AVAudioSession.sharedInstance().setActive(true)
-        #endif
         let file = try AVAudioFile(forReading: url)
         let format = file.processingFormat
-        guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)) else {
-            throw ReactionError("cannot allocate \(file.length) frames")
+        let length = file.length
+        guard length > 0 else { throw ReactionError("\(self.name) holds no audio") }
+        guard let capacity = AudioFileLimits.capacity(frames: length, channels: format.channelCount) else {
+            throw ReactionError("Choose a shorter file. Decoded audio must fit in \(AudioFileLimits.decodedMiB) MiB.")
+        }
+        guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else {
+            throw ReactionError("cannot allocate \(length) frames")
         }
         try file.read(into: buf)
         buffer = buf
         rate = format.sampleRate
         duration = Double(buf.frameLength) / rate
-        guard duration > 0 else { throw ReactionError("\(name) holds no audio") }
+        guard duration > 0 else { throw ReactionError("\(self.name) holds no audio") }
+        #if os(iOS)
+        // Change the shared session only after the new file has decoded.
+        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        try AVAudioSession.sharedInstance().setActive(true)
+        #endif
         sampler = try ReactionSampler(rate: rate, outputLatencyMs: engine.outputNode.presentationLatency * 1000)
         try analyse(buf)
         engine.attach(player)
@@ -155,32 +160,50 @@ final class AudioTrack {
         let channels = min(8, Int(buf.format.channelCount))
         let frames = Int(buf.frameLength)
         guard let planar = buf.floatChannelData else { throw ReactionError("\(name) is not float PCM") }
-        var interleaved = [Float](repeating: 0, count: frames * channels)
-        for c in 0..<channels {
-            let src = planar[c]
-            for i in 0..<frames { interleaved[i * channels + c] = src[i] }
-        }
         let analyzer = try Analyzer(rate: rate, channels: channels)
         rows.reserveCapacity(frames / Int(analyzer.config.config.hop_samples) + 1)
         let pre = Int((30 * rate).rounded()), preMs = Double(pre) * 1000 / rate
         let keep = { [self] (m: Double, mapped: UnsafePointer<OscilluxMapped>, beat: UnsafePointer<OscilluxDspBeat>) in
             if m - preMs > 0 { rows.append(Hop(m: m - preMs, mapped: mapped.pointee, beat: beat.pointee)) }
         }
-        try interleaved.withUnsafeBufferPointer { s in
-            var at = (frames - pre % frames) % frames, left = pre
-            while left > 0 {
-                let n = min(left, frames - at)
-                try analyzer.feed(s.baseAddress! + at * channels, n, keep)
-                left -= n
-                at = (at + n) % frames
+        let useGrid = AudioFileLimits.fitsGrid(frames: frames, channels: channels)
+        // Mono is already contiguous. Multichannel grid inputs are packed
+        // once and reused for the warm-up and the main pass.
+        let capacity = useGrid ? frames : Analyzer.chunk
+        var packed = [Float](repeating: 0, count: channels == 1 ? 0 : capacity * channels)
+        func pack(_ start: Int, _ count: Int) {
+            for c in 0..<channels {
+                let src = planar[c] + start
+                for i in 0..<count { packed[i * channels + c] = src[i] }
             }
-            try analyzer.feed(s.baseAddress!, frames, keep)
+        }
+        if channels > 1 && useGrid { pack(0, frames) }
+        func feed(_ start: Int, _ count: Int) throws {
+            if channels == 1 {
+                try analyzer.feed(planar[0] + start, count, keep)
+            } else {
+                if !useGrid { pack(start, count) }
+                try packed.withUnsafeBufferPointer { pcm in
+                    try analyzer.feed(pcm.baseAddress! + (useGrid ? start * channels : 0), count, keep)
+                }
+            }
+        }
+        var at = (frames - pre % frames) % frames, left = pre + frames
+        while left > 0 {
+            let count = min(left, frames - at, capacity)
+            try feed(at, count)
+            left -= count
+            at = (at + count) % frames
         }
         guard !rows.isEmpty else { throw ReactionError("\(name) is shorter than one analysis window") }
 
         // A grid that is refused or has no position leaves the sampler on the v4 tracker beat.
+        guard useGrid else { return }
         do {
-            let g = try BeatGrid(interleaved: interleaved, channels: channels, sampleRate: rate)
+            let g = try packed.withUnsafeBufferPointer { pcm in
+                let samples = channels == 1 ? UnsafeBufferPointer(start: planar[0], count: frames) : pcm
+                return try BeatGrid(interleaved: samples, channels: channels, sampleRate: rate)
+            }
             if g.clock(at: 0).hasPosition { grid = g }
         } catch {
             NSLog("%@: keeping the v4 tracker beat: %@", name, error.localizedDescription)

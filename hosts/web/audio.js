@@ -18,6 +18,9 @@ import { syntheticPcm, SYNTH_RATE, SYNTH_LOOP } from '../../tools/shader/synthet
 
 const BEHAVIOR = 4;
 const CHUNK = 4096; // sample frames per DSP push
+const MAX_PCM_BYTES = 512 * 1024 * 1024;
+const CATCH_UP_MS = 500; // the reaction sampler resynchronizes after a gap this long
+const WARM_UP_MS = 250;
 const CAPACITY = 1024; // queued hops, about 11 s at 48 kHz
 // The mapped slots (OSCILLUX_MAPPED_*) and the uniform each one drives.
 const MAPPED = ['amplitude', 'level', 'bass', 'mid', 'treble', 'onset', 'bassImpact', 'flux', 'spectralCentroid'];
@@ -47,22 +50,31 @@ class Chain {
     this.channels = channels;
     this.outputLatencyMs = outputLatencyMs;
     const dc = new m.DspConfig();
-    dc.behaviorVersion = BEHAVIOR;
-    dc.sampleRateHz = rate;
-    dc.spectrumMaxHz = Math.min(dc.spectrumMaxHz, rate / 2);
-    const refused = dc.validate();
-    if (refused) throw new Error(`the DSP refuses ${refused} at ${rate} Hz`);
-    this.dsp = new m.Dsp(dc, CHUNK * channels, Math.ceil(CHUNK / dc.hopSamples) + 2);
-    if (this.dsp.beginSegment(startMs, false) !== 0) throw new Error('DSP beginSegment failed');
-    this.mapper = new m.Mapper(m.MappingConfig.fromDsp(dc));
-    this.mapper.setLevelSource(m.LevelSource.Relative);
-    const rc = new m.ReactionConfig(BEHAVIOR, rate);
-    rc.capacity = CAPACITY;
-    rc.outputLatencyMs = outputLatencyMs;
-    this.analysisMs = rc.analysisLatencyMs;
-    this.sampler = new m.ReactionSampler(rc);
-    rc.free();
-    dc.free();
+    let mc, rc;
+    try {
+      dc.behaviorVersion = BEHAVIOR;
+      dc.sampleRateHz = rate;
+      dc.spectrumMaxHz = Math.min(dc.spectrumMaxHz, rate / 2);
+      const refused = dc.validate();
+      if (refused) throw new Error(`the DSP refuses ${refused} at ${rate} Hz`);
+      this.dsp = new m.Dsp(dc, CHUNK * channels, Math.ceil(CHUNK / dc.hopSamples) + 2);
+      if (this.dsp.beginSegment(startMs, false) !== 0) throw new Error('DSP beginSegment failed');
+      mc = m.MappingConfig.fromDsp(dc);
+      this.mapper = new m.Mapper(mc);
+      this.mapper.setLevelSource(m.LevelSource.Relative);
+      rc = new m.ReactionConfig(BEHAVIOR, rate);
+      rc.capacity = CAPACITY;
+      rc.outputLatencyMs = outputLatencyMs;
+      this.analysisMs = rc.analysisLatencyMs;
+      this.sampler = new m.ReactionSampler(rc);
+    } catch (error) {
+      this.free();
+      throw error;
+    } finally {
+      rc?.free();
+      mc?.free();
+      dc.free();
+    }
     this.shift = 0;
     this.pushFrom = -Infinity;
     this.lastM = -Infinity;
@@ -70,9 +82,9 @@ class Chain {
   }
 
   free() {
-    this.sampler.free();
-    this.mapper.free();
-    this.dsp.free();
+    this.sampler?.free();
+    this.mapper?.free();
+    this.dsp?.free();
   }
 
   // Typed views of wasm memory, refreshed only when memory has grown.
@@ -93,7 +105,8 @@ class Chain {
     while (count > 0) {
       const n = Math.min(count, CHUNK);
       this.views();
-      this.input.set(src.subarray(at * ch, (at + n) * ch));
+      if (at === 0 && n * ch === src.length) this.input.set(src);
+      else this.input.set(src.subarray(at * ch, (at + n) * ch));
       if (this.dsp.pushExt(n * ch, ch) !== 0) throw new Error('DSP push failed');
       this.views();
       const done = this.dsp.consumed(), produced = this.dsp.produced();
@@ -188,11 +201,11 @@ class FileSource {
     this.rate = buffer.sampleRate;
     this.length = buffer.length;
     if (this.length === 0 || ch === 0) throw new Error(`${name} holds no audio`);
-    this.pcm = new Float32Array(this.length * ch);
-    for (let c = 0; c < ch; c++) {
-      const src = buffer.getChannelData(c);
-      for (let i = 0; i < this.length; i++) this.pcm[i * ch + c] = src[i];
+    if (this.length * buffer.numberOfChannels * Float32Array.BYTES_PER_ELEMENT > MAX_PCM_BYTES) {
+      throw new Error(`${name} exceeds 512 MiB of decoded audio. Choose a shorter file.`);
     }
+    this.channel = new Float32Array(CHUNK);
+    this.pcm = new Float32Array(CHUNK * ch);
     this.node = null;
     this.startAt = null; // context seconds at which media time `startMs` plays
     this.startMs = 0;
@@ -206,9 +219,11 @@ class FileSource {
 
   // A new chain whose analysis starts at media time `ms`.
   rebuild(ms) {
+    const fed = Math.round(ms / 1000 * this.rate);
+    const chain = new Chain(this.m, this.rate, this.channels, this.latencyMs(), fed / this.rate * 1000);
     this.chain?.free();
-    this.fed = Math.round(ms / 1000 * this.rate);
-    this.chain = new Chain(this.m, this.rate, this.channels, this.latencyMs(), this.fed / this.rate * 1000);
+    this.fed = fed;
+    this.chain = chain;
   }
 
   mediaMs(ctxSec) {
@@ -219,12 +234,19 @@ class FileSource {
     if (this.node) return;
     // the context reports its latency once running; a changed one restarts the analysis
     if (Math.abs(this.latencyMs() - this.chain.outputLatencyMs) > 1) this.rebuild(this.startMs);
-    const node = this.node = this.ctx.createBufferSource();
+    const node = this.ctx.createBufferSource();
     node.buffer = this.buffer;
     node.loop = true;
-    node.connect(this.ctx.destination);
-    this.startAt = this.ctx.currentTime + 0.05;
-    node.start(this.startAt, (this.startMs / 1000) % this.buffer.duration);
+    const startAt = this.ctx.currentTime + 0.05;
+    try {
+      node.connect(this.ctx.destination);
+      node.start(startAt, (this.startMs / 1000) % this.buffer.duration);
+    } catch (error) {
+      node.disconnect();
+      throw error;
+    }
+    this.node = node;
+    this.startAt = startAt;
   }
 
   pause() {
@@ -246,6 +268,24 @@ class FileSource {
     if (playing) this.play();
   }
 
+  // Read at most two spans from the decoded buffer. For sub-chunk loops, repeat
+  // the first whole cycle in scratch instead of making one DSP call per wrap.
+  feedChunk() {
+    const ch = this.channels, at = this.fed % this.length;
+    const cycle = Math.min(CHUNK, this.length), tail = Math.min(cycle, this.length - at);
+    for (let c = 0; c < ch; c++) {
+      this.buffer.copyFromChannel(this.channel, c, at);
+      for (let i = 0; i < tail; i++) this.pcm[i * ch + c] = this.channel[i];
+      if (tail < cycle) {
+        this.buffer.copyFromChannel(this.channel, c, 0);
+        for (let i = tail; i < cycle; i++) this.pcm[i * ch + c] = this.channel[i - tail];
+      }
+    }
+    for (let n = cycle; n < CHUNK; n *= 2) this.pcm.copyWithin(n * ch, 0, n * ch);
+    this.chain.feed(this.pcm, 0, CHUNK);
+    this.fed += CHUNK;
+  }
+
   frame(values, photonMs) {
     const time = this.mediaMs(this.clock.ctxSec(photonMs)), c = this.chain, d = this.buffer.duration * 1000;
     const t = time - c.outputLatencyMs;
@@ -253,11 +293,16 @@ class FileSource {
     // position is traced so tools/shader/cdg-host-check.mjs can tell the two apart
     this.lastMediaMs = Math.max(t, 0) % d;
     this.writeMs = time % d;
-    while (c.lastM - c.analysisMs <= t) {
-      const at = this.fed % this.length, n = Math.min(CHUNK, this.length - at);
-      c.feed(this.pcm, at, n);
-      this.fed += n;
+    if (t - this.fed * 1000 / this.rate > CATCH_UP_MS) {
+      // Preserve the unwrapped media timeline, including output latency. Keep the
+      // existing DSP allocation, but start fresh analysis windows near the playhead.
+      this.fed = Math.floor((t - WARM_UP_MS) * this.rate / 1000);
+      if (c.dsp.beginSegment(this.fed * 1000 / this.rate, true) !== 0) throw new Error('DSP beginSegment failed');
+      c.mapper.reset();
+      c.sampler.reset();
+      c.lastM = -Infinity;
     }
+    while (c.lastM - c.analysisMs <= t) this.feedChunk();
     c.sample(time, values);
   }
 
@@ -266,45 +311,35 @@ class FileSource {
 
 // The microphone, analysed on the context's timeline and never played back.
 class MicSource {
-  constructor(m, ctx, clock, stream, node, source, mute) {
-    this.m = m;
+  constructor(ctx, clock, stream) {
     this.ctx = ctx;
     this.clock = clock;
     this.name = 'microphone';
     this.stream = stream;
-    this.node = node;
-    this.source = source;
-    this.mute = mute;
+  }
+
+  connect(m) {
+    const ctx = this.ctx;
+    this.node = new AudioWorkletNode(ctx, 'oscillux-capture', { numberOfInputs: 1, numberOfOutputs: 1 });
+    this.source = ctx.createMediaStreamSource(this.stream);
+    // A silent path to the destination keeps the worklet running.
+    this.mute = ctx.createGain();
+    this.mute.gain.value = 0;
+    this.source.connect(this.node).connect(this.mute).connect(ctx.destination);
     this.chain = new Chain(m, ctx.sampleRate, 1, 0);
     this.expectedFrame = null;
     this.gapFrames = Math.round(0.005 * ctx.sampleRate);
     this.last = -Infinity;
-    node.port.onmessage = e => {
+    this.node.port.onmessage = e => {
       const { frame, samples } = e.data;
       const startMs = frame / ctx.sampleRate * 1000;
-      if (this.expectedFrame === null) {
-        this.chain.free();
-        this.chain = new Chain(m, ctx.sampleRate, 1, 0, startMs);
-      } else if (Math.abs(frame - this.expectedFrame) > this.gapFrames) {
-        if (this.chain.dsp.beginSegment(startMs, true) !== 0) throw new Error('DSP beginSegment failed');
+      const first = this.expectedFrame === null;
+      if (first || Math.abs(frame - this.expectedFrame) > this.gapFrames) {
+        if (this.chain.dsp.beginSegment(startMs, !first) !== 0) throw new Error('DSP beginSegment failed');
       }
       this.chain.feed(samples, 0, samples.length);
       this.expectedFrame = frame + samples.length;
     };
-  }
-
-  static async open(m, ctx, clock) {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
-    await ctx.audioWorklet.addModule(new URL('./audio-capture.js', import.meta.url));
-    const node = new AudioWorkletNode(ctx, 'oscillux-capture', { numberOfInputs: 1, numberOfOutputs: 1 });
-    const source = ctx.createMediaStreamSource(stream);
-    // a silent path to the destination keeps the worklet running
-    const mute = ctx.createGain();
-    mute.gain.value = 0;
-    source.connect(node).connect(mute).connect(ctx.destination);
-    return new MicSource(m, ctx, clock, stream, node, source, mute);
   }
 
   play() {}
@@ -318,12 +353,12 @@ class MicSource {
   }
 
   free() {
-    this.node.port.onmessage = null;
-    this.source.disconnect();
-    this.node.disconnect();
-    this.mute.disconnect();
     for (const t of this.stream.getTracks()) t.stop();
-    this.chain.free();
+    if (this.node) this.node.port.onmessage = null;
+    this.source?.disconnect();
+    this.node?.disconnect();
+    this.mute?.disconnect();
+    this.chain?.free();
   }
 }
 
@@ -353,6 +388,7 @@ export class Audio {
     this.interval = 1000 / 60;
     this.lastNow = null;
     this.openGen = 0;
+    this.pendingMic = null;
     this.source = new Synthetic(m);
   }
 
@@ -367,32 +403,63 @@ export class Audio {
   }
 
   use(source) {
+    try {
+      if (!this.paused) source.play();
+    } catch (error) {
+      source.free();
+      throw error;
+    }
     this.source.free();
     this.source = source;
-    if (!this.paused) source.play();
+  }
+
+  beginOpen() {
+    // A newer request retires capture immediately, even while addModule is pending.
+    this.pendingMic?.free();
+    this.pendingMic = null;
+    return ++this.openGen;
   }
 
   async openFile(file) {
-    const gen = ++this.openGen;
+    const gen = this.beginOpen();
     const ctx = this.context();
     await ctx.resume();
-    const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+    if (gen !== this.openGen) return false;
+    const bytes = await file.arrayBuffer();
+    if (gen !== this.openGen) return false;
+    const buffer = await ctx.decodeAudioData(bytes);
     if (gen !== this.openGen) return false;
     this.use(new FileSource(this.m, ctx, this.clock, buffer, file.name));
     return true;
   }
 
   async openMic() {
-    const gen = ++this.openGen;
+    const gen = this.beginOpen();
     const ctx = this.context();
     await ctx.resume();
-    const mic = await MicSource.open(this.m, ctx, this.clock);
+    if (gen !== this.openGen) return false;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    const mic = new MicSource(ctx, this.clock, stream);
     if (gen !== this.openGen) { mic.free(); return false; }
+    this.pendingMic = mic;
+    try {
+      await ctx.audioWorklet.addModule(new URL('./audio-capture.js', import.meta.url));
+      if (gen !== this.openGen) return false;
+      mic.connect(this.m);
+    } catch (error) {
+      if (gen !== this.openGen) return false;
+      mic.free();
+      throw error;
+    } finally {
+      if (this.pendingMic === mic) this.pendingMic = null;
+    }
     this.use(mic);
     return true;
   }
 
-  synthetic() { ++this.openGen; this.use(new Synthetic(this.m)); }
+  synthetic() { this.beginOpen(); this.use(new Synthetic(this.m)); }
 
   get live() { return !(this.source instanceof Synthetic); }
 
