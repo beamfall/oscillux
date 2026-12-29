@@ -488,31 +488,34 @@ fn fill_mask(
     if columns == 0 || rows == 0 || total != Some(mask.len()) {
         return Err(OverlayError::Capacity);
     }
-    // The shader dilates even a point or line. Expand the rectangle before
-    // the legacy zero-area check, keeping normalized masks unchanged.
-    // The shader packs the rectangle into f32, then scales, centres and
-    // measures it in viewport heights. Allow for rounding at a grid boundary:
-    // a pixel centre on the boundary belongs to the following cell. Keep
-    // the normalized, undilated mask's strict intersections unchanged.
-    let (dx, dy) = if dilation > 0.0 {
+    // The present shader dilates even a point or line. The f32 packing,
+    // scaling and centring can round a boundary onto the next pixel centre.
+    // Scale the allowance by the operands, since an off-screen origin can
+    // nearly cancel a large extent. Leave normalized masks unchanged.
+    let mut expanded = [OverlayRegion::default(); MAX_OVERLAY_REGIONS];
+    let regions = if dilation > 0.0 {
         let margin = 8.0 * f64::from(f32::EPSILON);
-        (dilation / aspect + margin, dilation + margin)
+        for (out, r) in expanded.iter_mut().zip(regions) {
+            let dx = dilation / aspect + margin * (1.0 + r.x.abs() + r.width);
+            let dy = dilation + margin * (1.0 + r.y.abs() + r.height);
+            *out = OverlayRegion {
+                x: r.x - dx,
+                y: r.y - dy,
+                width: r.width + 2.0 * dx,
+                height: r.height + 2.0 * dy,
+                ..*r
+            };
+        }
+        &expanded[..regions.len()]
     } else {
-        (0.0, 0.0)
+        regions
     };
     for row in 0..rows {
         for column in 0..columns {
             mask[(row * columns + column) as usize] = regions.iter().any(|r| {
-                let expanded = OverlayRegion {
-                    x: r.x - dx,
-                    y: r.y - dy,
-                    width: r.width + 2.0 * dx,
-                    height: r.height + 2.0 * dy,
-                    ..*r
-                };
                 r.mode & MODE_DAMP_FLASH != 0
                     && r.strength > 0.0
-                    && expanded.covers_cell_for_aspect(column, row, columns, rows, aspect)
+                    && r.covers_cell_for_aspect(column, row, columns, rows, aspect)
             });
         }
     }
@@ -622,18 +625,22 @@ mod tests {
     fn viewport_mask_covers_shader_pixels_at_rounded_grid_boundaries() {
         // Pixel 37 on a 75-pixel axis is centred exactly on the next grid cell.
         // Even a bound just shy of it in f64 can round onto it in the shader.
-        for (width, height) in [(75, 45), (45, 75), (75, 75)] {
+        for (width, height) in [(75, 45), (45, 75), (75, 75), (3, 6), (6, 3)] {
             let config = OverlayConfig {
                 viewport_width: f64::from(width),
                 viewport_height: f64::from(height),
                 ..OverlayConfig::DEFAULT
             };
-            for (w, h, radius, feather) in [
-                (0.49 - 1e-9, 1., 0., 0.),
-                (1., 0.49 - 1e-9, 0., 0.),
-                (0.48, 0.48, 0.025, 0.02),
+            for (left, top, w, h, radius, feather) in [
+                (0., 0., 0.49 - 1e-9, 1., 0., 0.),
+                (0., 0., 1., 0.49 - 1e-9, 0., 0.),
+                (0., 0., 0.48, 0.48, 0.025, 0.02),
+                (-32., 0., 32.2499987, 1., 0., 0.),
+                (0., -32., 1., 32.2499987, 0., 0.),
             ] {
                 let region = OverlayRegion {
+                    x: left,
+                    y: top,
                     width: w,
                     height: h,
                     corner_radius: radius,
@@ -646,18 +653,20 @@ mod tests {
                 config.flash_mask(&[region], 2, 2, &mut mask).unwrap();
                 let mut packed = [0; OVERLAY_UNIFORMS_SIZE];
                 pack(&config, &[region], &mut packed).unwrap();
-                // presentRegionDistance in present.glsl, for an origin-anchored rectangle.
+                // Match presentRegionDistance in present.glsl using the packed uniforms.
                 let aspect = f32_at(&packed, 44);
                 let hx = 0.5 * f32_at(&packed, 72) * aspect;
                 let hy = 0.5 * f32_at(&packed, 76);
+                let cx = f32_at(&packed, 64) * aspect + hx;
+                let cy = f32_at(&packed, 68) + hy;
                 let r = f32_at(&packed, 192).min(hx).min(hy);
                 let mut treated = 0;
                 for y in 0..height {
                     for x in 0..width {
                         let u = (x as f32 + 0.5) / width as f32;
                         let v = (y as f32 + 0.5) / height as f32;
-                        let qx = (u * aspect - hx).abs() - hx + r;
-                        let qy = (v - hy).abs() - hy + r;
+                        let qx = (u * aspect - cx).abs() - hx + r;
+                        let qy = (v - cy).abs() - hy + r;
                         let d = (qx.max(0.).powi(2) + qy.max(0.).powi(2)).sqrt()
                             + qx.max(qy).min(0.)
                             - r
