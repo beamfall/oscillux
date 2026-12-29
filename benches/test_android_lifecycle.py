@@ -245,39 +245,53 @@ except m.Interrupted as e:raise SystemExit(128+e.signum)
             control.write_text((ROOT / 'android-control.sh').read_text().replace('proc_root=/proc',
                                                                                'proc_root=' + str(proc)))
             native = remote / 'native-frame'
-            shutil.copyfile('/bin/sleep', native)
-            native.chmod(0o700)
+            # Executing a copy of a signed system binary can die before the
+            # check. Keep the fixture path in argv[0] and execute the original.
+            native.symlink_to(shutil.which('sleep'))
             p = subprocess.Popen([str(native), '60'])
-            identity = proc / str(p.pid)
-            identity.mkdir()
-            # stat fields after the parenthesized comm: field20 is starttime.
-            (identity / 'stat').write_text(str(p.pid) + ' (native-frame) ' + ' '.join(['0'] * 19 + ['123']) + '\n')
-            (identity / 'cmdline').write_bytes((str(native) + '\0' + '60\0').encode())
-            (remote / 'native.identity').write_text(str(p.pid) + (' 999\n' if mismatch else ' 123\n'))
-            def reap():
-                p.wait()
-                shutil.rmtree(identity)
-            watcher = threading.Thread(target=reap)
-            watcher.start()
             try:
-                result = subprocess.run(['sh', str(control), 'cleanup'], capture_output=True,
-                                        text=True, timeout=8)
-                if mismatch:
-                    self.assertEqual(result.returncode, 90)
-                    self.assertIn('UNKNOWN', result.stdout)
-                    self.assertTrue(alive(p.pid))
-                    self.assertTrue((remote / 'native.identity').exists())
-                else:
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertEqual(result.stdout.strip(), 'RETIRED')
-                    self.assertFalse(alive(p.pid))
-                self.assertTrue((remote / 'CANCEL').exists())
-                self.assertFalse((remote / 'control.lock').exists())
+                self.check_remote_child(remote, control, native, p, mismatch)
             finally:
                 if p.poll() is None:
-                    p.terminate()
-                watcher.join(timeout=5)
-                self.assertFalse(watcher.is_alive())
+                    p.kill()
+                p.wait(timeout=5)
+
+    def check_remote_child(self, remote, control, native, p, mismatch):
+        proc = remote / 'proc'
+        identity = proc / str(p.pid)
+        identity.mkdir()
+        # stat fields after the parenthesized comm: field20 is starttime.
+        (identity / 'stat').write_text(str(p.pid) + ' (native-frame) ' + ' '.join(['0'] * 19 + ['123']) + '\n')
+        (identity / 'cmdline').write_bytes((str(native) + '\0' + '60\0').encode())
+        self.assertIsNone(p.poll(), 'fixture must be alive before changing its identity')
+        expected_start = 999 if mismatch else 123
+        (remote / 'native.identity').write_text(f'{p.pid} {expected_start}\n')
+
+        def reap():
+            p.wait()
+            shutil.rmtree(identity)
+        watcher = threading.Thread(target=reap)
+        watcher.start()
+        try:
+            result = subprocess.run(['sh', str(control), 'cleanup'], capture_output=True,
+                                    text=True, timeout=8)
+            if mismatch:
+                self.assertEqual(result.returncode, 90)
+                self.assertIn('UNKNOWN', result.stdout)
+                self.assertTrue(alive(p.pid))
+                self.assertTrue((remote / 'native.identity').exists())
+            else:
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.strip(), 'RETIRED')
+                self.assertFalse(alive(p.pid))
+                self.assertEqual(p.returncode, -signal.SIGTERM)
+            self.assertTrue((remote / 'CANCEL').exists())
+            self.assertFalse((remote / 'control.lock').exists())
+        finally:
+            if p.poll() is None:
+                p.terminate()
+            watcher.join(timeout=5)
+            self.assertFalse(watcher.is_alive())
 
 
 if __name__ == '__main__':

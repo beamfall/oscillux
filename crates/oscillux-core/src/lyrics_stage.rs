@@ -7,6 +7,7 @@
 //! velvet ambient floor, vignette, and WCAG AA contrast safety), using deterministic `f64` + `libm`
 //! arithmetic with zero per-frame allocations, locks, or I/O.
 
+use alloc::vec::Vec;
 use core::f64::consts::PI;
 use libm::{cos, exp, floor, pow, sin};
 
@@ -290,12 +291,51 @@ pub fn evaluate_interlude(now_ms: i64, prev_end_ms: i64, next_start_ms: i64) -> 
     (true, progress, next_start_ms.saturating_sub(now_ms))
 }
 
+/// Playback index for a start-ordered slice. Borrowing the lines prevents
+/// edits from invalidating the cached ends. Build once outside the render loop.
+pub struct LineIndex<'a> {
+    lines: &'a [LineTiming],
+    latest_ends: Vec<i64>,
+}
+
+impl<'a> LineIndex<'a> {
+    /// Cache the last time covered by each prefix, including nested lines.
+    pub fn new(lines: &'a [LineTiming]) -> Self {
+        let mut latest = i64::MIN;
+        let latest_ends = (0..lines.len())
+            .map(|i| {
+                latest = latest.max(line_end(lines, i));
+                latest
+            })
+            .collect();
+        Self { lines, latest_ends }
+    }
+
+    /// Same result as [`find_active_line`], with logarithmic gap lookup.
+    pub fn find_active_line(&self, now_ms: i64) -> LineLookup {
+        lookup_line(now_ms, self.lines, &self.latest_ends)
+    }
+}
+
+fn line_end(lines: &[LineTiming], i: usize) -> i64 {
+    let line = lines[i];
+    if line.end_ms > line.start_ms {
+        line.end_ms
+    } else {
+        lines.get(i + 1).map_or(i64::MAX, |next| next.start_ms)
+    }
+}
+
 /// Finds the active and next lyric lines and interlude state at `now_ms`.
 ///
 /// Expects `lines` ordered by `start_ms`. `O(log N)` while the latest started line is active;
 /// otherwise, as in a gap, it walks the earlier lines, `O(N)`, so an overlapping longer line is
 /// still found.
 pub fn find_active_line(now_ms: i64, lines: &[LineTiming]) -> LineLookup {
+    lookup_line(now_ms, lines, &[])
+}
+
+fn lookup_line(now_ms: i64, lines: &[LineTiming], latest_ends: &[i64]) -> LineLookup {
     if lines.is_empty() {
         return LineLookup::default();
     }
@@ -320,16 +360,11 @@ pub fn find_active_line(now_ms: i64, lines: &[LineTiming]) -> LineLookup {
     let next_index = if idx < lines.len() { Some(idx) } else { None };
     // Scan backwards from idx - 1 so an overlapping shorter/nested cue ending earlier
     // does not hide an enclosing active line.
-    let mut latest_end = i64::MIN;
-    for c in (0..idx).rev() {
-        let line = lines[c];
-        let effective_end = if line.end_ms > line.start_ms {
-            line.end_ms
-        } else if c + 1 < lines.len() {
-            lines[c + 1].start_ms
-        } else {
-            i64::MAX
-        };
+    let mut latest_end = latest_ends.get(idx - 1).copied().unwrap_or(i64::MIN);
+    let in_gap = !latest_ends.is_empty() && latest_end <= now_ms;
+    let candidates = if in_gap { 0 } else { idx };
+    for c in (0..candidates).rev() {
+        let effective_end = line_end(lines, c);
         if effective_end > latest_end {
             latest_end = effective_end;
         }
@@ -994,6 +1029,19 @@ mod tests {
         assert!(!out[2].is_sung && !out[2].is_active);
         assert_eq!(find_active_word(750, &words), Some(1));
         assert_eq!(find_active_word(2000, &words), None);
+    }
+
+    #[test]
+    fn indexed_lines_match_seeks_across_overlaps_gaps_and_implicit_ends() {
+        let lines = [(10, 500), (20, 40), (6000, 0), (7000, 0)]
+            .map(|(start_ms, end_ms)| LineTiming { start_ms, end_ms });
+        for n in 0..=lines.len() {
+            let lines = &lines[..n];
+            let index = LineIndex::new(lines);
+            for t in [40, 9, 10, 20, 500, 7001, 6000, 7000, 3000, i64::MAX, -1] {
+                assert_eq!(index.find_active_line(t), find_active_line(t, lines));
+            }
+        }
     }
 
     #[test]

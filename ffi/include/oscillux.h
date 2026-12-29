@@ -862,7 +862,7 @@ typedef struct OscilluxCurveInput {
 typedef struct OscilluxGovernorConfig {
     double target_ms;              /* target frame duration, ms; > 0 */
     double ema_alpha;              /* weight of each sample in the moving average; (0, 1] */
-    double pause_gap_ms;           /* durations at or above this are pauses, ignored, ms; > 0 */
+    double pause_gap_ms;           /* stall threshold in ms, > 0. Four times this is a pause. */
     double sample_cap_factor;      /* samples are capped at target_ms times this; > 0 */
     double refresh_drift;          /* per-sample growth factor of refresh_ms toward target; >= 1 */
     double refresh_floor_ms;       /* lower bound of refresh_ms, ms; (0, target_ms] */
@@ -966,9 +966,10 @@ OSCILLUX_API int32_t oscillux_governor_create(const OscilluxGovernorConfig *conf
                                               OscilluxGovernor **out);
 /* Frees a governor; null is ignored. */
 OSCILLUX_API void oscillux_governor_destroy(OscilluxGovernor *handle);
-/* Records one frame duration frame_ms (ms) and writes the resulting stats to *out. A
- * non-finite, nonpositive or pause-length (>= pause_gap_ms) duration is ignored: OK with the
- * unchanged stats. */
+/* Records one frame duration frame_ms (ms) and writes the resulting stats to *out.
+ * Non-finite or nonpositive durations return OK with unchanged stats. In a run of stalls
+ * [pause_gap_ms, 4 * pause_gap_ms), the first leaves stats unchanged and the rest count as
+ * samples. A longer pause (>= 4 * pause_gap_ms) breaks the run without updating stats. */
 OSCILLUX_API int32_t oscillux_governor_record(OscilluxGovernor *handle,
                                               double frame_ms,
                                               OscilluxGovernorStats *out);
@@ -1024,13 +1025,13 @@ OSCILLUX_API int32_t oscillux_window_governor_create(const OscilluxWindowGoverno
                                                      OscilluxWindowGovernor **out);
 /* Frees a governor; null is ignored. */
 OSCILLUX_API void oscillux_window_governor_destroy(OscilluxWindowGovernor *handle);
-/* A window with both percentiles is over budget if p95 > demote_budget_fraction * interval_ms,
- * p99 > interval_ms, starved, or dropping. Otherwise it qualifies for promotion when
- * p95 < promote_budget_fraction * promotion_budget_ms. A step requires the configured streak,
- * and promotion also needs cooldown_s to elapse. Demotion is enabled by default (at_floor is 0).
- * When the demotion threshold is reached with no lower step, HOLD continues counting the
- * over-budget streak and preserves the stable count and cooldown origin. Other HOLDs add
- * one stable window. An absent percentile clears over_budget and both pressure streaks.
+/* A window is over budget when starved, dropping, or either present percentile exceeds
+ * its threshold (p95 > demote_budget_fraction * interval_ms or p99 > 1.05 * interval_ms).
+ * Promotion requires both percentiles, no overload and p95 < promote_budget_fraction *
+ * promotion_budget_ms. Each unmet condition resets its corresponding decision streak.
+ * A step requires the configured streak. Promotion also requires cooldown_s to elapse.
+ * At the floor, pressure continues accumulating without demotion. HOLD increments the
+ * stable count only under budget and preserves the cooldown origin.
  * DEMOTE and PROMOTE clear all streaks and restart the cooldown. Streaks saturate at UINT32_MAX.
  * An invalid sample (including a time earlier than the last sample or clock start) leaves the
  * handle and *out unchanged. No allocation, locking, or I/O. */

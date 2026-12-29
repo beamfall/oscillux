@@ -388,10 +388,11 @@ test('a saturated-red coarse checker reversing over part of the field is limited
   assert.ok(tiles.maxPerWindow('red') <= 1, `in-phase red ${tiles.maxPerWindow('red')} per 1 s`);
 });
 
-for (const axis of ['h', 'diag45', 'diag135']) {
+for (const pattern of ['hstripes-reversal', 'diag45stripes-reversal', 'diag135stripes-reversal',
+  'hstripes-reversal-control', 'hstripes-reversal-column']) {
   for (const [channel, limit] of [['luma', 6], ['red', 1]]) {
-    const name = `${channel === 'red' ? 'red-' : ''}coarse-${axis}stripes-reversal`;
-    test(`${name} limits reversing stripes (CORE-5079)`, () => {
+    const name = `${channel === 'red' ? 'red-' : ''}coarse-${pattern}`;
+    test(`${name} limits reversing stripes (OSC-0075)`, () => {
       const { width, height, frames, signal } = VECTOR_CASES.find(v => v.name === name);
       const input = createTileAuditor(width, height, { combineDirections: true });
       const output = createTileAuditor(width, height, { combineDirections: true });

@@ -88,6 +88,55 @@ fn frame(i: usize) -> [RegionSample; 36] {
 }
 
 #[test]
+fn brighter_darker_limit_does_not_charge_static_frames() {
+    let mut analyzer = null_mut();
+    let config = OscilluxFlashConfig {
+        columns: 1,
+        rows: 1,
+        ..grid_config()
+    };
+    let mut overlay = OscilluxFlashOverlay {
+        darker_limit: 0.8,
+        max_flash_hz: 0.0,
+        ..OscilluxFlashOverlay::default()
+    };
+    let mut report = OscilluxFlashReport::fail_safe(0.0);
+    let mut status = OscilluxFlashOverlayReport::from(FlashOverlayReport::default());
+    unsafe {
+        assert_eq!(
+            oscillux_flash_analyzer_create(&config, &mut analyzer),
+            OSCILLUX_OK
+        );
+        for (i, luminance) in [0.85, 0.95, 0.95, 0.95, 0.75].into_iter().enumerate() {
+            if i == 0 || i == 2 {
+                if i == 2 {
+                    overlay.darker_limit = 1.0;
+                }
+                assert_eq!(
+                    oscillux_flash_analyzer_set_overlay(analyzer, &overlay, &CAPTION, 1),
+                    OSCILLUX_OK
+                );
+            }
+            let sample = RegionSample {
+                luminance,
+                red: 0.0,
+            };
+            assert_eq!(
+                oscillux_flash_analyzer_admit(analyzer, i as f64 * 16., &sample, 1, &mut report),
+                OSCILLUX_OK
+            );
+            assert_eq!(
+                oscillux_flash_analyzer_overlay_report(analyzer, &mut status),
+                OSCILLUX_OK
+            );
+            assert_eq!(report.admitted, u32::from(i != 4));
+            assert_eq!(status.transition, u32::from(i == 4));
+        }
+        oscillux_flash_analyzer_destroy(analyzer);
+    }
+}
+
+#[test]
 fn analyzer_overlay_through_c_matches_core() {
     let mut analyzer: *mut OscilluxFlashAnalyzer = null_mut();
     let config = grid_config();

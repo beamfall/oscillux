@@ -95,7 +95,7 @@ let sink = null;
 // Without this the browser would not restore a context lost before start() has
 // its own handlers (see the webglcontextrestored handler in start).
 canvas.addEventListener('webglcontextlost', e => e.preventDefault());
-// Where the browser offers timer queries, the governor reads the visual pass's
+// Where the browser offers timer queries, the governor reads the composed frame's
 // GPU time with the Apple host's thresholds: at vsync the frame interval sticks
 // at the refresh period and hides both a small overrun and the headroom to step
 // up. Without them it reads the frame interval with the default configuration.
@@ -569,11 +569,7 @@ function start(bundle, audio) {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, a.t);
     gl.bindFramebuffer(gl.FRAMEBUFFER, b.f);
     gl.viewport(0, 0, a.w, a.h);
-    // a switch runs two visuals, so it is neither timed nor fed to the governor
-    const timed = gpuQuery && !timing && !out;
-    if (timed) gl.beginQuery(timer.TIME_ELAPSED_EXT, gpuQuery);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (timed) { gl.endQuery(timer.TIME_ELAPSED_EXT); timing = true; }
     layer.targets = [b, a];
     layer.frame += layer.stride;
   }
@@ -841,8 +837,7 @@ function start(bundle, audio) {
       // Pack overlay uniforms before stepping visuals so u.presentation1.x is current on frame 0.
       packFrame(now);
       const run = !paused && cur.frame < stopAt, t = clockMs / 1000;
-      const both = out && gpuQuery && !timing && stepDue && run;
-      if (both) gl.beginQuery(timer.TIME_ELAPSED_EXT, gpuQuery);
+      const timed = gpuQuery && !timing && stepDue && run;
       if (run && stepDue) {
         audio.frame(now);
         // the beat clock per stepped frame, at the synthetic source's step
@@ -850,6 +845,7 @@ function start(bundle, audio) {
           const v = audio.values;
           trace.beats.push([audio.source.steps ?? null, v.beatCount + v.beatPhase, v.beat, v.locked, v.tempo]);
         }
+        if (timed) gl.beginQuery(timer.TIME_ELAPSED_EXT, gpuQuery);
         step(cur);
         if (out && out.stride && progress % out.stride === 0) step(out);
         if (out) progress++;
@@ -872,7 +868,7 @@ function start(bundle, audio) {
         for (let n = 0; run && !shown && n < 4 && cur.frame < stopAt && cur.frame * DT < t - director.status.requestSeconds; n++) step(cur);
       }
       draw();
-      if (both) { gl.endQuery(timer.TIME_ELAPSED_EXT); timing = true; timedBoth = true; }
+      if (timed) { gl.endQuery(timer.TIME_ELAPSED_EXT); timing = true; timedBoth = !!out; }
       if (out && !requestDue) {
         const s = trace?.switches.at(-1);
         if (s && !shown && blendP > 0) { s.shownSeconds = t; s.ownSecondsShown = cur.frame * DT; }

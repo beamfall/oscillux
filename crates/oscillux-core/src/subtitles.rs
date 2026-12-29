@@ -156,7 +156,48 @@ pub struct SubtitleTrack {
     pub cues: Vec<SubtitleCue>,
 }
 
+/// An immutable playback view. The prefix maxima identify the first cue
+/// that can still be active, even when a short cue ends inside a long one.
+pub struct SubtitleIndex<'a> {
+    cues: &'a [SubtitleCue],
+    latest_ends: Vec<u64>,
+}
+
+impl<'a> SubtitleIndex<'a> {
+    /// First active cue in track order, in logarithmic time.
+    pub fn cue_at(&self, time_ms: u64) -> Option<&'a SubtitleCue> {
+        let first = self.latest_ends.partition_point(|&end| end <= time_ms);
+        self.cues.get(first).filter(|cue| cue.start_ms <= time_ms)
+    }
+
+    /// Visit active cues in track order, skipping expired prefixes.
+    pub fn active_cues(&self, time_ms: u64) -> impl Iterator<Item = &'a SubtitleCue> {
+        let upper = self.cues.partition_point(|cue| cue.start_ms <= time_ms);
+        let first = self.latest_ends[..upper].partition_point(|&end| end <= time_ms);
+        self.cues[first..upper]
+            .iter()
+            .filter(move |cue| time_ms < cue.end_ms)
+    }
+}
+
 impl SubtitleTrack {
+    /// Allocate a playback index once before repeated queries. Rebuild after editing.
+    pub fn index(&self) -> SubtitleIndex<'_> {
+        let mut latest = 0;
+        let latest_ends = self
+            .cues
+            .iter()
+            .map(|cue| {
+                latest = latest.max(cue.end_ms);
+                latest
+            })
+            .collect();
+        SubtitleIndex {
+            cues: &self.cues,
+            latest_ends,
+        }
+    }
+
     /// Returns the first active cue at `time_ms` (`start_ms <= time_ms < end_ms`), if any.
     #[must_use]
     pub fn cue_at(&self, time_ms: u64) -> Option<&SubtitleCue> {
@@ -1668,7 +1709,9 @@ mod tests {
     #[test]
     fn a_cue_edited_after_parsing_stays_active_until_its_new_end() {
         let mut track = parse_subtitles("1\n00:00:01,000 --> 00:00:02,000\nOne\n");
+        assert!(track.index().cue_at(2_500).is_none());
         track.cues[0].end_ms = 3_000;
+        assert_eq!(track.index().cue_at(2_500), track.cue_at(2_500));
         assert_eq!(track.cue_at(2_500).map(|c| c.text.as_str()), Some("One"));
     }
 
@@ -1843,6 +1886,11 @@ mod tests {
     fn binary_search_cue_lookup_handles_overlapping_and_boundary_times() {
         let srt = "1\n00:00:01,000 --> 00:00:05,000\nBase\n\n2\n00:00:02,000 --> 00:00:04,000\nOverlay\n\n3\n00:00:05,000 --> 00:00:07,000\nNext\n";
         let track = parse_subtitles(srt);
+        let index = track.index();
+        for t in [5_000, 999, 1_000, 2_500, 4_000, 7_000, 4_999, u64::MAX] {
+            assert_eq!(index.cue_at(t), track.cue_at(t));
+            assert!(index.active_cues(t).eq(track.active_cues(t)));
+        }
         assert!(track.cue_at(999).is_none());
         assert_eq!(track.cue_at(1_000).map(|c| c.text.as_str()), Some("Base"));
 

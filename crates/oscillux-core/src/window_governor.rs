@@ -72,7 +72,7 @@ pub struct WindowResult {
     pub over_budget_streak: u32,
     /// Consecutive promotion-eligible windows.
     pub promotion_streak: u32,
-    /// Stable windows since the latest change. Sustained pressure at the floor pauses this count.
+    /// Under-budget holds since the latest change. Any overload pauses this count.
     pub stable_streak: u32,
 }
 

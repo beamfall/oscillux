@@ -42,6 +42,7 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '-
 let failed = false;
 const report = {};
 try {
+  report.timing = await frameTimingCheck();
   report.steady = await lossCheck('steady', false);
   report.switching = await lossCheck('switching', true);
   report.held = await lossCheck('held', true, { held: true });
@@ -66,7 +67,7 @@ function fail(message) {
 // compiling until 30 ms after it was made, as KHR_parallel_shader_compile can;
 // `hold` is a promise visuals.json waits for, and `asked` is called when the
 // host asks for it.
-async function hostPage(params, { masked = [], wait = true, parallel = false, hold = null, asked = null } = {}) {
+async function hostPage(params, { masked = [], probeTiming = false, wait = true, parallel = false, hold = null, asked = null } = {}) {
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
   page.errors = [];
   page.on('console', m => { if (m.type() === 'error') page.errors.push(m.text().slice(0, 400)); });
@@ -114,6 +115,28 @@ async function hostPage(params, { masked = [], wait = true, parallel = false, ho
     const ext0 = P.getExtension;
     P.getExtension = function (name) { return name === 'KHR_parallel_shader_compile' ? ext : ext0.call(this, name); };
   }, [masked, parallel]);
+  if (probeTiming) await page.addInitScript(() => {
+    // Supply deterministic timer results even on software WebGL, but observe
+    // the real draw calls and framebuffer bindings inside each query.
+    const gl = WebGL2RenderingContext.prototype;
+    const { getExtension, getParameter, drawArrays } = gl;
+    const timer = { TIME_ELAPSED_EXT: 0x88BF, GPU_DISJOINT_EXT: 0x8FBB };
+    gl.getExtension = function (name) {
+      return name === 'EXT_disjoint_timer_query_webgl2' ? timer : getExtension.call(this, name);
+    };
+    gl.getParameter = function (name) {
+      return name === timer.GPU_DISJOINT_EXT ? false : getParameter.call(this, name);
+    };
+    let draws = null;
+    window.__timings = [];
+    gl.beginQuery = () => { draws = []; };
+    gl.drawArrays = function (...args) {
+      draws?.push(this.getParameter(this.DRAW_FRAMEBUFFER_BINDING) ? 'visual' : 'screen');
+      return drawArrays.apply(this, args);
+    };
+    gl.endQuery = () => { window.__timings.push(draws); draws = null; };
+    gl.getQueryParameter = function (_, name) { return name === this.QUERY_RESULT_AVAILABLE ? true : 8e6; };
+  });
   const query = new URLSearchParams(params).toString().replace(/=(&|$)/g, '$1');
   await page.goto(`http://oscillux.test/hosts/web/index.html?${query}`, { waitUntil: hold ? 'commit' : 'load' });
   if (wait) await waitDrawn(page, params);
@@ -308,6 +331,20 @@ async function formatCheck(name, masked) {
     await page.close();
   }
   return out;
+}
+
+async function frameTimingCheck() {
+  const page = await hostPage(BASE, { probeTiming: true });
+  try {
+    const samples = await page.evaluate(() => window.__timings);
+    if (!samples.length || samples.some(s => s[0] !== 'visual' || s.at(-1) !== 'screen'))
+      fail('steady GPU timing must span visual through presentation');
+    if (page.errors.length) fail(page.errors.join(' | '));
+    console.log(`steady GPU timing: ${samples.length} queries, first ${samples[0]}`);
+    return samples;
+  } finally {
+    await page.close();
+  }
 }
 
 async function preserveCheck() {

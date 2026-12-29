@@ -9,7 +9,7 @@ pub struct GovernorConfig {
     pub target_ms: f64,
     /// Weight of each sample in the moving average.
     pub ema_alpha: f64,
-    /// Durations at or above this many milliseconds are pauses and ignored.
+    /// Stall threshold in ms. A gap at least four times this long is a pause.
     pub pause_gap_ms: f64,
     /// Samples are capped at `target_ms` times this.
     pub sample_cap_factor: f64,

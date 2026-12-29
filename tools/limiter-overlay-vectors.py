@@ -122,6 +122,7 @@ def run(config, frames, mode):
     n = config["columns"] * config["rows"]
     general = overlay_t = last_lum = None
     tracker_change = DEFAULT_OVERLAY["luminanceChange"]
+    tracker_limit = DEFAULT_OVERLAY["darkerLimit"]
     ring, oring = [], []
     previous, discontinuity = None, False
     seg_origin, seg_base, credited = 0.0, 0.0, 0.0
@@ -134,11 +135,16 @@ def run(config, frames, mode):
             assert DARKER_LIMIT <= rules["darkerLimit"] <= 1
             assert 0 <= rules["maxFlashHz"] <= config["maxFlashHz"]
             assert 0 <= rules["maxArea"] <= config["maxFieldArea"]
-            if last_lum is not None and rules["luminanceChange"] != tracker_change:
+            if last_lum is not None and (rules["luminanceChange"] != tracker_change
+                                         or rules["darkerLimit"] != tracker_limit):
                 overlay_t = [Tracker(v) for v in last_lum]
             tracker_change = rules["luminanceChange"]
+            tracker_limit = rules["darkerLimit"]
             mask = mask_of(f["setOverlay"]["regions"], config["columns"], config["rows"])
         if f.get("clearOverlay"):
+            if last_lum is not None and tracker_limit != DEFAULT_OVERLAY["darkerLimit"]:
+                overlay_t = [Tracker(v) for v in last_lum]
+            tracker_limit = DEFAULT_OVERLAY["darkerLimit"]
             rules, mask = None, [False] * n
         if f.get("reset"):
             discontinuity = previous is not None

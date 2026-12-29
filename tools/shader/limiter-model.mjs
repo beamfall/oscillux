@@ -508,9 +508,16 @@ export const edgeDir = (last, c) => {
   if (v === 0) v = (last >> (c + 4)) & 3;
   return v === 3 ? 0 : v;
 };
-export function edgeOnly(get, x0, x1, W, agrees = () => true) {
+// Require two distinct supporting columns. A still sample may interrupt a
+// stripe, but contrary motion or a lone moving column is not an edge.
+export function stripeDirection(a, b, d, distinct) {
+  if (!distinct) return a === d ? a : 0;
+  const direction = a | b | d;
+  if (direction === 3) return 0;
+  return (a & b) | (b & d) | (a & d);
+}
+export function edgeOnly(get, x0, x1, W) {
   for (let c = 0; c < 4; c += 2) {
-    if (!agrees(c)) continue;
     const first = edgeDir(get(x0), c), last = edgeDir(get(x1 - 1), c);
     if (!first || !last || first === last) continue;
     if (x0 > 0 && edgeDir(get(x0 - 1), c) !== first) continue;
@@ -790,13 +797,13 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     // netted.
     let scanRow = 0, scanCol = 0;
     const across = i => lastOf[scanRow + i], down = i => lastOf[i * W + scanCol];
-    // A horizontal edge runs the sub-block's width; a column of moving texture alone can look like one.
-    const columnsAgree = (x0, x1, y0, y1, c) => {
-      for (let y = y0; y < y1; y++) {
-        const v = edgeDir(lastOf[y * W + scanCol], c);
-        if (edgeDir(lastOf[y * W + x0], c) !== v || edgeDir(lastOf[y * W + x1 - 1], c) !== v) return false;
-      }
-      return true;
+    let left = 0, right = 0;
+    const stripe = y => {
+      const first = lastOf[y * W + left], mid = down(y), last = lastOf[y * W + right];
+      const distinct = right - left >= 2;
+      const luma = stripeDirection(edgeDir(first, 0), edgeDir(mid, 0), edgeDir(last, 0), distinct);
+      const red = stripeDirection(edgeDir(first, 2), edgeDir(mid, 2), edgeDir(last, 2), distinct);
+      return luma | (red << 2);
     };
     const reachY = REGULAR_REACH * Math.floor(H / BLOCKS_Y);
     for (let y = 0; y < H; y++) {
@@ -812,8 +819,10 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
         }
         if (!count) continue;
         barea[k] += count;
+        left = x0;
+        right = x1 - 1;
         scanCol = (x0 + x1) >> 1;
-        if (count > amb && (edgeOnly(across, x0, x1, W) || edgeOnly(down, y0, y1, H, c => columnsAgree(x0, x1, y0, y1, c)))) {
+        if (count > amb && (edgeOnly(across, x0, x1, W) || edgeOnly(stripe, y0, y1, H))) {
           bfloor[k] += count;
           continue;
         }

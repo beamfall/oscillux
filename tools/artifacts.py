@@ -382,9 +382,8 @@ def windows(stage, dist):
     zip_tree(package, dist / "oscillux-windows.zip")
 
 
-def wasm(stage, dist):
+def build_wasm_modules(package):
     bindgen = resolve_wasm_bindgen()
-    package = stage / "npm"
 
     def module(name, feature):
         library = build("wasm32-unknown-unknown", "oscillux-wasm", features=feature)
@@ -394,7 +393,12 @@ def wasm(stage, dist):
 
     module("oscillux", "runtime")
     module("media", "media")
-    size = wasm_sizes(package)
+    return wasm_sizes(package)
+
+
+def wasm(stage, dist):
+    package = stage / "npm"
+    size = build_wasm_modules(package)
     legal(package)
     shutil.copyfile(ROOT / "ffi/include/oscillux.h", package / "oscillux.h")
     write_json(
@@ -473,10 +477,32 @@ def build_receipt(targets):
     return receipt
 
 
+def configure_build():
+    os.environ["CARGO_TARGET_DIR"] = str(ROOT / "target/artifacts")
+    os.environ["ZERO_AR_DATE"] = "1"
+    # Panic locations embed source paths. Remap the home, then Cargo's registry and git
+    # checkouts, then this checkout: rustc applies the last matching prefix.
+    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+    remaps = ((Path.home(), "/home"), (cargo_home, "/cargo"), (ROOT, "/oscillux"))
+    os.environ.pop("RUSTFLAGS", None)
+    os.environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
+        ["--remap-path-prefix=" + str(path) + "=" + alias for path, alias in remaps] + ["-C", "debuginfo=0"])
+    rustc = Path(subprocess.check_output(["rustup", "which", "rustc"], text=True).strip())
+    os.environ["DYLD_LIBRARY_PATH"] = str(rustc.parent.parent / "lib")
+    (ROOT / "target").mkdir(exist_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--targets", default="apple,android,windows,wasm")
+    parser.add_argument("--check-wasm-budget", action="store_true",
+                        help="build and measure both release modules without publishing artifacts")
     args = parser.parse_args()
+    if args.check_wasm_budget:
+        configure_build()
+        with tempfile.TemporaryDirectory(prefix="wasm-budget-", dir=ROOT / "target") as tmp:
+            print(json.dumps(build_wasm_modules(Path(tmp)), indent=2))
+        return
     targets = args.targets.split(",")
     if len(set(targets)) != len(targets) or any(t not in VALID_TARGETS for t in targets):
         parser.error("select unique comma-separated apple,android,windows,wasm targets")
@@ -495,18 +521,7 @@ def main():
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
     (dist / "manifest.json").unlink(missing_ok=True)
-    os.environ["CARGO_TARGET_DIR"] = str(ROOT / "target/artifacts")
-    os.environ["ZERO_AR_DATE"] = "1"
-    # Panic locations embed source paths. Remap the home, then Cargo's registry and git
-    # checkouts, then this checkout: rustc applies the last matching prefix.
-    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
-    remaps = ((Path.home(), "/home"), (cargo_home, "/cargo"), (ROOT, "/oscillux"))
-    os.environ.pop("RUSTFLAGS", None)
-    os.environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
-        ["--remap-path-prefix=" + str(path) + "=" + alias for path, alias in remaps] + ["-C", "debuginfo=0"])
-    rustc = Path(subprocess.check_output(["rustup", "which", "rustc"], text=True).strip())
-    os.environ["DYLD_LIBRARY_PATH"] = str(rustc.parent.parent / "lib")
-    (ROOT / "target").mkdir(exist_ok=True)
+    configure_build()
     with tempfile.TemporaryDirectory(prefix="packaging-", dir=ROOT / "target") as tmp:
         stage = Path(tmp)
         outputs = stage / "dist"

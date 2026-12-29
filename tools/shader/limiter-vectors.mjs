@@ -74,6 +74,21 @@ function reversingStripes(on, slope) {
   }
   return { kind: 'bands', period: 16, bg: G, bands };
 }
+
+// Nearest 2x replication of the horizontal fixture. Half-pixel offsets keep
+// rectangle edges stable when the signal renderer floors normalized positions.
+function doubledStripes(on, stationary) {
+  const signal = reversingStripes(on, 0);
+  for (const band of signal.bands) {
+    band.rect = band.rect.map((p, i) => p - 0.5 / (i % 2 ? 144 : 256));
+  }
+  if (stationary) {
+    for (let x = 2; x < 256; x += 4) {
+      signal.bands.push({ rect: [(x + 0.5) / 256, 0, (x + 1.5) / 256, 1], keys: [[0, G]] });
+    }
+  }
+  return signal;
+}
 // A white bar 96 px wide moving 4 px every 4 frames to and fro across a black 192 px track
 // (0.3 Hz): high-contrast edges in motion over a constant mean, which no window may count as
 // over. Each 4 px column of the track is a band.
@@ -115,6 +130,10 @@ export const CASES = [
   // and in saturated red, are still limited; a large bar moving over a constant mean is not.
   { name: 'luma-4hz', frames: 120, signal: { kind: 'square', hz: 4, on: W, off: K } },
   { name: 'coarse-checker-reversal', frames: 96, signal: reversingChecker(W, K) },
+  ...[W, RED].flatMap(on => [false, true].map(stationary => ({
+    name: `${on === RED ? 'red-' : ''}coarse-hstripes-reversal-${stationary ? 'column' : 'control'}`,
+    width: 256, height: 144, frames: 96, signal: doubledStripes(on, stationary),
+  }))),
   { name: 'red-coarse-checker-reversal', frames: 96, signal: reversingChecker(RED, K) },
   ...[['h', 0], ['diag45', 1], ['diag135', -1]].flatMap(([axis, slope]) =>
     [W, RED].map(on => ({

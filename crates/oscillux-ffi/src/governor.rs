@@ -68,7 +68,8 @@ pub unsafe extern "C" fn oscillux_governor_destroy(handle: *mut OscilluxGovernor
 
 pub use oscillux_core::governor::GovernorStats as OscilluxGovernorStats;
 
-/// Records a duration. Invalid/nonpositive/pause samples are ignored without state changes.
+/// Records a duration. The first stall is ignored, subsequent consecutive stalls count.
+/// A gap at least four times the stall threshold clears the streak without updating the EMA.
 ///
 /// # Safety
 /// Pointers must be null or valid and aligned for the declared objects/buffers.

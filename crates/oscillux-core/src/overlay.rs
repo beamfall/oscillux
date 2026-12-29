@@ -252,15 +252,14 @@ impl OverlayRegion {
     }
 
     /// Whether this region overlaps grid cell `(column, row)` of a `columns` by `rows` grid,
-    /// counting its feather as part of it (landscape / unit aspect). Every pixel the present
-    /// pass treats on landscape viewports lies in a cell this reports; use
-    /// [`OverlayRegion::covers_cell_for_aspect`] when the display may be portrait (`aspect < 1`).
+    /// counting its feather at unit aspect. Use [`OverlayConfig::flash_mask`] to include
+    /// the present shader's subpixel dilation for a known viewport.
     pub fn covers_cell(&self, column: u32, row: u32, columns: u32, rows: u32) -> bool {
         self.covers_cell_for_aspect(column, row, columns, rows, 1.0)
     }
 
     /// Like [`OverlayRegion::covers_cell`], widening the horizontal feather by `1 / aspect` when
-    /// `aspect < 1` so portrait displays cover every pixel the present pass feathers.
+    /// `aspect < 1`. Like the normalized mask, this excludes pixel dilation.
     pub fn covers_cell_for_aspect(
         &self,
         column: u32,
@@ -444,6 +443,39 @@ pub fn flash_mask_for_aspect(
     aspect: f64,
     mask: &mut [bool],
 ) -> Result<(), OverlayError> {
+    fill_mask(regions, columns, rows, aspect, 0.0, mask)
+}
+
+impl OverlayConfig {
+    /// Like [`flash_mask`], including the present pass's 0.75 pixel expansion in
+    /// viewport-height units. Recompute after a resize, even if aspect stays constant.
+    pub fn flash_mask(
+        &self,
+        regions: &[OverlayRegion],
+        columns: u32,
+        rows: u32,
+        mask: &mut [bool],
+    ) -> Result<(), OverlayError> {
+        self.validate()?;
+        fill_mask(
+            regions,
+            columns,
+            rows,
+            self.viewport_width / self.viewport_height,
+            0.75 / self.viewport_height,
+            mask,
+        )
+    }
+}
+
+fn fill_mask(
+    regions: &[OverlayRegion],
+    columns: u32,
+    rows: u32,
+    aspect: f64,
+    dilation: f64,
+    mask: &mut [bool],
+) -> Result<(), OverlayError> {
     if regions.len() > MAX_OVERLAY_REGIONS {
         return Err(OverlayError::RegionCount);
     }
@@ -459,9 +491,14 @@ pub fn flash_mask_for_aspect(
     for row in 0..rows {
         for column in 0..columns {
             mask[(row * columns + column) as usize] = regions.iter().any(|r| {
+                // Validate the declared feather before adding the shader footprint.
+                let expanded = OverlayRegion {
+                    feather: r.feather + dilation,
+                    ..*r
+                };
                 r.mode & MODE_DAMP_FLASH != 0
                     && r.strength > 0.0
-                    && r.covers_cell_for_aspect(column, row, columns, rows, aspect)
+                    && expanded.covers_cell_for_aspect(column, row, columns, rows, aspect)
             });
         }
     }
@@ -533,6 +570,38 @@ mod tests {
         assert_eq!(tight.validate(), Ok(()));
         let base = OverlayConfig::DEFAULT.flash_config(FlashConfig::DEFAULT);
         assert_eq!(base, FlashConfig::DEFAULT);
+    }
+
+    #[test]
+    fn viewport_mask_includes_subpixel_dilation_on_each_axis() {
+        let region = OverlayRegion {
+            x: 0.25,
+            y: 0.25,
+            width: 0.25,
+            height: 0.25,
+            strength: 1.0,
+            mode: MODE_DAMP_FLASH,
+            ..OverlayRegion::default()
+        };
+        let mut mask = [false; 4];
+        flash_mask(&[region], 2, 2, &mut mask).unwrap();
+        assert_eq!(mask, [true, false, false, false]);
+        for (viewport_width, viewport_height) in [(50., 100.), (100., 50.)] {
+            let config = OverlayConfig {
+                viewport_width,
+                viewport_height,
+                ..OverlayConfig::DEFAULT
+            };
+            config.flash_mask(&[region], 2, 2, &mut mask).unwrap();
+            assert_eq!(mask, [true; 4]);
+            let inset = OverlayRegion {
+                width: 0.20,
+                height: 0.20,
+                ..region
+            };
+            config.flash_mask(&[inset], 2, 2, &mut mask).unwrap();
+            assert_eq!(mask, [true, false, false, false]);
+        }
     }
 
     #[test]

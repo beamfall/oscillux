@@ -115,7 +115,11 @@ release-assets:
 packaging-test:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tools/test_artifacts.py tools/test_release_assets.py tools/test_platform_gate.py
 
-GATE_BODY += packaging-test
+.PHONY: wasm-budget
+wasm-budget:
+	python3 tools/artifacts.py --check-wasm-budget
+
+GATE_BODY += packaging-test wasm-budget
 
 # Executes the conformance vectors on wasm32-wasip1; requires wasmtime on PATH.
 .PHONY: test-wasi wasi-recipe-test

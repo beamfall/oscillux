@@ -860,8 +860,7 @@ impl V4Tracker {
         self.ring_h[(t % 4) as usize] = unit(frame.onset.mid) + unit(frame.onset.high);
         self.observe(t, r);
         self.advance(t);
-        self.normalise();
-        let (bi, bk) = self.best();
+        let (bi, bk) = self.normalise_and_best();
 
         let q = self.periods[bi];
         let tq = (t % q as u64) as usize;
@@ -994,28 +993,19 @@ impl V4Tracker {
         }
     }
 
-    /// Step 4.
-    fn normalise(&mut self) {
-        let mut total = 0.0;
-        for &v in &self.mass {
-            total += v;
-        }
+    /// Normalize in period order, accumulating each period's mass and the
+    /// first maximum while the normalized state is still in registers.
+    fn normalise_and_best(&mut self) -> (usize, usize) {
+        let total: f64 = self.mass.iter().sum();
         let scale = (1.0 - MIX) / total;
         let floor = MIX / self.states as f64;
-        for v in &mut self.mass {
-            *v = *v * scale + floor;
-        }
-    }
-
-    /// The most probable state (the first on ties) as (period index, phase); records each
-    /// period's mass.
-    fn best(&mut self) -> (usize, usize) {
         let (mut best, mut bi, mut bk) = (-1.0, 0, 0);
         for (i, &q) in self.periods.iter().enumerate() {
             let base = self.offsets[i];
             let mut total = 0.0;
             for k in 0..q {
-                let v = self.mass[base + k];
+                let v = self.mass[base + k] * scale + floor;
+                self.mass[base + k] = v;
                 total += v;
                 if v > best {
                     best = v;

@@ -8,7 +8,7 @@
 
 use super::overlay::{FlashOverlay, FlashOverlayError, FlashOverlayReport, OverlayState};
 use super::{MAX_CREDITED_GAP_MS, WINDOW_MS};
-use crate::overlay::{flash_mask_for_aspect, OverlayRegion};
+use crate::overlay::{flash_mask_for_aspect, OverlayConfig, OverlayRegion};
 
 /// Most regions along either grid axis.
 pub const MAX_GRID: u32 = 16;
@@ -855,20 +855,36 @@ impl FlashAnalyzer {
         overlay: &FlashOverlay,
         regions: &[OverlayRegion],
     ) -> Result<(), FlashOverlayError> {
+        // Portrait fields (field_height < field_width) widen horizontal feather coverage.
+        let aspect = (self.config.field_height / self.config.field_width).min(1.0);
+        self.install_overlay(overlay, |cols, rows, mask| {
+            flash_mask_for_aspect(regions, cols, rows, aspect, mask)
+        })
+    }
+
+    /// Like [`Self::set_overlay`], accounting for the present shader's pixel footprint.
+    /// Supply the same config used for presentation and refresh after every resize.
+    pub fn set_overlay_for_viewport(
+        &mut self,
+        overlay: &FlashOverlay,
+        regions: &[OverlayRegion],
+        config: &OverlayConfig,
+    ) -> Result<(), FlashOverlayError> {
+        self.install_overlay(overlay, |cols, rows, mask| {
+            config.flash_mask(regions, cols, rows, mask)
+        })
+    }
+
+    fn install_overlay(
+        &mut self,
+        overlay: &FlashOverlay,
+        fill: impl FnOnce(u32, u32, &mut [bool]) -> Result<(), crate::overlay::OverlayError>,
+    ) -> Result<(), FlashOverlayError> {
         overlay.validate(&self.config)?;
         let cells = (self.config.columns * self.config.rows) as usize;
         let mut mask = [false; MAX_REGIONS];
-        // A 10-degree field spans width/height in inverse proportion to the display aspect,
-        // so portrait fields (field_height < field_width) widen horizontal feather coverage.
-        let aspect = (self.config.field_height / self.config.field_width).min(1.0);
-        flash_mask_for_aspect(
-            regions,
-            self.config.columns,
-            self.config.rows,
-            aspect,
-            &mut mask[..cells],
-        )
-        .map_err(FlashOverlayError::Regions)?;
+        fill(self.config.columns, self.config.rows, &mut mask[..cells])
+            .map_err(FlashOverlayError::Regions)?;
         self.overlay.set(*overlay, &mask[..cells]);
         Ok(())
     }
@@ -1028,6 +1044,46 @@ mod tests {
         assert!(a.admit(530.0, &dark).unwrap().admitted);
         let r = a.admit(9_223_372_036_854_775_808.0, &bright).unwrap();
         assert!(!r.admitted);
+    }
+
+    #[test]
+    fn changing_darker_limit_preserves_budget_without_recounting_a_rise() {
+        let mut analyzer = FlashAnalyzer::new(FlashConfig {
+            columns: 1,
+            rows: 1,
+            ..FlashConfig::DEFAULT
+        })
+        .unwrap();
+        let regions = [OverlayRegion {
+            width: 1.0,
+            height: 1.0,
+            strength: 1.0,
+            mode: crate::overlay::MODE_DAMP_FLASH,
+            ..OverlayRegion::default()
+        }];
+        let mut policy = FlashOverlay {
+            darker_limit: 0.8,
+            max_flash_hz: 0.5,
+            ..FlashOverlay::DEFAULT
+        };
+        let sample = |luminance| {
+            [RegionSample {
+                luminance,
+                red: 0.0,
+            }]
+        };
+        analyzer.set_overlay(&policy, &regions).unwrap();
+        for (time, lum) in [(0., 0.7), (16., 0.85), (32., 0.95)] {
+            assert!(analyzer.admit(time, &sample(lum)).unwrap().admitted);
+        }
+        assert_eq!(analyzer.overlay_report().flashes_in_window, 0.5);
+        analyzer.clear_overlay();
+        policy.darker_limit = 1.0;
+        analyzer.set_overlay(&policy, &regions).unwrap();
+        assert!(analyzer.admit(48., &sample(0.95)).unwrap().admitted);
+        assert!(!analyzer.overlay_report().transition);
+        assert!(!analyzer.admit(64., &sample(0.85)).unwrap().admitted);
+        assert_eq!(analyzer.overlay_report().flashes_in_window, 0.5);
     }
 
     #[test]

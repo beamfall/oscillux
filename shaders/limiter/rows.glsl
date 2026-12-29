@@ -127,28 +127,39 @@ void edgeStep(inout uint first, inout uint prev, inout int turns, uint v) {
     prev = v;
 }
 
-// Vertical edge floor over rows [y0, y1) of the middle column of sub-block columns [x0, x1); the first
-// and last columns must agree with it (limiter-model.mjs, edgeOnly(down, ...) with columnsAgree).
-bool rowsEdgeDown(int x0, int x1, int y0, int y1, int height, int unit, float deltaMs) {
-    int x = (x0 + x1) >> 1;
-    uint firstL = 0u, prevL = 0u, firstR = 0u, prevR = 0u;
-    int turnsL = 0, turnsR = 0;
+// Match stripeDirection in limiter-model.mjs. The middle and right
+// samples coincide in a two-pixel block and must not get two votes.
+uint stripeDirection(uint a, uint b, uint d, bool distinct) {
+    if (!distinct) return a == d ? a : 0u;
+    if ((a | b | d) == 3u) return 0u;
+    return (a & b) | (b & d) | (a & d);
+}
+
+uvec2 stripeRow(int x0, int x1, int y, int unit, float deltaMs) {
     uint unused = 0u;
     ivec2 none;
+    uint a = rowsLast(ivec2(x0, y), unit, deltaMs, false, unused, none);
+    uint b = rowsLast(ivec2((x0 + x1) >> 1, y), unit, deltaMs, false, unused, none);
+    uint d = rowsLast(ivec2(x1 - 1, y), unit, deltaMs, false, unused, none);
+    bool distinct = x1 - x0 >= 3;
+    return uvec2(stripeDirection(edgeDir(a, 0u), edgeDir(b, 0u), edgeDir(d, 0u), distinct),
+                 stripeDirection(edgeDir(a, 2u), edgeDir(b, 2u), edgeDir(d, 2u), distinct));
+}
+
+bool rowsEdgeDown(int x0, int x1, int y0, int y1, int height, int unit, float deltaMs) {
+    uint firstL = 0u, prevL = 0u, firstR = 0u, prevR = 0u;
+    int turnsL = 0, turnsR = 0;
     for (int y = y0; y < y1; y++) {
-        uint last = rowsLast(ivec2(x, y), unit, deltaMs, false, unused, none);
-        uint a = rowsLast(ivec2(x0, y), unit, deltaMs, false, unused, none);
-        uint b = rowsLast(ivec2(x1 - 1, y), unit, deltaMs, false, unused, none);
-        uint l = edgeDir(last, 0u), r = edgeDir(last, 2u);
-        edgeStep(firstL, prevL, turnsL, edgeDir(a, 0u) == l && edgeDir(b, 0u) == l ? l : 0u);
-        edgeStep(firstR, prevR, turnsR, edgeDir(a, 2u) == r && edgeDir(b, 2u) == r ? r : 0u);
+        uvec2 edge = stripeRow(x0, x1, y, unit, deltaMs);
+        edgeStep(firstL, prevL, turnsL, edge.x);
+        edgeStep(firstR, prevR, turnsR, edge.y);
         if (turnsL == 2 && turnsR == 2) return false;
     }
     if (turnsL != 1 && turnsR != 1) return false;
-    uint before = y0 > 0 ? rowsLast(ivec2(x, y0 - 1), unit, deltaMs, false, unused, none) : 0u;
-    uint after = y1 < height ? rowsLast(ivec2(x, y1), unit, deltaMs, false, unused, none) : 0u;
-    return (turnsL == 1 && (y0 == 0 || edgeDir(before, 0u) == firstL) && (y1 >= height || edgeDir(after, 0u) == prevL))
-        || (turnsR == 1 && (y0 == 0 || edgeDir(before, 2u) == firstR) && (y1 >= height || edgeDir(after, 2u) == prevR));
+    uvec2 before = y0 > 0 ? stripeRow(x0, x1, y0 - 1, unit, deltaMs) : uvec2(firstL, firstR);
+    uvec2 after = y1 < height ? stripeRow(x0, x1, y1, unit, deltaMs) : uvec2(prevL, prevR);
+    return (turnsL == 1 && before.x == firstL && after.x == prevL)
+        || (turnsR == 1 && before.y == firstR && after.y == prevR);
 }
 
 // regularScan over positions a..b-1 of row `at` (across) or column `at` (down).

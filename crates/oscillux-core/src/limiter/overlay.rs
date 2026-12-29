@@ -103,13 +103,13 @@ pub struct FlashOverlayReport {
 /// region on every committed frame so setting an overlay later starts from the image shown.
 #[derive(Clone, Debug)]
 pub(super) struct OverlayState {
-    rules: Option<(FlashOverlay, Channel)>,
+    rules: Option<FlashOverlay>,
     mask: [bool; MAX_REGIONS],
     cells: u32,
     trackers: [Tracker; MAX_REGIONS],
     last_luminance: [f64; MAX_REGIONS],
     has_baseline: bool,
-    tracker_change: f64,
+    channel: Channel,
     ring: Ring,
     flags: [bool; MAX_REGIONS],
     report: FlashOverlayReport,
@@ -123,7 +123,11 @@ impl OverlayState {
         trackers: [Tracker::EMPTY; MAX_REGIONS],
         last_luminance: [0.0; MAX_REGIONS],
         has_baseline: false,
-        tracker_change: FlashOverlay::DEFAULT.luminance_change,
+        channel: Channel {
+            change: FlashOverlay::DEFAULT.luminance_change,
+            inclusive: true,
+            darker_limit: FlashOverlay::DEFAULT.darker_limit,
+        },
         ring: Ring::EMPTY,
         flags: [false; MAX_REGIONS],
         report: FlashOverlayReport {
@@ -136,25 +140,31 @@ impl OverlayState {
         },
     };
 
-    pub(super) fn set(&mut self, overlay: FlashOverlay, mask: &[bool]) {
-        if self.has_baseline && overlay.luminance_change != self.tracker_change {
+    fn set_channel(&mut self, change: f64, darker_limit: f64) {
+        if self.channel.change == change && self.channel.darker_limit == darker_limit {
+            return;
+        }
+        // Reinterpreting a pending rise with a new darker limit can count a
+        // stationary frame. Keep the window, but start runs at the displayed image.
+        if self.has_baseline {
             for (tracker, &lum) in self.trackers.iter_mut().zip(&self.last_luminance) {
                 *tracker = Tracker::baseline(lum);
             }
         }
-        self.tracker_change = overlay.luminance_change;
-        let channel = Channel {
-            change: overlay.luminance_change,
-            inclusive: true,
-            darker_limit: overlay.darker_limit,
-        };
-        self.rules = Some((overlay, channel));
+        self.channel.change = change;
+        self.channel.darker_limit = darker_limit;
+    }
+
+    pub(super) fn set(&mut self, overlay: FlashOverlay, mask: &[bool]) {
+        self.set_channel(overlay.luminance_change, overlay.darker_limit);
+        self.rules = Some(overlay);
         self.mask = [false; MAX_REGIONS];
         self.mask[..mask.len()].copy_from_slice(mask);
         self.cells = mask.iter().filter(|&&m| m).count() as u32;
     }
 
     pub(super) fn clear(&mut self) {
+        self.set_channel(self.channel.change, FlashOverlay::DEFAULT.darker_limit);
         self.rules = None;
         self.mask = [false; MAX_REGIONS];
         self.cells = 0;
@@ -177,14 +187,14 @@ impl OverlayState {
     /// Flags region `i` for this frame from its luminance, without committing.
     pub(super) fn flag(&mut self, i: usize, luminance: f64) {
         self.flags[i] = match &self.rules {
-            Some((_, channel)) if self.mask[i] => self.trackers[i].step(luminance, channel).1,
+            Some(_) if self.mask[i] => self.trackers[i].step(luminance, &self.channel).1,
             _ => false,
         };
     }
 
     /// Whether this frame's flags make an overlay transition.
     pub(super) fn is_transition(&self) -> bool {
-        let Some((overlay, _)) = &self.rules else {
+        let Some(overlay) = &self.rules else {
             return false;
         };
         let flagged = self.flags.iter().filter(|&&f| f).count() as f64;
@@ -194,7 +204,7 @@ impl OverlayState {
     /// Whether committing a frame with `transition` keeps the overlay window within its rate.
     pub(super) fn admits(&self, transition: bool) -> bool {
         match &self.rules {
-            Some((overlay, _)) if transition => {
+            Some(overlay) if transition => {
                 (self.ring.len() + 1) as f64 <= 2.0 * overlay.max_flash_hz
             }
             _ => true,
@@ -203,15 +213,7 @@ impl OverlayState {
 
     /// Commits region `i`'s luminance into its tracker.
     pub(super) fn commit(&mut self, i: usize, luminance: f64) {
-        let channel = match &self.rules {
-            Some((_, channel)) => *channel,
-            None => Channel {
-                change: self.tracker_change,
-                inclusive: true,
-                darker_limit: FlashOverlay::DEFAULT.darker_limit,
-            },
-        };
-        self.trackers[i] = self.trackers[i].step(luminance, &channel).0;
+        self.trackers[i] = self.trackers[i].step(luminance, &self.channel).0;
         self.last_luminance[i] = luminance;
         self.has_baseline = true;
     }
@@ -223,7 +225,7 @@ impl OverlayState {
         }
         let len = self.ring.len() as f64;
         self.report = match &self.rules {
-            Some((overlay, _)) => FlashOverlayReport {
+            Some(overlay) => FlashOverlayReport {
                 active: true,
                 transition,
                 regions: self.flags.iter().filter(|&&f| f).count() as u32,
