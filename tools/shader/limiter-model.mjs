@@ -510,8 +510,9 @@ export const edgeDir = (last, c) => {
 };
 // Require two distinct supporting columns. A still sample may interrupt a
 // stripe, but contrary motion or a lone moving column is not an edge.
-export function stripeDirection(a, b, d, distinct) {
-  if (!distinct) return a === d ? a : 0;
+export function stripeDirection(a, b, d, width) {
+  if (width < 2) return 0;
+  if (width === 2) return a === d ? a : 0;
   const direction = a | b | d;
   if (direction === 3) return 0;
   return (a & b) | (b & d) | (a & d);
@@ -800,9 +801,9 @@ export function createLimiter({ width: W, height: H, geometry = 'wcag', maxFlash
     let left = 0, right = 0;
     const stripe = y => {
       const first = lastOf[y * W + left], mid = down(y), last = lastOf[y * W + right];
-      const distinct = right - left >= 2;
-      const luma = stripeDirection(edgeDir(first, 0), edgeDir(mid, 0), edgeDir(last, 0), distinct);
-      const red = stripeDirection(edgeDir(first, 2), edgeDir(mid, 2), edgeDir(last, 2), distinct);
+      const width = right - left + 1;
+      const luma = stripeDirection(edgeDir(first, 0), edgeDir(mid, 0), edgeDir(last, 0), width);
+      const red = stripeDirection(edgeDir(first, 2), edgeDir(mid, 2), edgeDir(last, 2), width);
       return luma | (red << 2);
     };
     const reachY = REGULAR_REACH * Math.floor(H / BLOCKS_Y);

@@ -13,8 +13,9 @@
 // REGULAR_REACH sub-blocks either side across and down through its centre column, is regular
 // (limiter-model.mjs, regularScan and regularPattern) its union is counted pixel by pixel, the
 // floor. So is a row one boundary straddles, two larger areas changing apart across it, whose
-// coarse pattern escapes that window (limiter-model.mjs, edgeOnly; CORE-3327 r4): in a channel every
-// pixel fires, the direction changes once, and each end's direction continues past the row. So is
+// coarse pattern escapes that window (limiter-model.mjs, edgeOnly; CORE-3327 r4): across the row every
+// pixel fires, or down the block at least two distinct taps agree per row without opposition.
+// Direction changes once and continues past both ends. So is
 // every pixel firing both directions of a channel now (an invalid texel), every pixel
 // that reversed a channel within the coverage interval (limiterReverses: moving detail passes a
 // pixel, a pixel that changes back is flashing itself) and every pixel whose red fires now in a
@@ -129,8 +130,9 @@ void edgeStep(inout uint first, inout uint prev, inout int turns, uint v) {
 
 // Match stripeDirection in limiter-model.mjs. The middle and right
 // samples coincide in a two-pixel block and must not get two votes.
-uint stripeDirection(uint a, uint b, uint d, bool distinct) {
-    if (!distinct) return a == d ? a : 0u;
+uint stripeDirection(uint a, uint b, uint d, int width) {
+    if (width < 2) return 0u;
+    if (width == 2) return a == d ? a : 0u;
     if ((a | b | d) == 3u) return 0u;
     return (a & b) | (b & d) | (a & d);
 }
@@ -141,9 +143,9 @@ uvec2 stripeRow(int x0, int x1, int y, int unit, float deltaMs) {
     uint a = rowsLast(ivec2(x0, y), unit, deltaMs, false, unused, none);
     uint b = rowsLast(ivec2((x0 + x1) >> 1, y), unit, deltaMs, false, unused, none);
     uint d = rowsLast(ivec2(x1 - 1, y), unit, deltaMs, false, unused, none);
-    bool distinct = x1 - x0 >= 3;
-    return uvec2(stripeDirection(edgeDir(a, 0u), edgeDir(b, 0u), edgeDir(d, 0u), distinct),
-                 stripeDirection(edgeDir(a, 2u), edgeDir(b, 2u), edgeDir(d, 2u), distinct));
+    int width = x1 - x0;
+    return uvec2(stripeDirection(edgeDir(a, 0u), edgeDir(b, 0u), edgeDir(d, 0u), width),
+                 stripeDirection(edgeDir(a, 2u), edgeDir(b, 2u), edgeDir(d, 2u), width));
 }
 
 bool rowsEdgeDown(int x0, int x1, int y0, int y1, int height, int unit, float deltaMs) {

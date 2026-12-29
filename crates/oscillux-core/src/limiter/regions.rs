@@ -848,8 +848,9 @@ impl FlashAnalyzer {
     /// Holds the grid cells `regions` cover ([`crate::overlay::flash_mask`]) to the stricter
     /// `overlay` from the next frame on, replacing any overlay set before. A frame with an
     /// overlay transition that would put more than `2 * overlay.max_flash_hz` overlay
-    /// transitions in the window is refused by [`FlashAnalyzer::admit`]. Region trackers and
-    /// unexpired overlay transitions carry over. Does not allocate.
+    /// transitions in the window is refused by [`FlashAnalyzer::admit`]. Unexpired transitions
+    /// carry over. A change to either luminance threshold rebaselines the trackers
+    /// at the last committed frame. Does not allocate.
     pub fn set_overlay(
         &mut self,
         overlay: &FlashOverlay,
