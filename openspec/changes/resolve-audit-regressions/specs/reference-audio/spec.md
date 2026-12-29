@@ -22,3 +22,12 @@ The reference hosts SHALL bound audio allocations and reject unsupported frame c
 
 - **WHEN** the decoded frame count exceeds the host's representable or supported capacity
 - **THEN** opening fails with an actionable error before allocating a second full copy
+
+### Requirement: Measure complete web frames
+
+The web host SHALL include presentation work in the GPU timing used to adapt quality.
+
+#### Scenario: Steady rendering with GPU timers
+
+- **WHEN** a visual runs without a switch
+- **THEN** the governor receives a completed sample through the end of composition

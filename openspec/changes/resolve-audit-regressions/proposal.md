@@ -9,3 +9,8 @@ Exercise failure cleanup, long gaps and overlapping timed text with deterministi
 fixtures. Compare stripe controls and stationary columns through the model and
 both rendering paths. Check numerical parity, performance and package sizes.
 Roll back by reverting the integration commit before shipping affected artifacts.
+
+The related OSC-0060 timing gap, OSC-OVERLAY-MASK-COVERAGE boundary and
+OSC-WASM-BUDGET-GATE checks are included for the reference hosts and package.
+Measure complete frames, align flash treatment with the declared mask and
+check the existing runtime size limit at integration.
