@@ -174,8 +174,8 @@ tour and saturation boost are host-only:
 - In `auto` quality a port of the Oscillux governor (`tools/shader/governor.mjs`,
   `apple/Sources/Governor.swift`) steps the level. It is fed GPU time per frame: from the command
   buffer's GPU start and end times in the app, and from `EXT_disjoint_timer_query_webgl2` on the
-  web. The app's figure covers the whole command buffer, including the present pass; the web
-  figure covers only the visual's draw. Its thresholds are set for GPU time: it steps down when
+  web. Both measurements include presentation. The app times the whole command buffer and
+  the web query spans the first visual draw through composition. The governor steps down when
   the averaged GPU time passes 90% of the 16.7 ms budget and up when it falls below 20%. The next
   level can cost about 3.7 times as much, so a band narrower than that would oscillate. A browser without the timer feeds it the frame interval with the default
   thresholds.
@@ -204,8 +204,8 @@ tour and saturation boost are host-only:
   dissolves between the two linear images with smoothstep easing. Bright areas of the new
   image appear first, and the dissolve spreads outward from the centre. The incoming image settles
   from a 5% zoom and the outgoing image grows by 8%. When a switch starts, each host checks its
-  averaged GPU time from before the switch: the visual pass on the web, the whole command buffer
-  in the app. The outgoing visual keeps moving at its own speed: it steps every frame at or below
+  averaged GPU time for composed frames before the switch. The outgoing visual keeps moving
+  at its own speed. It steps every frame at or below
   45% of the budget, and otherwise every second or third frame, advancing its clock by as many
   steps, so the average frame stays within 90% of the budget. Above 67.5% of the budget it holds
   its last frame, so the frame rate does not drop. Without a GPU time it steps every second frame. During a switch the whole

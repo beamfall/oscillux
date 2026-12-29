@@ -119,7 +119,7 @@ async function hostPage(params, { masked = [], probeTiming = false, wait = true,
     // Supply deterministic timer results even on software WebGL, but observe
     // the real draw calls and framebuffer bindings inside each query.
     const gl = WebGL2RenderingContext.prototype;
-    const { getExtension, getParameter, drawArrays } = gl;
+    const { getExtension, getParameter, drawArrays, blitFramebuffer } = gl;
     const timer = { TIME_ELAPSED_EXT: 0x88BF, GPU_DISJOINT_EXT: 0x8FBB };
     gl.getExtension = function (name) {
       return name === 'EXT_disjoint_timer_query_webgl2' ? timer : getExtension.call(this, name);
@@ -131,8 +131,12 @@ async function hostPage(params, { masked = [], probeTiming = false, wait = true,
     window.__timings = [];
     gl.beginQuery = () => { draws = []; };
     gl.drawArrays = function (...args) {
-      draws?.push(this.getParameter(this.DRAW_FRAMEBUFFER_BINDING) ? 'visual' : 'screen');
+      draws?.push(this.getParameter(this.DRAW_FRAMEBUFFER_BINDING) ? 'offscreen' : 'screen');
       return drawArrays.apply(this, args);
+    };
+    gl.blitFramebuffer = function (...args) {
+      if (draws && !this.getParameter(this.DRAW_FRAMEBUFFER_BINDING)) draws.push('screen');
+      return blitFramebuffer.apply(this, args);
     };
     gl.endQuery = () => { window.__timings.push(draws); draws = null; };
     gl.getQueryParameter = function (_, name) { return name === this.QUERY_RESULT_AVAILABLE ? true : 8e6; };
@@ -337,7 +341,7 @@ async function frameTimingCheck() {
   const page = await hostPage(BASE, { probeTiming: true });
   try {
     const samples = await page.evaluate(() => window.__timings);
-    if (!samples.length || samples.some(s => s[0] !== 'visual' || s.at(-1) !== 'screen'))
+    if (!samples.length || samples.some(s => s.length < 3 || s[0] !== 'offscreen' || s.at(-1) !== 'screen'))
       fail('steady GPU timing must span visual through presentation');
     if (page.errors.length) fail(page.errors.join(' | '));
     console.log(`steady GPU timing: ${samples.length} queries, first ${samples[0]}`);

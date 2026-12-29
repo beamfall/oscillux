@@ -542,7 +542,14 @@ cdg-host-check: tools/shader/node_modules host-bundle host-wasm
 # WEB_HOST_ARGS=--json FILE.
 .PHONY: web-host-check
 web-host-check: tools/shader/node_modules host-bundle host-wasm
+	node tools/shader/test-audio.mjs
 	node tools/shader/web-host-check.mjs $(WEB_HOST_ARGS)
+
+.PHONY: apple-audio-check
+apple-audio-check:
+	mkdir -p out
+	swiftc -parse-as-library hosts/apple/Sources/AudioFileLimits.swift tools/shader/audio-file-check.swift -o out/audio-file-check
+	out/audio-file-check
 
 # hdr-sink-check (OSC-0061): the web host's HDR canvas against the drawing buffer it is copied
 # from, through a resize, reduced motion, and a lost WebGL context and WebGPU device. Skips where

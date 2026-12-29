@@ -37,6 +37,18 @@ function run(spec, { frames, width = W, height = H, field, limiter = {}, onFrame
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
 
+test('stripe direction needs distinct support without contrary motion', () => {
+  for (const dir of [1, 2]) {
+    assert.equal(model.stripeDirection(0, dir, dir, true), dir);
+    assert.equal(model.stripeDirection(dir, 0, dir, true), dir);
+    assert.equal(model.stripeDirection(dir, dir, 0, true), dir);
+    assert.equal(model.stripeDirection(dir, 3 - dir, dir, true), 0);
+    assert.equal(model.stripeDirection(0, dir, 0, true), 0);
+    assert.equal(model.stripeDirection(0, dir, dir, false), 0);
+    assert.equal(model.stripeDirection(dir, dir, dir, false), dir);
+  }
+});
+
 test('steady frame is never held', () => {
   const { held } = run({ kind: 'gradient' }, {
     frames: 60,
