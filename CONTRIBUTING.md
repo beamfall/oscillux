@@ -5,7 +5,12 @@ Oscillux is pre-1.0. Contributions are welcome where they fit the invariants in
 
 ## Building and testing
 
+The merge gate requires `wasm-bindgen-cli` **0.2.130** on `PATH` for the
+[Wasm packaging check](docs/packaging.md). Install the pinned version once,
+then run the gate from the checkout root.
+
 ```sh
+cargo install --locked --version 0.2.130 wasm-bindgen-cli
 make gate
 ```
 
